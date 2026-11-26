@@ -75,10 +75,11 @@ class OpenAIDirector:
     def _ask(self, prompt: str) -> dict:
         key = hashlib.sha1(json.dumps([self.model, PROMPT_VERSION, prompt, self.questions]).encode()).hexdigest()
         if key not in self.cache:
-            if aikey.problem():  # refused already: not once more for every phrase
+            if not aikey.may_ask():  # refused a moment ago: not once more for every phrase
                 raise KeyRefused
             t0 = time.perf_counter()
             decision = self.client.decisions.create(model=self.model, input=prompt, questions=self.questions)
+            aikey.answered()
             self.timings.append(time.perf_counter() - t0)
             self.cache[key] = {a.name: a.model_dump() for a in decision.answers}
             self.cache_file.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")

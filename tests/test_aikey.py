@@ -72,12 +72,33 @@ def test_check_without_a_key_asks_nothing(monkeypatch):
     assert aikey.check() is None and models(monkeypatch, EXPIRED) == []
 
 
-def test_stood_in_needs_a_refused_key_and_a_rule_phrase():
+def test_stood_in_is_any_rule_phrase_in_a_model_plan():
     rules, ai = SimpleNamespace(source="rules+guard"), SimpleNamespace(source="openai+hold")
-    assert not aikey.stood_in([rules])  # no refused key: the network failed, or the rules were chosen
-    aikey.note(EXPIRED)
+    assert aikey.stood_in([rules])  # a key refused, or no answer at all: either way not the AI's plan
     assert aikey.stood_in([ai, rules])
     assert not aikey.stood_in([ai])  # a cached AI plan keeps playing
+    assert not aikey.stood_in([SimpleNamespace(source="ollama-nimble")], "ollama:nimble")
+    assert aikey.stood_in([rules], "ollama:nimble")
+
+
+def test_out_of_credit_however_it_is_worded():
+    assert aikey.classify(error(openai.APIStatusError, 402, None)) == aikey.NO_CREDIT
+    typed = openai.RateLimitError("x", response=BUSY.response, body={"code": None, "type": "insufficient_quota"})
+    assert aikey.classify(typed) == aikey.NO_CREDIT
+    billing = openai.BadRequestError("Billing hard limit has been reached", response=BUSY.response, body={})
+    assert aikey.classify(billing) == aikey.NO_CREDIT
+
+
+def test_a_refused_key_is_asked_again_later_and_an_answer_clears_it(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(aikey.time, "monotonic", lambda: now[0])
+    assert aikey.may_ask()
+    aikey.note(NO_CREDIT)
+    assert not aikey.may_ask() and aikey.problem() == aikey.NO_CREDIT
+    now[0] += aikey.RETRY_S
+    assert aikey.may_ask() and aikey.problem() == aikey.NO_CREDIT  # the warning stays until OpenAI answers
+    aikey.answered()
+    assert aikey.problem() is None and aikey.may_ask()
 
 
 def director(tmp_path: Path, answer):
@@ -104,10 +125,24 @@ def test_a_refused_key_is_asked_once_not_for_every_phrase(tmp_path):
     assert len(calls) == 1
 
 
-def plan_with(monkeypatch, tmp_path, decisions):
+def test_credit_added_the_director_asks_again_and_the_warning_goes(tmp_path, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(aikey.time, "monotonic", lambda: now[0])
+    aikey.note(NO_CREDIT)
+    d = director(tmp_path, lambda **kw: SimpleNamespace(answers=[]))
+    with pytest.raises(KeyRefused):
+        d._ask("phrase 1")
+    now[0] += aikey.RETRY_S
+    assert d._ask("phrase 1") == {} and aikey.problem() is None
+
+
+def plan_with(monkeypatch, tmp_path, decisions, cached=None):
     from amadeus import pipeline
 
     saved = []
+    if cached is not None:
+        (tmp_path / "plan.json").write_text("[]")
+        monkeypatch.setattr(pipeline, "load_plan", lambda path: cached)
     a = SimpleNamespace(genre="house", style="", phrases=[])
     monkeypatch.setattr(pipeline, "analyze", lambda *args, **kw: a)
     monkeypatch.setattr(pipeline, "theme_of", lambda wav: None)
@@ -125,6 +160,15 @@ def test_rules_standing_in_are_not_kept_as_the_ai_plan(monkeypatch, tmp_path):
     assert plan_with(monkeypatch, tmp_path, [SimpleNamespace(source="rules")]) == []
 
 
+def test_rules_standing_in_without_a_word_about_the_key_are_not_kept_either(monkeypatch, tmp_path):
+    assert plan_with(monkeypatch, tmp_path, [SimpleNamespace(source="rules")]) == []
+
+
+def test_a_rule_plan_saved_as_the_ai_plan_is_planned_again(monkeypatch, tmp_path):
+    ai = [SimpleNamespace(source="openai")]
+    assert plan_with(monkeypatch, tmp_path, ai, cached=[SimpleNamespace(source="rules")]) != []
+
+
 def test_an_ai_plan_is_kept(monkeypatch, tmp_path):
     assert plan_with(monkeypatch, tmp_path, [SimpleNamespace(source="openai")]) != []
 
@@ -139,6 +183,7 @@ def build(monkeypatch, source):
     monkeypatch.setattr(shows, "_install", lambda f, a, p, d: shows.shows.__setitem__(f, (a, p, None, d)))
     shows.shows[__file__] = ("a", [], None, "rules")
     shows._build(__file__, first=False)
+    build.last = shows
     return shows.progress(__file__)
 
 
@@ -152,3 +197,21 @@ def test_a_cached_ai_plan_stays_an_ai_plan_with_a_refused_key(monkeypatch):
     aikey.note(EXPIRED)
     st = build(monkeypatch, "openai")
     assert st["lights"] == "openai" and st["ai"] == "done"
+
+
+def test_a_track_the_rules_stood_in_for_is_planned_again_later(monkeypatch):
+    from amadeus.show import tracks
+
+    now = [100.0]
+    monkeypatch.setattr(aikey.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(tracks.time, "monotonic", lambda: now[0])
+    aikey.note(NO_CREDIT)
+    build(monkeypatch, "rules")
+    shows = build.last
+    submitted = []
+    monkeypatch.setattr(shows.pool, "submit", lambda *args: submitted.append(args))
+    shows.get(__file__)
+    assert submitted == []  # not at once: the refusal is fresh
+    now[0] += aikey.RETRY_S
+    shows.get(__file__)
+    assert submitted == [(shows._build, __file__, False)]

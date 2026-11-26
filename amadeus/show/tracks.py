@@ -25,6 +25,7 @@ class TrackShows:
         self.shows: dict[str, tuple] = {}  # file → (analysis, plan, engine, director used)
         self.pending: set[str] = set()
         self.failed: dict[str, float] = {}  # file → when preparing it last failed
+        self.stood_in: dict[str, float] = {}  # file → when the rules last stood in for the model (asked again later)
         self.status: dict[str, dict] = {}  # file → progress per step, for the visualiser
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.lock = threading.Lock()
@@ -126,7 +127,14 @@ class TrackShows:
             if show is None and file not in self.pending and not failed_recently:
                 self.pending.add(file)
                 self.pool.submit(self._build, file)
+            elif show is not None and file not in self.pending and self._ask_again(file):
+                self.pending.add(file)  # the model didn't answer for this track: once more (credit added, say)
+                self.pool.submit(self._build, file, False)
         return show
+
+    def _ask_again(self, file: str) -> bool:
+        since = self.stood_in.get(file)
+        return since is not None and time.monotonic() - since >= aikey.RETRY_S and aikey.may_ask()
 
     def progress(self, file: str) -> dict:
         """What is ready for a track: analysis, instruments, AI plan, and which plan the lights use."""
@@ -193,12 +201,16 @@ class TrackShows:
                     print(f"  ✗ {Path(file).name}: stopped {director} (decision model or named show switched)")
                     continue
                 if director == self.wanted():
-                    refused = director == "openai" and aikey.stood_in(plan)
+                    model = director == "openai" or director.startswith("ollama")
+                    refused = model and aikey.stood_in(plan, director)
                     self._install(file, a, plan, "rules" if refused else director)
                     if refused:
+                        self.stood_in[file] = time.monotonic()
                         self._step(file, ai="failed")
-                    elif director not in ("rules", LIGHTSHOW):
-                        self._step(file, ai="done", ai_done=len(plan), ai_total=len(plan))
+                    else:
+                        self.stood_in.pop(file, None)
+                        if director not in ("rules", LIGHTSHOW):
+                            self._step(file, ai="done", ai_done=len(plan), ai_total=len(plan))
                 done = director
         except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
             self.failed[file] = time.monotonic()  # not again for every packet: in RETRY_S, if it's still on a deck
