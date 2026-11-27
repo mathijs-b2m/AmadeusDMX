@@ -621,6 +621,16 @@ def patched(fx: dict) -> bool:
     return isinstance(fx.get("address"), int) and not isinstance(fx.get("address"), bool)
 
 
+def white_share(s) -> float:
+    """What a white emitter plays for a state: its flash white, plus the white inside its colour. A white look
+    lights the emitter fully next to R, G and B; a tint (warm white, ice) lights it less the more tinted it is
+    (min²/max of the colour), and a saturated colour (one emitter near zero) leaves it dark, so colours never pale."""
+    r, g, b = max(s.r, 0.0), max(s.g, 0.0), max(s.b, 0.0)
+    mx = max(r, g, b)
+    inner = min(r, g, b) ** 2 / mx if mx > 1e-6 else 0.0
+    return max(s.white, 0.0) + inner
+
+
 def _strobing(chans: list[dict], els: dict) -> dict:
     """Which strobe channels flash this frame: {"values": {channel offset: DMX value}, "held": the states they
     flash, whose dimmers stay open}. Only a real fast strobe (strobe.on_channel) plays on the channel: a flash on
@@ -822,7 +832,7 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
             scale = dim if rgb_level else 1.0
             if 0 <= lens < len(shares):
                 scale *= shares[lens]
-            v = round(min(max(s.white * scale, 0), 1) * ceil * 255)
+            v = round(min(max(white_share(s) * scale, 0), 1) * ceil * 255)
         elif op == _CELL_DIM:  # this cell's own dimmer
             v = round(level * 255)
         elif op == _DIM:
