@@ -27,6 +27,7 @@ public sealed class CalibrateSheet
     readonly ContentControl _header = Host(), _body = Host(), _footer = Host();
 
     Dictionary<string, JSONValue> _layout = [];   // the set on the rig, calibrations and all
+    Dictionary<string, JSONValue> _opened = [];   // the layout as the sheet opened it: who was calibrated alike
     Dictionary<string, HangCheckStep> _checks = [];
     int _index;
     Step? _step;
@@ -373,6 +374,7 @@ public sealed class CalibrateSheet
         {
             if (!await _model.EnsureSetupService()) throw SetupAPIException.NotRunningError();
             _layout = await _model.Api.Rig(_rig, _set);
+            _opened = _layout;
             await RefreshChecks();
             _index = Math.Min(Math.Max(_target.Start, 0), Math.Max(_target.Fixtures.Count - 1, 0));
             var all = Id is { } id ? Steps(id) : [];
@@ -566,8 +568,10 @@ public sealed class CalibrateSheet
     }
 
     /// A change to one fixture, its `keys` then copied to the siblings of its model in the set that weren't said
-    /// right or put right on their own yet (hung alike, they are wrong alike); saved at once (the engine splits it
-    /// into the set and the rig). Returns the siblings it went to.
+    /// right or put right on their own yet and were calibrated as this one was when the sheet opened (hung alike,
+    /// they are wrong alike). A sibling calibrated otherwise is right on its own: a replacement head gone through
+    /// must not carry its calibration over the others. Saved at once (the engine splits it into the set and the
+    /// rig). Returns the siblings it went to.
     async Task<List<string>> Update(string id, string[] keys, Action<Dictionary<string, JSONValue>> body)
     {
         var fixtures = SetLayout.Fixtures(_layout);
@@ -575,9 +579,12 @@ public sealed class CalibrateSheet
         body(f);
         var model = f.GetValueOrDefault("fixture")?.String;
         var also = new List<string>();
+        var was = SetLayout.Fixtures(_opened).FirstOrDefault(x => Patch.Id(x) == id) ?? [];
+        var compare = Calibration.Concat(keys).Distinct().ToArray();
         foreach (var o in fixtures)
         {
             if (ReferenceEquals(o, f) || o.GetValueOrDefault("fixture")?.String != model || _confirmed.Contains(Patch.Id(o))) continue;
+            if (!CalibratedAlike(was, Patch.Id(o), compare)) continue;
             foreach (var k in keys)
                 if (f.TryGetValue(k, out var v)) o[k] = v; else o.Remove(k);
             also.Add(Patch.Id(o));
@@ -589,6 +596,19 @@ public sealed class CalibrateSheet
         await RefreshChecks();
         _model.ReloadSets();
         return also;
+    }
+
+    /// Whether sibling `sid`, as the sheet opened it, had the same `keys` as `was` (a missing flag is false).
+    bool CalibratedAlike(Dictionary<string, JSONValue> was, string sid, string[] keys)
+    {
+        if (SetLayout.Fixtures(_opened).FirstOrDefault(x => Patch.Id(x) == sid) is not { } o) return false;
+        JSONValue? Value(Dictionary<string, JSONValue> f, string k)
+        {
+            var v = f.GetValueOrDefault(k);
+            if (v is not null && v.Kind != JSONKind.Null) return v;
+            return k == "reverse" || k.EndsWith("_invert") ? JSONValue.False : null;
+        }
+        return keys.All(k => Value(was, k) == Value(o, k));
     }
 
     /// The siblings a fix of this one went to, listed (null: none).
