@@ -32,6 +32,7 @@ struct CalibrateSheet: View {
     enum Step: String, Hashable, CaseIterable { case mount, front, pan, cells }
 
     @State private var layout: [String: Any] = [:]   // the set on the rig, calibrations and all
+    @State private var opened: [String: Any] = [:]   // the layout as the sheet opened it: who was calibrated alike
     @State private var checks: [String: HangCheckStep] = [:]
     @State private var index = 0
     @State private var step: Step?
@@ -343,6 +344,7 @@ struct CalibrateSheet: View {
         do {
             guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
             layout = try await model.api.rig(rig: rig, set: set)
+            opened = layout
             try await refreshChecks()
             index = min(max(target.start, 0), max(target.fixtures.count - 1, 0))
             step = id.flatMap { steps($0).first }
@@ -473,8 +475,10 @@ struct CalibrateSheet: View {
     }
 
     /// A change to one fixture, its `keys` then copied to the siblings of its model in the set that weren't said
-    /// right or put right on their own yet (hung alike, they are wrong alike); saved at once (the engine splits it
-    /// into the set and the rig). Returns the siblings it went to.
+    /// right or put right on their own yet and were calibrated as this one was when the sheet opened (hung alike,
+    /// they are wrong alike). A sibling calibrated otherwise is right on its own: a replacement head gone through
+    /// must not carry its calibration over the others. Saved at once (the engine splits it into the set and the
+    /// rig). Returns the siblings it went to.
     @discardableResult
     private func update(_ id: String, keys: [String], _ body: (inout [String: Any]) -> Void) async throws -> [String] {
         var l = layout
@@ -482,8 +486,10 @@ struct CalibrateSheet: View {
         guard let i = fixtures.firstIndex(where: { $0["id"] as? String == id }) else { return [] }
         body(&fixtures[i])
         var also: [String] = []
+        let was = (opened["fixtures"] as? [[String: Any]] ?? []).first { $0["id"] as? String == id } ?? [:]
         for j in fixtures.indices where j != i && fixtures[j]["fixture"] as? String == fixtures[i]["fixture"] as? String {
-            guard let sid = fixtures[j]["id"] as? String, !confirmed.contains(sid) else { continue }
+            guard let sid = fixtures[j]["id"] as? String, !confirmed.contains(sid),
+                  calibratedAlike(was, sid, keys: Self.calibration + keys) else { continue }
             for k in keys { fixtures[j][k] = fixtures[i][k] }
             also.append(sid)
         }
@@ -494,6 +500,16 @@ struct CalibrateSheet: View {
         try await refreshChecks()
         model.reloadSets()
         return also
+    }
+
+    /// Whether sibling `sid`, as the sheet opened it, had the same `keys` as `was` (a missing flag is false).
+    private func calibratedAlike(_ was: [String: Any], _ sid: String, keys: [String]) -> Bool {
+        guard let o = (opened["fixtures"] as? [[String: Any]] ?? []).first(where: { $0["id"] as? String == sid }) else { return false }
+        func value(_ f: [String: Any], _ k: String) -> NSObject? {
+            let v = f[k] is NSNull ? nil : f[k] as? NSObject
+            return v ?? ((k == "reverse" || k.hasSuffix("_invert")) ? NSNumber(value: false) : nil)
+        }
+        return Set(keys).allSatisfy { value(was, $0) == value(o, $0) }
     }
 
     /// The siblings a fix of this one went to, in words.
