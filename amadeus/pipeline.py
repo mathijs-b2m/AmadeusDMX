@@ -131,8 +131,11 @@ def get_plan(
         if x
     )
     path = plan_path(wav, director, tempo, layout or None)
+    model_plan = director == "openai" or director.startswith("ollama")
     if path.exists() and not redo:
-        return a, load_plan(path)
+        plan = load_plan(path)
+        if not (model_plan and aikey.stood_in(plan, director)):  # (one saved by an older version, rules inside)
+            return a, plan
     model = f" ({MODEL})" if director == "openai" else ""
     print(f"Directing {len(a.phrases)} phrases with the {director} director{model} …")
     base = plan_path(wav, director, tempo).name.split(f".{_file_tag(director)}.")[0]
@@ -172,8 +175,8 @@ def get_plan(
             plan = direct(a, d, cancel=cancel, progress=progress)
     else:
         plan = direct(a, d, cancel=cancel, progress=progress)
-    if director == "openai" and aikey.stood_in(plan):
-        return a, plan  # not kept: with a new key the AI plans this track
+    if model_plan and aikey.stood_in(plan, director):
+        return a, plan  # not kept: once the model answers again (credit added, a new key) it plans this track
     save_plan(plan, path)
     print(f"Plan saved to {path}")
     return a, plan

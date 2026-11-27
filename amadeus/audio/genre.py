@@ -315,7 +315,7 @@ def artist_title(a: Analysis, meta: dict) -> tuple[str, str]:
 def from_model(artist: str, title: str) -> tuple[str, float] | None:
     """Ask the Decisions API which genre a track is, from its artist and title only (cached per track).
     None without a key or on any failure."""
-    if not os.environ.get("OPENAI_API_KEY") or aikey.problem():
+    if not os.environ.get("OPENAI_API_KEY"):
         return None
     prompt = f"Artist: {artist or 'unknown'}\nTitle: {title}\nWhich genre is this track?"
     key = hashlib.sha1(json.dumps([prompt, list(GENRES)]).encode()).hexdigest()[:16]
@@ -323,6 +323,8 @@ def from_model(artist: str, title: str) -> tuple[str, float] | None:
     if cached.exists():
         c = json.loads(cached.read_text(encoding="utf-8"))
         return c["genre"], c["confidence"]
+    if not aikey.may_ask():  # refused a moment ago
+        return None
     try:
         from openai import OpenAI
 
@@ -332,6 +334,7 @@ def from_model(artist: str, title: str) -> tuple[str, float] | None:
          "remix is in the remixer's genre, not the original artist's.",
              "choices": [{"value": g, "description": d} for g, d in GENRES.items()]}  # fmt: skip
         r = OpenAI().decisions.create(model=MODEL, input=prompt, questions=[q])
+        aikey.answered()
         ans = next((x.model_dump() for x in r.answers if x.name == "genre"), {})
     except Exception as e:  # noqa: BLE001 - no genre from the model: the fallbacks decide
         aikey.note(e)
