@@ -22,7 +22,8 @@ extension StageRenderer {
         let backCut = s.backCut(eye: eye)
         let inRoom = self.inRoom
         func lands(_ surf: Room.Surface) -> Bool {
-            surf != .air && !(backCut && surf == .back) && !(inRoom && s.shellCut(surf, eye: eye))
+            if case .solid = surf { return true }
+            return surf != .air && !(backCut && surf == .back) && !(inRoom && s.shellCut(surf, eye: eye))
         }
 
         func beam(_ p: SIMD3<Float>, _ d: SIMD3<Float>, spreadDeg: Float, color: SIMD3<Float>, intensity: Float,

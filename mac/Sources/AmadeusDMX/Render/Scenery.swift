@@ -96,6 +96,7 @@ struct Scenery {
             boothY = ry - 0.4
             if !stage.djFloor {
                 box(cx - rw / 2, cx + rw / 2, ry - rd, ry, boothZ, boothZ + 0.8, [0.07, 0.074, 0.09])
+                room.solids.append(([cx - rw / 2, ry - rd, boothZ], [cx + rw / 2, ry, boothZ + 0.8]))
                 boothZ += 0.8
             }
         }
@@ -103,6 +104,8 @@ struct Scenery {
         box(cx - bw / 2, cx + bw / 2, boothY - 0.55, boothY, boothZ, boothZ + bh, [0.08, 0.085, 0.10])
         box(cx - bw / 2 - 0.05, cx + bw / 2 + 0.05, boothY - 0.6, boothY + 0.05, boothZ + bh, boothZ + bh + 0.05,
             [0.12, 0.13, 0.16])
+        // beams stop on the booth (and its riser) instead of shining through it onto the floor
+        room.solids.append(([cx - bw / 2 - 0.05, boothY - 0.6, boothZ], [cx + bw / 2 + 0.05, boothY + 0.05, boothZ + bh + 0.05]))
         // decks: two faintly lit platters
         for dx: Float in [-0.45, 0.45] {
             box(cx + dx - 0.18, cx + dx + 0.18, boothY - 0.45, boothY - 0.1, boothZ + bh + 0.05, boothZ + bh + 0.08,
