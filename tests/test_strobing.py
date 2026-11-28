@@ -94,8 +94,10 @@ def test_the_top_of_the_build_strobes_on_the_strobe_channels(track):
     t = d.end - 0.6 * bar  # the 1/32 rung, before the breath of darkness before the drop
     states = e.render(t)[1]
     strobes = [x["id"] for x in rig["elements"] if x["kind"] == "strobe"]
-    on = [eid for eid in e.strobe_reach if eid not in e.uplight_ids]
+    on = [eid for eid in e.strobe_reach if eid not in e.uplight_ids and eid not in e.strobe_base]
     assert strobes and all(strobe.on_channel(states[eid].strobe_hz) for eid in strobes)
+    base = [eid for eid in e.strobe_base if eid in e.strobe_reach]
+    assert base and not any(states[eid].strobe_hz for eid in base)  # the base layer keeps the kick: not all of it
     assert all(strobe.on_channel(states[eid].strobe_hz) and states[eid].dimmer > 0.6 for eid in on)
     assert all(min(states[eid].r, states[eid].g, states[eid].b) > 0.95 for eid in on)  # white
     played = _channel_values(rig, states)
@@ -158,13 +160,13 @@ def test_a_phrase_now_and_then_shimmers_dimmed_in_its_colour(track, path):
     assert 1 <= len(shimmer) <= len(e.plan) // S.SHIMMER_EVERY + 1
     d = shimmer[0]
     bar = 4 * e._beat_s()
-    t = d.start + (S.SHIMMER_BARS + 1.5) * bar  # its second four bars
+    t = d.start + (S.SHIMMER_BLOCK - 1.5) * bar  # the last two bars of its first eight
     st = e.render(t)[1]
     lights = [eid for eid in e.shimmer_units[e.shimmer_kind(d)] if st[eid].dimmer > 0]
     assert lights and all(strobe.on_channel(st[eid].strobe_hz) for eid in lights)
     assert all(st[eid].white == 0 and st[eid].dimmer <= S.SHIMMER_LEVEL + 1e-6 for eid in lights)
     assert _channel_values(rig, st)
-    plain = e.render(d.start + 1.5 * bar)[1]  # its first four bars: plain
+    plain = e.render(d.start + 1.5 * bar)[1]  # the rest: plain
     assert not any(strobe.on_channel(plain[eid].strobe_hz) for eid in lights)
 
 
@@ -172,7 +174,7 @@ def test_gobos_shimmer_on_the_heads(track):
     e, rig = _engine(track, edit=lambda d: replace(d, beam_fx="gobo_rotate", head_light="steady"))
     d = next(d for d in e.plan if e.shimmer_kind(d))
     assert e.shimmer_kind(d) == "head"
-    st = e.render(d.start + (S.SHIMMER_BARS + 1.5) * 4 * e._beat_s())[1]
+    st = e.render(d.start + (S.SHIMMER_BLOCK - 1.5) * 4 * e._beat_s())[1]
     heads = [eid for eid in e.shimmer_units["head"] if st[eid].strobe_hz > 0]
     assert heads and all(st[eid].fx == "gobo_rotate" for eid in heads)
 
@@ -183,11 +185,32 @@ def test_no_shimmer_with_the_flash_limit_or_strobe_free(track):
         assert not any(e.shimmer_kind(d) for d in e.plan)
 
 
-def test_heads_strobe_a_drop_on_their_channel(track):
+def test_heads_strobe_a_drop_on_the_beat_with_short_bursts_on_their_channel(track):
+    from amadeus.engine import looks as L
+
     e, rig = _engine(
         track, SETS[0], edit=lambda d: replace(d, head_light="strobe", grouping="unison", layer_split="none")
     )
     drop = next(d for d in e.plan if d.section == "drop")
-    st = e.render(drop.start + 4 * 4 * e._beat_s() + 0.1)[1]
+    bar = 4 * e._beat_s()
     heads = [x["id"] for x in rig["elements"] if x["kind"] == "head"]
-    assert all(strobe.on_channel(st[h].strobe_hz) for h in heads) and _channel_values(rig, st)
+    bars = int((drop.end - drop.start) / bar + 0.25)
+    lead = next(h for h in heads if h not in e.strobe_base)
+    burst = [k for k in range(bars) if strobe.on_channel(e.render(drop.start + (k + 0.5) * bar)[1][lead].strobe_hz)]
+    assert burst == [k for k in range(bars) if k % L.HEAD_BURST_BARS == L.HEAD_BURST_BARS - 1]  # one bar in eight
+    st = e.render(drop.start + (L.HEAD_BURST_BARS - 0.5) * bar)[1]
+    playing = [h for h in heads if h not in e.strobe_base]
+    assert e.strobe_base and len(playing) >= len(heads) // 2 - 1  # a heads-only rig: every other pair keeps the kick
+    assert all(strobe.on_channel(st[h].strobe_hz) for h in playing) and _channel_values(rig, st)
+    assert not any(st[h].strobe_hz for h in e.strobe_base)
+    beat = e.render(drop.start + 1.5 * bar)[1]  # elsewhere: on the beat, on the dimmer
+    assert all(0 < beat[h].strobe_hz <= 1 / e._beat_s() + 1e-6 for h in playing) and not _channel_values(rig, beat)
+
+
+def test_the_real_strobe_in_a_long_build_is_a_bar_each(track):
+    e, _ = _engine(track)
+    d = _build(e)
+    bar = 4 * e._beat_s()
+    long = replace(d, start=d.end - 32 * bar)
+    fast = [k for k in range(32) if e.build_notes(long, long.start + (k + 0.5) * bar) >= 4]
+    assert fast == [30, 31]

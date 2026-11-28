@@ -131,7 +131,8 @@ def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
     limit = strobe.DIMMER_MAX_HZ if fast else rig["safety"]["max_flash_hz"]
     assert len(starts) > 4 and gaps.min() >= 1 / limit - 0.01  # never faster than the set allows
     beat = 60 / 128
-    assert np.allclose(gaps, gaps[0], atol=0.01) and gaps[0] <= beat + 0.01  # a steady strobe, at least every beat
+    on_grid = [min(abs(g - beat / n) for n in (1, 2, 4)) < 0.01 for g in gaps]  # the beat, or a burst on its grid
+    assert all(on_grid) and abs(np.median(gaps) - beat) < 0.01  # a steady strobe, mostly on the beat
     st = e.render(float(starts[2]) + 0.01)[1][head]
     assert st.strobe_hz > 0 and st.lit > 0.5 * st.dimmer  # a flash, at the head's level
 

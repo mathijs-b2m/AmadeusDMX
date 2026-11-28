@@ -1,14 +1,15 @@
 """Strobing as a lighting operator plays it: on the fixtures' own strobe channels where the music asks for it.
 
 - **The build's ladder.** A build-up into a drop climbs 1/4 → 1/8 → 1/16 → 1/32 notes, the snare roll's own steps
-  when the music has one (audio/rolls.py), else by the bars left: the last sixteenth of the build (at least a bar)
-  in 1/32s, the eighth before in 1/16s, the quarter before in 1/8s, the half before in 1/4s. The strobe fixtures and
+  when the music has one (audio/rolls.py), else by the bars left: the last bar in 1/32s, the bar before in 1/16s
+  (a real strobe plays in short stretches), the quarter of the build before in 1/8s, the half before in 1/4s. The strobe fixtures and
   the heads strobing in it play the ladder; on its 1/32 rung every light with a strobe channel joins in white
-  (a roll plays them itself: engine/rolls.py). The 1/4 and 1/8 rungs flash on the dimmer, exactly on the beat; the
+  (a roll plays them itself: engine/rolls.py), but for the base layer (`strobe_base`: the pars on a rig with heads,
+  else every other pair), which keeps the kick: never the whole rig strobing. The 1/4 and 1/8 rungs flash on the dimmer, exactly on the beat; the
   1/16 and 1/32 rungs are a real strobe: a light with a strobe channel strobes on it (library/strobe.py
   CHANNEL_FROM_HZ), its dimmer open, a light without one on its dimmer at half the speed (DIMMER_MAX_HZ).
 - **The gentle strobe.** A variation for energetic phrases: a part of the rig, dimmed, strobes fast in its own colour
-  on the strobe channel, a shimmer under the show instead of a white blast, four bars on, four bars off. Heads
+  on the strobe channel, a shimmer under the show instead of a white blast, the last two bars of every eight. Heads
   showing a gobo strobe it (the pattern glitters on the floor: also in a breakdown); otherwise, in the energetic
   parts, the pars or the heads, every other pair.
   Only lights whose strobe channel plays that speed take part: a dimmer chopping that fast would flicker.
@@ -32,7 +33,7 @@ TOP_LEVEL = (0.7, 1.0)  # the 1/32 rung: every light with a strobe channel, from
 
 SHIMMER_SECTIONS = ("groove", "chorus", "drop", "verse", "bridge", "breakdown")
 SHIMMER_EVERY = 3  # one phrase in this many of those that could shimmers
-SHIMMER_BARS = 4  # on this many bars, off as many (the second four first: the phrase sets in plain)
+SHIMMER_BLOCK, SHIMMER_BARS = 8, 2  # the last this many bars of every block of that many: short stretches
 SHIMMER_LEVEL = 0.45  # the lights' own level times this: dimmed, so it glitters instead of blinding
 SHIMMER_NOTES = 8  # 1/32 notes …
 SHIMMER_MAX_HZ = 16.0  # … halved until at most this fast
@@ -66,6 +67,17 @@ class StrobingMixin:
             ids = [e["id"] for e in els if e["id"] in self.strobe_reach and not e.get("uplight")]
             pairs = sections.parts(self.sections, math.inf, ids) if ids else []
             self.shimmer_units[kind] = {eid for k, u in enumerate(pairs) if k % 2 == 0 or len(pairs) < 3 for eid in u}
+        self.strobe_base = self._base_layer()
+
+    def _base_layer(self) -> set[str]:
+        """The lights that keep the kick while the rest strobes: the pars on a rig with heads, else every other pair
+        (none with fewer than two pairs: then all of it strobes)."""
+        pars = [e["id"] for e in self.pars if not e.get("uplight")]
+        heads = [e["id"] for e in self.heads if not e.get("uplight")]
+        if pars and heads:
+            return set(pars)
+        pairs = sections.parts(self.sections, math.inf, pars or heads) if pars or heads else []
+        return {eid for k, u in enumerate(pairs) if k % 2 == 1 for eid in u} if len(pairs) >= 2 else set()
 
     # ------------------------------------------------------------ the ladder
 
@@ -89,8 +101,8 @@ class StrobingMixin:
         bar = 4 * self._beat_s()
         n = max(1.0, round((d.end - d.start) / bar))
         left = (d.end - t) / bar
-        t32 = max(n / 16, 1.0)
-        t16 = max(n / 8, t32 + 1)
+        t32 = 1.0  # the real strobe, a bar each at most: short, or it wears out
+        t16 = 2.0
         t8 = max(n / 4, t16 + 1)
         t4 = max(n / 2, t8 + 1)
         for top, div in ((t32, 8), (t16, 4), (t8, 2), (t4, 1)):
@@ -125,7 +137,7 @@ class StrobingMixin:
         level = (TOP_LEVEL[0] + (TOP_LEVEL[1] - TOP_LEVEL[0]) * k) * float(self.rig["safety"]["master"])
         for eid in self.strobe_reach:
             s = states.get(eid)
-            if s is None or eid in skip or eid in self.uplight_ids:
+            if s is None or eid in skip or eid in self.uplight_ids or eid in self.strobe_base:
                 continue
             s.dimmer, s.white, s.r, s.g, s.b = level, level, 1.0, 1.0, 1.0
             s.strobe_hz, s.gate = hz, gate
@@ -160,7 +172,7 @@ class StrobingMixin:
         if kind is None:
             return
         bar = 4 * self._beat_s()
-        if int((t - d.start) / bar) // SHIMMER_BARS % 2 == 0:
+        if int((t - d.start) / bar) % SHIMMER_BLOCK < SHIMMER_BLOCK - SHIMMER_BARS:
             return
         div = SHIMMER_NOTES
         while div > 1 and div / self._beat_s() > SHIMMER_MAX_HZ:

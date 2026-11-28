@@ -206,8 +206,9 @@ class RollsMixin:
         level = LEVEL[step] * float(self.rig["safety"]["master"])
         reach = getattr(self, "strobe_reach", {})
         joined = set(self._roll_players(step)) if channel else set()
+        base = getattr(self, "strobe_base", set()) if channel else set()
         for eid, s in states.items():
-            if eid in skip:
+            if eid in skip or eid in base:  # (the real strobe: the base layer keeps the kick under it)
                 continue
             if eid in flashes or (eid in joined and eid in reach):
                 s.r, s.g, s.b = 1.0, 1.0, 1.0
