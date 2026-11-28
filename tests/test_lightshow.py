@@ -14,6 +14,8 @@ from amadeus.director.cinematic import CinematicDirector
 from amadeus.director.lightshow import LightshowDirector
 from amadeus.engine import Engine
 from amadeus.engine import cinematic as C
+from amadeus.engine import lightshow as LS
+from amadeus.library import strobe
 from amadeus.engine.engine import program_of
 from amadeus.rig.loader import load_rig
 from amadeus.show.arc import ShowArc
@@ -192,15 +194,15 @@ def test_only_sections_that_have_joined_play(show):
 def test_no_fixture_is_hit_faster_than_the_flash_limit(show):
     a, rig, e = show
     impacts = set(a.hits.t[a.hits.impact].round(6))
-    gap = min(C.RETRIGGER_S, 1 / rig["safety"]["max_flash_hz"])  # (the Lightshow hits as often as the set allows)
-    for _, items in e.cine_events.values():
+    for eid, (_, items) in e.cine_events.items():  # (a light as often as it plays notes, a strobe as it strobes)
+        gap = 1 / strobe.flash_hz(rig["safety"]) if eid in e.cine_strobes else min(C.RETRIGGER_S, 1 / LS.NOTE_HZ)
         played = [t0 for t0, *_ in items if round(t0, 6) not in impacts]
         assert all(b - x >= gap - 1e-6 for x, b in zip(played, played[1:]))
 
 
 def test_strobes_stay_within_max_flash_hz(show):
     _, rig, e = show
-    max_hz = rig["safety"]["max_flash_hz"]
+    max_hz = strobe.flash_hz(rig["safety"])
     for eid in e.cine_strobes:
         if eid in e.cine_events:
             assert np.all(np.diff(e.cine_events[eid][0]) >= 1 / max_hz - 1e-6)
@@ -213,9 +215,10 @@ def test_no_light_flickers(name):
     e = Engine(a, direct(a, LightshowDirector(), verbose=False), rig, real_output=False)
     ts = np.arange(0, a.duration, 1 / FPS)
     frames = [e.render(float(t))[1] for t in ts]
-    fastest = 1 / rig["safety"]["max_flash_hz"] - 0.01  # it flashes on purpose, as often as the set allows …
-    for eid in frames[0]:  # … but no light chops along with the music
-        x = np.array([f[eid].dimmer for f in frames])
+    strobes = set(e.cine_strobes)
+    for eid in frames[0]:  # it flashes on purpose, as often as a light plays notes (a strobe: strobes) …
+        fastest = 1 / (strobe.flash_hz(rig["safety"]) if eid in strobes else LS.NOTE_HZ) - 0.01
+        x = np.array([f[eid].dimmer for f in frames])  # … but no light chops along with the music
         assert fast_cycles(x, fastest_s=fastest) <= 0.03 * a.duration, eid
 
 
@@ -224,8 +227,8 @@ def test_no_fixture_flashes_faster_than_the_set_allows(name):
     a = rock()
     rig = load_rig(f"tests/sets/{name}.json")
     e = Engine(a, direct(a, LightshowDirector(), verbose=False), rig, real_output=False)
-    gap = 1 / rig["safety"]["max_flash_hz"] - 1e-6
     for eid, (_, items) in e.cine_events.items():
+        gap = 1 / (strobe.flash_hz(rig["safety"]) if eid in e.cine_strobes else LS.NOTE_HZ) - 1e-6
         played = sorted({round(float(t0), 6) for t0, *_ in items})
         assert all(b - x >= gap for x, b in zip(played, played[1:])), eid
 

@@ -23,7 +23,7 @@ class State:
     spin: float = 0.0  # lasers: rotation -1..1 (0 = still)
     lcolor: str = ""  # lasers: colour mode (base/accent/white/cycle: one colour; multi/rainbow: per beam)
     phase: float = -1.0  # lasers: ripple position across the fan 0..1 (-1: all beams lit)
-    strobe_hz: float = 0.0  # strobing this fast (0: not): above strobe.DIMMER_FLASH_HZ a fixture with a strobe channel
+    strobe_hz: float = 0.0  # strobing this fast (0: not): above strobe.CHANNEL_FROM_HZ a fixture with a strobe channel
     # flashes on it, its dimmer open at `dimmer` (library/strobe.py); a beat flash, slower, gates the dimmer. Everything
     # that dims or darkens a light works on `dimmer`, so it holds here
     gate: float = 1.0  # the flash on the beat grid: how much of `dimmer` is lit now. A light without a strobe channel

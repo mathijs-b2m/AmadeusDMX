@@ -32,7 +32,7 @@ every fixture hangs.
   "description": "My gear",
   "artnet": {"ip": "2.0.0.10", "port": 6454, "fps": 40},
   "output": {"type": "sacn"},
-  "safety": {"max_flash_hz": 4, "master": 1.0, "allow_fast_strobe": false},
+  "safety": {"max_flash_hz": 4, "master": 1.0},
   "director": "openai",
   "fixtures": [
     {"id": "fuze1", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 1,
@@ -43,9 +43,10 @@ every fixture hangs.
 
 Per fixture: `id`, `fixture` (the library key, `fixtures/<brand>/<model>.json`), `mode`, `universe`, `address`,
 and calibration (`pan_invert`, `tilt_invert`, `pan_home_deg`, `tilt_home_deg`, …). `output` is optional (absent:
-Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. `safety.allow_fast_strobe` lets snare rolls and fills flash on
-every hit, faster than `max_flash_hz` (each light at most 10 Hz, the lights taking turns); `safety.strobe_free` leaves out every
-flash (`amadeus/engine/rolls.py`). `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
+Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. There is no flash limit unless one is switched on: in the apps' Settings ›
+General for every set (`config/flash-limit.json`), or by a set itself with `safety.limit_flashes: true` (then no light flashes
+faster than its `max_flash_hz`; see [safety.md](safety.md)). `safety.strobe_free` leaves out every flash
+(`amadeus/engine/rolls.py`). (`allow_fast_strobe`, from before, is no longer read.) `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
 machines make the room ([fixture-catalog.md](fixture-catalog.md)).
 
 ## The rig file

@@ -10,8 +10,8 @@ accent colour, ringing out.
 Only an LED's light can pulse like that. A lamp behind a mechanical dimmer or a glowing filament (fxlib.lamp:
 Sharpy, Pointe, PAR 64 …) plays the growl's notes instead: pulses closer than LAMP_GAP_S are one note, held.
 
-The pulses are flashes, so the set's flash limit holds (safety.max_flash_hz, FAST_STROBE_HZ with
-allow_fast_strobe): a wobble faster than the limit is played on every second (third …) pulse, still on the
+The pulses are flashes, so the flash limit holds (strobe.flash_hz: the limit when it is on, else the dimmer's
+fastest): a wobble faster than the limit is played on every second (third …) pulse, still on the
 wobble; strobe-free plays the notes, like a lamp. Where the growl rests for a beat (a vocal chop, the drums
 alone) the main group plays the drums with the others until it comes back.
 """

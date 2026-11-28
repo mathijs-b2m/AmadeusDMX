@@ -9,6 +9,7 @@ import pytest
 
 from amadeus.director import RuleDirector, direct
 from amadeus.engine import Engine
+from amadeus.library import strobe
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
 from amadeus.show.arc import DEFAULT_LEVEL, HOT_LIGHT, ShowArc, push_plan, shape_plan
@@ -138,7 +139,7 @@ def test_a_wave_runs_through_the_rig_in_sequence(tmp_path, track):
 def test_no_light_flashes_faster_than_the_set_allows(tmp_path, track, path):
     """Level 5, waves and all: a light is never hit again sooner than the set's flash limit allows."""
     rig = load_rig(path)
-    hz = 10.0 if rig["safety"].get("allow_fast_strobe") else float(rig["safety"].get("max_flash_hz", 4.0))
+    hz = strobe.flash_hz(rig["safety"])
     arc = _arc(tmp_path, rig, 5)
     e = Engine(track, shape_plan(_plan(track, rig), arc.plan_shape()), rig)
     ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]

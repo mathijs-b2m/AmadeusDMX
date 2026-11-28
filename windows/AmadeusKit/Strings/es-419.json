@@ -1509,5 +1509,11 @@
   "Change LED Wall": "Cambiar pantalla LED",
   "Use the Rig's Wall: {0} × {1}": "Usar la pantalla del rig: {0} × {1}",
   "The LED wall's pixels from the show's rig (Rigs › the rig › LED wall pixels)": "Los píxeles de la pantalla LED del rig del show (Rigs › el rig › Píxeles de la pantalla LED)",
-  "The rectangle is {0:0.00}:1, the rig's wall {1:0.00}:1: the picture keeps the rig's shape, with black bars.": "El rectángulo es {0:0.00}:1, la pantalla del rig {1:0.00}:1: la imagen mantiene la forma del rig, con barras negras."
+  "The rectangle is {0:0.00}:1, the rig's wall {1:0.00}:1: the picture keeps the rig's shape, with black bars.": "El rectángulo es {0:0.00}:1, la pantalla del rig {1:0.00}:1: la imagen mantiene la forma del rig, con barras negras.",
+  "Limit flashes": "Limitar destellos",
+  "No light flashes faster than this. Off, the show strobes like an operator would: 1/16 and 1/32 notes at the top of a build on the fixtures' own strobe channels, and gentle colour strobes now and then.": "Ninguna luz destella más rápido que esto. Apagado, el show hace estrobo como lo haría un operador: semicorcheas y fusas al final de un build en los canales de estrobo propios de los fixtures, y de vez en cuando estrobos suaves de color.",
+  "{0} flashes a second": "{0} destellos por segundo",
+  "At most": "Como máximo",
+  "Strobe": "Estrobo",
+  "4 a second is the stage guideline for flashing light, 3 the stricter one for photosensitive epilepsy. Strobe-free sets never flash at all. Warn your audience about strobe effects either way. Takes effect at the next track.": "4 por segundo es la pauta escénica para la luz intermitente, 3 la más estricta para la epilepsia fotosensible. Los sets sin estrobo nunca destellan. Avisa a tu público sobre los efectos de estrobo en cualquier caso. Se aplica a partir de la siguiente pista."
 }

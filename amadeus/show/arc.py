@@ -45,6 +45,7 @@ from amadeus.engine.fog import DEFAULT_CLEAR_S, MIN_GAP_S, OUTDOOR_CLEAR_S, mach
 from amadeus.engine.looks import envelope_release
 from amadeus.engine.state import State
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.rig import geometry
 from amadeus.rig.groups import head_groups
 
@@ -262,8 +263,8 @@ BIG_DROP = 0.5  # drops at least this big keep their full response and flash (th
 # The operator's intensity level (the night card, 1..5): how hard the show plays, whatever the knobs say. 2 is the
 # show as designed; 1 a step gentler; 3, 4 and 5 ever harder, 5 with a lot of strobing and very fast waves. The
 # level reshapes the plans (push_plan: rebuilt in the background like movement) and plays on the frame at once
-# (floors under some knobs, the waves). The set's flash limit (max_flash_hz, allow_fast_strobe, strobe_free) holds
-# at every level.
+# (floors under some knobs, the waves). The flash limit (dmx/flashlimit.py, when it is on) and strobe_free hold at
+# every level.
 LEVELS = (1, 2, 3, 4, 5)
 DEFAULT_LEVEL = 2
 LEVEL_FLOORS = {  # per level: knob → at least this, for the knobs the arc turns (one the operator holds stays put)
@@ -592,7 +593,7 @@ class ShowArc:
         self.wave_ways = WAVE_DIRECTIONS if deep else tuple(w for w in WAVE_DIRECTIONS if w not in ("back", "front"))
         safety = rig.get("safety", {})
         self.strobe_free = bool(safety.get("strobe_free"))
-        self.flash_hz = 10.0 if safety.get("allow_fast_strobe") else float(safety.get("max_flash_hz", 4.0))
+        self.flash_hz = strobe.flash_hz(safety) or strobe.DIMMER_MAX_HZ  # (strobe-free: the waves go soft instead)
         self.hazers, self.foggers = set(), set()
         for e in els:
             if e["kind"] == "smoke":

@@ -11,6 +11,7 @@ import pytest
 from amadeus.director import RuleDirector, direct
 from amadeus.engine import Engine
 from amadeus.engine import looks as L
+from amadeus.library import strobe
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
 from tests.synthetic import synthetic_analysis
@@ -43,7 +44,7 @@ def track():
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
 def test_no_light_flickers(track, path):
     rig = load_rig(path)
-    rig["safety"]["allow_fast_strobe"] = True  # (even when the set would allow it)
+    rig["safety"]["limit_flashes"] = False  # (even with no flash limit)
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     plan = [
         replace(d, trigger="sixteenths", head_light="stutter", par_accent="stutter") if d.section == "groove" else d
@@ -117,7 +118,7 @@ def test_still_heads_drift_and_upward_aims_fit_under_a_low_ceiling(track):
 @pytest.mark.parametrize("fast", [False, True])
 def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
     rig = load_rig(SETS[0])
-    rig["safety"]["allow_fast_strobe"] = fast
+    rig["safety"]["limit_flashes"] = not fast
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     drop = next(d for d in plan if d.section == "drop")
     plan = [replace(d, head_light="strobe", grouping="unison", layer_split="none") if d is drop else d for d in plan]
@@ -127,7 +128,7 @@ def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
     on = np.array([e.head_strobe(drop, float(t)) for t in ts]) > 0
     starts = ts[1:][on[1:] & ~on[:-1]]
     gaps = np.diff(starts)
-    limit = L.FAST_STROBE_HZ if fast else rig["safety"]["max_flash_hz"]
+    limit = strobe.DIMMER_MAX_HZ if fast else rig["safety"]["max_flash_hz"]
     assert len(starts) > 4 and gaps.min() >= 1 / limit - 0.01  # never faster than the set allows
     beat = 60 / 128
     assert np.allclose(gaps, gaps[0], atol=0.01) and gaps[0] <= beat + 0.01  # a steady strobe, at least every beat
@@ -137,7 +138,7 @@ def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
 
 def test_head_strobe_lights_the_frame_nearest_the_beat(track):
     rig = load_rig(SETS[0])
-    rig["safety"]["allow_fast_strobe"] = True
+    rig["safety"]["limit_flashes"] = False
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     drop = next(d for d in plan if d.section == "drop")
     e = Engine(track, plan, rig)
