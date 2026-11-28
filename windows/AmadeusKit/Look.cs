@@ -63,7 +63,9 @@ public readonly record struct CameraBox(Vector3 Lo, Vector3 Hi)
 /// The room the show happens in: floor, ceiling, walls. Beams stop where they would hit one.
 public sealed record Room
 {
-    public enum Surface { Floor, Ceiling, Back, Front, Left, Right, Air }
+    /// Where a beam ends: the room's floor, ceiling or a wall, nowhere, or a face of something standing in it (Solid…,
+    /// by the way that face looks: up, towards the audience, back, left, right, down).
+    public enum Surface { Floor, Ceiling, Back, Front, Left, Right, Air, SolidUp, SolidFront, SolidBack, SolidLeft, SolidRight, SolidDown }
 
     public float Width { get; init; }
     public float Ceiling { get; init; }
@@ -77,6 +79,12 @@ public sealed record Room
 
     /// Whether the rig says where the back wall stands (stage.room_back_m): then nothing moves it.
     public bool BackFixed { get; init; }
+
+    /// What stands in the room and stops a beam (the DJ booth, its riser): boxes, lowest and highest corner. A head
+    /// hanging behind the booth lights the booth, not the floor in front of it.
+    public List<(Vector3 Lo, Vector3 Hi)> Solids { get; init; } = [];
+
+    public static bool IsSolid(Surface s) => s >= Surface.SolidUp;
 
     /// The back wall stands where the rig says, else 1.5 m behind the rearmost fixture or truss (a round truss: its
     /// back edge).
@@ -120,7 +128,32 @@ public sealed record Room
         if (d.Y < -1e-3f) Consider((Back - p.Y) / d.Y, Surface.Back);
         if (d.X > 1e-3f) Consider((Width + Side - p.X) / d.X, Surface.Right);
         if (d.X < -1e-3f) Consider((-Side - p.X) / d.X, Surface.Left);
+        foreach (var (lo, hi) in Solids) if (Enter(lo, hi, p, d) is { } e) Consider(e.T, e.Face);
         return best;
+    }
+
+    /// Where a ray from `p` along `d` enters the box `lo`…`hi`, and the face it enters by (null when it misses, or
+    /// starts inside).
+    internal static (float T, Surface Face)? Enter(Vector3 lo, Vector3 hi, Vector3 p, Vector3 d)
+    {
+        float tIn = float.MinValue, tOut = float.MaxValue;
+        var face = Surface.Air;
+        Surface[] down = [Surface.SolidLeft, Surface.SolidBack, Surface.SolidDown], up = [Surface.SolidRight, Surface.SolidFront, Surface.SolidUp];
+        for (var i = 0; i < 3; i++)
+        {
+            float pi = p[i], di = d[i], l = lo[i], h = hi[i];
+            if (MathF.Abs(di) < 1e-6f)
+            {
+                if (pi < l || pi > h) return null;
+                continue;
+            }
+            float a = (l - pi) / di, b = (h - pi) / di;
+            var f = down[i];
+            if (a > b) { (a, b) = (b, a); f = up[i]; }
+            if (a > tIn) { tIn = a; face = f; }
+            tOut = MathF.Min(tOut, b);
+        }
+        return tIn > 0 && tIn <= tOut ? (tIn, face) : null;
     }
 
     public static Vector3 Normal(Surface s) => s switch
@@ -131,6 +164,12 @@ public sealed record Room
         Surface.Back => new(0, 1, 0),
         Surface.Left => new(1, 0, 0),
         Surface.Right => new(-1, 0, 0),
+        Surface.SolidUp => new(0, 0, 1),
+        Surface.SolidDown => new(0, 0, -1),
+        Surface.SolidFront => new(0, 1, 0),
+        Surface.SolidBack => new(0, -1, 0),
+        Surface.SolidLeft => new(-1, 0, 0),
+        Surface.SolidRight => new(1, 0, 0),
         _ => new(0, 1, 0),
     };
 }

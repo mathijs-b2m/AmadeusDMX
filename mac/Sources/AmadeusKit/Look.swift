@@ -53,7 +53,9 @@ public struct CameraBox: Sendable, Equatable {
 
 /// The room the show happens in: floor, ceiling, walls. Beams stop where they would hit one.
 public struct Room: Sendable {
-    public enum Surface: Sendable { case floor, ceiling, back, front, left, right, air }
+    /// Where a beam ends: the room's floor, ceiling or a wall, a face of something standing in it (its outward
+    /// normal), or nowhere.
+    public enum Surface: Sendable, Equatable { case floor, ceiling, back, front, left, right, air, solid(SIMD3<Float>) }
 
     public var width: Float
     public var ceiling: Float
@@ -67,6 +69,10 @@ public struct Room: Sendable {
 
     /// Whether the rig says where the back wall stands (stage.room_back_m): then nothing moves it.
     public var backFixed = false
+
+    /// What stands in the room and stops a beam (the DJ booth, its riser): boxes, lowest and highest corner. A head
+    /// hanging behind the booth lights the booth, not the floor in front of it.
+    public var solids: [(lo: SIMD3<Float>, hi: SIMD3<Float>)] = []
 
     /// The back wall stands where the rig says, else 1.5 m behind the rearmost fixture or truss (a round truss: its
     /// back edge).
@@ -105,7 +111,26 @@ public struct Room: Sendable {
         if d.y < -1e-3 { consider((back - p.y) / d.y, .back) }
         if d.x > 1e-3 { consider((width + side - p.x) / d.x, .right) }
         if d.x < -1e-3 { consider((-side - p.x) / d.x, .left) }
+        for b in solids { if let (t, n) = Self.enter(b.lo, b.hi, p, d) { consider(t, .solid(n)) } }
         return best
+    }
+
+    /// Where a ray from `p` along `d` enters the box `lo`…`hi`, and the outward normal of the face it enters by (nil
+    /// when it misses, or starts inside).
+    static func enter(_ lo: SIMD3<Float>, _ hi: SIMD3<Float>, _ p: SIMD3<Float>, _ d: SIMD3<Float>)
+        -> (Float, SIMD3<Float>)? {
+        var tIn = -Float.greatestFiniteMagnitude, tOut = Float.greatestFiniteMagnitude, n = SIMD3<Float>.zero
+        for i in 0..<3 {
+            if abs(d[i]) < 1e-6 {
+                if p[i] < lo[i] || p[i] > hi[i] { return nil }
+                continue
+            }
+            var a = (lo[i] - p[i]) / d[i], b = (hi[i] - p[i]) / d[i], face: Float = -1
+            if a > b { swap(&a, &b); face = 1 }
+            if a > tIn { tIn = a; n = .zero; n[i] = face }
+            tOut = min(tOut, b)
+        }
+        return tIn > 0 && tIn <= tOut ? (tIn, n) : nil
     }
 
     public static func normal(_ s: Surface) -> SIMD3<Float> {
@@ -117,6 +142,7 @@ public struct Room: Sendable {
         case .left: [1, 0, 0]
         case .right: [-1, 0, 0]
         case .air: [0, 1, 0]
+        case .solid(let n): n
         }
     }
 }
