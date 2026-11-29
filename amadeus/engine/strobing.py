@@ -2,12 +2,13 @@
 
 - **The build's ladder.** A build-up into a drop climbs 1/4 → 1/8 → 1/16 → 1/32 notes, the snare roll's own steps
   when the music has one (audio/rolls.py), else by the bars left: the last bar in 1/32s, the bar before in 1/16s
-  (a real strobe plays in short stretches), the quarter of the build before in 1/8s, the half before in 1/4s. The strobe fixtures and
-  the heads strobing in it play the ladder; on its 1/32 rung every light with a strobe channel joins in white
-  (a roll plays them itself: engine/rolls.py), but for the base layer (`strobe_base`: the pars on a rig with heads,
-  else every other pair), which keeps the kick: never the whole rig strobing. The 1/4 and 1/8 rungs flash on the dimmer, exactly on the beat; the
-  1/16 and 1/32 rungs are a real strobe: a light with a strobe channel strobes on it (library/strobe.py
-  CHANNEL_FROM_HZ), its dimmer open, a light without one on its dimmer at half the speed (DIMMER_MAX_HZ).
+  (a real strobe plays in short stretches), the quarter of the build before in 1/8s, the half before in 1/4s.
+  The strobe fixtures and the heads strobing in it play the ladder; on its 1/32 rung every light with a strobe
+  channel joins in white (a roll plays them itself: engine/rolls.py), but for the base layer (`strobe_base`: the
+  pars on a rig with heads, else every other pair), which keeps the kick: never the whole rig strobing. The 1/4
+  and 1/8 rungs flash on the dimmer, exactly on the beat; the 1/16 and 1/32 rungs are a real strobe: a light with
+  a strobe channel strobes on it (library/strobe.py CHANNEL_FROM_HZ), its dimmer open, a light without one on its
+  dimmer at half the speed (DIMMER_MAX_HZ).
 - **The gentle strobe.** A variation for energetic phrases: a part of the rig, dimmed, strobes fast in its own colour
   on the strobe channel, a shimmer under the show instead of a white blast, the last two bars of every eight. Heads
   showing a gobo strobe it (the pattern glitters on the floor: also in a breakdown); otherwise, in the energetic

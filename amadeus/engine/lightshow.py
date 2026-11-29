@@ -48,6 +48,7 @@ import numpy as np
 
 from amadeus.audio import drums
 from amadeus.director.lightshow import CLIMAX, NAME, builds, layers, passages, ranks
+from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import (
     BEAM_DEG,
     BIG_HIT,
@@ -61,7 +62,6 @@ from amadeus.engine.cinematic import (
     WHITE,
     CinematicMixin,
 )
-from amadeus.dmx import flashlimit
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 from amadeus.rig import geometry

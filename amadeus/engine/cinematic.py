@@ -45,9 +45,9 @@ import math
 
 import numpy as np
 
+from amadeus.dmx import flashlimit
 from amadeus.engine import motion
 from amadeus.engine.state import State
-from amadeus.dmx import flashlimit
 from amadeus.library import fixtures as fxlib
 
 VERSION = 4  # bump when the program changes what the heads do (their trajectories are cached)

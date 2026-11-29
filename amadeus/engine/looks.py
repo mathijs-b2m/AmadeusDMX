@@ -9,6 +9,7 @@ import numpy as np
 
 from amadeus.director import Decision
 from amadeus.director.vocabulary import PALETTES
+from amadeus.engine import strobing
 from amadeus.engine.state import State
 from amadeus.engine.timing import (
     BREAK_FROM,
@@ -26,7 +27,6 @@ from amadeus.engine.timing import (
     ring_env,
     stab_env,
 )
-from amadeus.engine import strobing
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 from amadeus.rig import sections

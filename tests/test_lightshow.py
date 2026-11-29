@@ -15,8 +15,8 @@ from amadeus.director.lightshow import LightshowDirector
 from amadeus.engine import Engine
 from amadeus.engine import cinematic as C
 from amadeus.engine import lightshow as LS
-from amadeus.library import strobe
 from amadeus.engine.engine import program_of
+from amadeus.library import strobe
 from amadeus.rig.loader import load_rig
 from amadeus.show.arc import ShowArc
 from tests.test_cinematic import cinematic_analysis

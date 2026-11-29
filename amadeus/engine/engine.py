@@ -33,8 +33,8 @@ from amadeus.engine.looks import DROP_DARK_FROM, XFADE, LooksMixin
 from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_heads
 from amadeus.engine.rings import RingsMixin
 from amadeus.engine.rolls import RollsMixin
-from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.state import State
+from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.timing import TimingMixin, _ease, note_env, pick_stabs
 from amadeus.engine.uplights import UplightsMixin
 from amadeus.engine.wheels import WheelsMixin
