@@ -35,7 +35,7 @@ Every hit the analysis found (amadeus/audio/hits.py) is played at its exact time
 
 Colours come from the cinematic director's arc (amadeus/director/cinematic.py): ice when calm, warm when
 it swells, fire at the climax; an answer plays in the next colour of the palette. Flashes and strobes stay
-within the set's max_flash_hz.
+within the flash limit when it is on (else at most WHITE_HIT_HZ: a musical spacing, not a strobe).
 """
 
 from __future__ import annotations
@@ -47,12 +47,14 @@ import numpy as np
 
 from amadeus.engine import motion
 from amadeus.engine.state import State
+from amadeus.dmx import flashlimit
 from amadeus.library import fixtures as fxlib
 
 VERSION = 4  # bump when the program changes what the heads do (their trajectories are cached)
 RETRIGGER_S = 0.33  # a fixture is not hit again within this (no flicker faster than ~3 Hz)
 PRE_IMPACT_S = 0.5  # heads move to their next picture this long before an impact, in the dark
 WHITE = (1.0, 1.0, 1.0)
+WHITE_HIT_HZ = 4.0  # the whole rig's white hits on impacts: at most this often (the flash limit, when lower)
 GRID_HZ = 100  # the slow layers (glow, room, melody) are sampled this often
 
 # played notes
@@ -349,7 +351,7 @@ class CinematicMixin:
                 events.setdefault(eid, []).append((t, lv, hold, fade, colour, False))
 
         motif = {r: [-1e9, -1, 0] for r in ROLES}  # per voice: last hit, motif number, step in the motif
-        max_hz = float(self.rig["safety"].get("max_flash_hz", 4.0))
+        max_hz = flashlimit.limit(self.rig["safety"]) or WHITE_HIT_HZ
         last_flash = -1e9
         self.cine_played = []  # (time, level) of every hit the show played: how busy it is
         everything = [i for s in self.cine_sections for u in s["units"] for i in u]

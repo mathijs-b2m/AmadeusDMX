@@ -1,10 +1,12 @@
 """A fixture's own strobe: which values of a channel make it strobe, and how fast.
 
 A channel that can strobe says so with "strobe_range": [slowest value, fastest value] (the two can be either way
-round) and, when its source gives the speeds, "strobe_hz": [slowest, fastest]. Only a real fast strobe plays on
-it (faster than DIMMER_FLASH_HZ): then the dimmer stays open and this channel flashes it on the fixture's own clock.
-Everything slower, the shows' flashes on the beat grid, flashes on the dimmer, gated exactly on the beat: a channel
+round) and, when its source gives the speeds, "strobe_hz": [slowest, fastest]. A real strobe plays on it (faster
+than CHANNEL_FROM_HZ: the 1/16 and 1/32 notes at the top of a build, a gentle colour strobe): then the dimmer stays
+open at the light's level and this channel flashes it on the fixture's own clock. Everything slower, the shows'
+flashes on the beat grid (the kick, 1/4 and 1/8 notes), flashes on the dimmer, gated exactly on the beat: a channel
 free-running on its own clock drifts off the beat and does not flash at all on many fixtures at these slow rates.
+A light without a strobe channel plays a fast strobe on its dimmer, at most DIMMER_MAX_HZ (the look halves it).
 Everywhere else the channel keeps its quiet "default". Only the steady strobe counts: random strobes, pulses and
 ramps are not what the show asks for.
 
@@ -17,8 +19,10 @@ from __future__ import annotations
 import re
 
 ASSUMED_HZ = (1.0, 25.0)
-DIMMER_FLASH_HZ = 10.0  # up to this fast a flash plays on the dimmer, on the beat (40 fps: two frames on, two off);
-# faster, a strobe channel takes it. Every flash the shows play on the beat grid stays at or below it
+CHANNEL_FROM_HZ = 6.0  # faster than this a light with a strobe channel strobes on it (1/16 notes from 90 BPM, 1/32
+# always; 1/8 notes stay on the dimmer, on the beat, up to 180 BPM)
+DIMMER_MAX_HZ = 10.0  # the fastest a dimmer flashes (40 fps: two frames on, two off): a light without a strobe
+# channel plays a faster strobe at half its speed (or a quarter), still on the grid
 CHANNEL = re.compile(r"shutter|strobe|flash|^rate$", re.I)  # what a channel that can strobe is called
 STROBE = re.compile(r"strob|flash rate|flashes|^\s*[\d.]+\s*(hz)?\s*(to|-|–|→)\s*[\d./]+\s*hz", re.I)
 NOT_STROBE = re.compile(
@@ -100,7 +104,33 @@ def mark(spec: dict, ranges: list) -> dict:
 
 def on_channel(hz: float) -> bool:
     """Does a strobe this fast play on a strobe channel? Only a real fast strobe; a beat flash plays on the dimmer."""
-    return hz > DIMMER_FLASH_HZ + 1e-6
+    return hz > CHANNEL_FROM_HZ + 1e-6
+
+
+def flash_hz(safety: dict) -> float:
+    """How often a light may flash: the flash limit when it is on (dmx/flashlimit.py), else as fast as a dimmer
+    flashes (a strobe channel goes faster: `fast`); 0 strobe-free."""
+    from amadeus.dmx import flashlimit
+
+    if safety.get("strobe_free"):
+        return 0.0
+    hz = flashlimit.limit(safety)
+    return DIMMER_MAX_HZ if hz is None else hz
+
+
+def fast(safety: dict) -> bool:
+    """May the show strobe fast (1/16 and 1/32 notes, on the strobe channels)? Unless the flash limit is on or the
+    set is strobe-free."""
+    from amadeus.dmx import flashlimit
+
+    return not safety.get("strobe_free") and flashlimit.limit(safety) is None
+
+
+def dimmer_div(div: float, period: float) -> float:
+    """Notes per beat a dimmer plays for a strobe of `div` notes per beat: halved until it keeps DIMMER_MAX_HZ."""
+    while div > 1 and div / max(period, 1e-3) > DIMMER_MAX_HZ + 1e-6:
+        div /= 2
+    return div
 
 
 def value(c: dict, hz: float) -> int | None:

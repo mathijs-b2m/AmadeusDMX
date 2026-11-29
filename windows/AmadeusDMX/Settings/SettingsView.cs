@@ -58,7 +58,8 @@ public sealed class GeneralSettings(AppModel model)
     {
         _engine.Bind(model, nameof(AppModel.Workspace), c => c.Content = EngineSection());
         var mode = UI.Live(model, ModeSection, nameof(AppModel.Mode));
-        return Form.Page(680, _engine, new UpdatesSection(model).Build(), new PacksSection(model).Build(), mode, LanguageSection());
+        return Form.Page(680, _engine, new UpdatesSection(model).Build(), new PacksSection(model).Build(),
+            new FlashLimitSection(model).Build(), mode, LanguageSection());
     }
 
     /// The app's language (AmadeusKit/Strings.cs): Windows's own, or one picked here; each named in its own words.
@@ -103,6 +104,43 @@ public sealed class GeneralSettings(AppModel model)
         var picker = UI.Picker(ShowModes.All, model.Mode, m => m.Title(), model.SetMode);
         return Form.Section(null, [Form.Row(L("Mode"), picker)], L("{0} Perform Only keeps the computer free for the lights at a gig.", model.Mode.Detail()));
     }
+}
+
+/// The flash limit (AmadeusKit/FlashLimit.cs): off by default, the show strobes as it needs to; on, no light flashes
+/// faster than the limit, for an audience that needs it.
+public sealed class FlashLimitSection(AppModel model)
+{
+    bool _on;
+    double _hz = Workspace.FlashLimitDefault;
+    readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+
+    public FrameworkElement Build()
+    {
+        if (model.Workspace is { } ws) (_on, _hz) = ws.FlashLimit();
+        Show();
+        return _host;
+    }
+
+    void Show()
+    {
+        var toggle = UI.Toggle("", _on, v => { _on = v; Save(); Show(); }).Disabled(model.Workspace is null);
+        var rows = new List<UIElement?>
+        {
+            Form.Row(UI.VStack(2, UI.Text(L("Limit flashes")),
+                    UI.Text(L("No light flashes faster than this. Off, the show strobes like an operator would: 1/16 and 1/32 notes at the top of a build on the fixtures' own strobe channels, and gentle colour strobes now and then."), Font.Caption).Secondary().Wrap()),
+                toggle),
+        };
+        if (_on)
+        {
+            int[] rates = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+            var picker = UI.Picker(rates, (int)Math.Round(_hz), n => L("{0} flashes a second", n), n => { _hz = n; Save(); });
+            rows.Add(Form.Row(L("At most"), picker));
+        }
+        _host.Content = Form.Section(L("Strobe"), rows,
+            L("4 a second is the stage guideline for flashing light, 3 the stricter one for photosensitive epilepsy. Strobe-free sets never flash at all. Warn your audience about strobe effects either way. Takes effect at the next track."));
+    }
+
+    void Save() => model.Workspace?.SetFlashLimit(_on, _hz);
 }
 
 /// Updates (NetSparkle, Settings/Updater.cs): whether to check and install by itself, and checking now.

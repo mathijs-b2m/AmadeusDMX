@@ -35,8 +35,8 @@ hit at its exact time, played by its own fixtures), turned all the way up, and i
   back-wall guard would have to bend takes a picture that works from its place, and a picture most heads
   can't do is left out (a cathedral of beams under a low ceiling, beams back over the stage from a stage truss).
 
-Flashes stay within the set's limits: a fixture is hit at most `max_flash_hz` times a second, the strobes too
-(those faster with allow_fast_strobe, never with strobe_free).
+Flashes stay within the limits: a fixture is hit at most NOTE_HZ times a second (or the flash limit, when it is on),
+the strobes up to strobe.DIMMER_MAX_HZ (the flash limit when it is on; never with strobe_free).
 """
 
 from __future__ import annotations
@@ -61,7 +61,9 @@ from amadeus.engine.cinematic import (
     WHITE,
     CinematicMixin,
 )
+from amadeus.dmx import flashlimit
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.rig import geometry
 
 LEVELS = (0.7, 0.85, 1.0)  # a hit goes straight to one of these
@@ -89,7 +91,7 @@ MOTIF_NOTES = 8  # a run of the guitar moves on to its next family after this ma
 GUITAR_CHORD = (0.75, 0.25)  # a note this strong (against the ones around it) that rings this long: a chord
 NOTE_LOCAL_S = 8.0  # a guitar note's strength: against the strong notes within this
 OPENS_NEAR_S = 0.5  # a climax arrives on the drum hit this close to its phrase's start
-FAST_HZ = 10.0  # with allow_fast_strobe, the strobes may flash this often
+NOTE_HZ = 4.0  # a light plays at most this many notes a second (the flash limit, when it is on and lower)
 BED = (0.25, 0.35)  # the glow between hits: at the start of the build, and at its top
 BED_RAMP_S = 0.6
 BED_QUIET = (0.05, 0.15)  # bars as quiet as this (breath) are dark, the glow is all there from this: silences stay dark
@@ -127,11 +129,9 @@ class LightshowMixin(CinematicMixin):
             self.ls_kit = drums.kit(self.a)
             self.duck_depth, self.own_attack_s = DUCK_DEPTH, OWN_ATTACK_S
             safety = rig["safety"]
-            hz = 0.0 if safety.get("strobe_free") else float(safety.get("max_flash_hz", 4.0))
-            if safety.get("allow_fast_strobe") and not safety.get("strobe_free"):
-                hz = max(hz, FAST_HZ)
-            self.ls_hz = hz  # the strobes; a light plays notes, at most max_flash_hz of them a second
-            slow = float(safety.get("max_flash_hz", 4.0))
+            hz = strobe.flash_hz(safety)
+            self.ls_hz = hz  # the strobes; a light plays notes, at most NOTE_HZ of them a second (or the limit)
+            slow = flashlimit.limit(safety) or NOTE_HZ
             self.ls_retrigger = 1.0 / slow if hz > 0 and slow > 0 else 0.5
             kt, st = np.asarray(self.ls_kit.kick_t, float), np.asarray(self.ls_kit.snare_t, float)
             gaps = np.diff(kt)

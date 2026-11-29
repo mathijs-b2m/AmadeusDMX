@@ -28,7 +28,7 @@ async function load() {
   $("width").value = rig.stage.width_m ?? 6; $("ceiling").value = rig.stage.ceiling_m ?? 4.5; $("depth").value = rig.stage.room_depth_m ?? 6;
   $("outdoor").checked = !!rig.stage.outdoor;
   $("master").value = rig.safety.master ?? 1; $("masterVal").textContent = Math.round($("master").value * 100) + "%";
-  $("strobe").checked = !!rig.safety.allow_fast_strobe;
+  $("strobe").checked = !!rig.safety.limit_flashes;
   $("strobeFree").checked = !!rig.safety.strobe_free;
   render(); msg("");
   } catch (e) {
@@ -163,7 +163,9 @@ function collect() {
     rig.output = { type: "enttec_pro", port: $("usbPort").value, universe: +$("usbUni").value || 1 };
   }
   rig.stage = { ...rig.stage, width_m: +$("width").value, ceiling_m: +$("ceiling").value, room_depth_m: +$("depth").value, outdoor: $("outdoor").checked };
-  rig.safety = { ...rig.safety, master: +$("master").value, allow_fast_strobe: $("strobe").checked, strobe_free: $("strobeFree").checked };
+  const { allow_fast_strobe, limit_flashes, ...safety } = rig.safety;  // (unticked: the apps' setting decides)
+  rig.safety = { ...safety, master: +$("master").value, strobe_free: $("strobeFree").checked,
+                 ...($("strobe").checked ? { limit_flashes: true, max_flash_hz: 4 } : {}) };
 }
 $("save").onclick = async () => {
   collect();

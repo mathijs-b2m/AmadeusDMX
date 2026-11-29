@@ -71,6 +71,7 @@ struct GeneralSettings: View {
             }
             UpdatesSection()
             PacksSection()
+            FlashLimitSection()
             SwiftUI.Section {
                 Picker("Mode", selection: Binding(get: { model.mode }, set: { model.setMode($0) })) {
                     ForEach(ShowMode.allCases) { m in Text(m.title).tag(m) }
@@ -91,6 +92,40 @@ struct GeneralSettings: View {
             error = model.useWorkspace(url) ? nil : "That folder has no engine (amadeus/ and .venv/bin/python)."
         }
     }
+}
+
+/// The flash limit (AmadeusKit/FlashLimit.swift): off by default, the show strobes as it needs to; on, no light
+/// flashes faster than the limit, for an audience that needs it.
+struct FlashLimitSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var on = false
+    @State private var hz = Workspace.flashLimitDefault
+
+    var body: some View {
+        SwiftUI.Section {
+            Toggle(isOn: Binding(get: { on }, set: { on = $0; save() })) {
+                Text("Limit flashes")
+                Text("No light flashes faster than this. Off, the show strobes like an operator would: 1/16 and 1/32 notes at the top of a build on the fixtures' own strobe channels, and gentle colour strobes now and then.")
+            }
+            .disabled(model.workspace == nil)
+            if on {
+                LabeledContent("At most") {
+                    Stepper(value: Binding(get: { hz }, set: { hz = $0; save() }), in: Workspace.flashLimitRange, step: 1) {
+                        Text("\(Int(hz)) flashes a second")
+                    }
+                }
+            }
+        } header: {
+            Text("Strobe")
+        } footer: {
+            Text("4 a second is the stage guideline for flashing light, 3 the stricter one for photosensitive epilepsy. Strobe-free sets never flash at all. Warn your audience about strobe effects either way. Takes effect at the next track.")
+        }
+        .onAppear {
+            if let ws = model.workspace { (on, hz) = ws.flashLimit() }
+        }
+    }
+
+    private func save() { model.workspace?.setFlashLimit(on: on, hz: hz) }
 }
 
 /// Updates (Sparkle, App/Updates.swift): whether to check and install by itself, and checking now.
