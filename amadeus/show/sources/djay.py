@@ -402,8 +402,8 @@ class UiaWindow(Controls):
                 print(f"  ⚠ djay: its window can't be read ({e})", flush=True)
                 self.said = True
         if not controls and not self.said:
-            print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro for Windows 5 and later "
-                  "label them for Narrator)", flush=True)  # fmt: skip
+            print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro 6 for Windows doesn't "
+                  "name its decks for Narrator: it can't be followed on Windows yet)", flush=True)  # fmt: skip
             self.said = True
         self.controls = controls
         return bool(controls)
