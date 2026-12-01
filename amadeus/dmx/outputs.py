@@ -4,6 +4,11 @@
     sACN         E1.31 / streaming ACN: network nodes and Ethernet fixtures              UDP 5568, multicast
     ENTTEC Pro   USB widgets speaking the DMX USB Pro protocol (ENTTEC Pro / Pro Mk2,
                  DMXking ultraDMX, Eurolite USB-DMX512-PRO, …)                           serial over USB
+    Open DMX     ENTTEC Open DMX USB and its FTDI clones (no processor of their own:
+                 the engine makes the DMX signal itself)                                 serial over USB
+
+A USB interface ("enttec_pro") is asked for the Pro protocol when the show opens it: an FTDI interface that
+doesn't answer is an Open DMX. `"protocol": "pro"` or `"open"` (or the type "enttec_open") skips the asking.
 
 A set chooses its output with an optional "output" block (without one it uses its "artnet" settings, as
 before):
@@ -25,12 +30,13 @@ from __future__ import annotations
 import socket
 import struct
 import sys
+import threading
 import time
 import uuid
 
 from amadeus.dmx.artnet import ArtNetSender, Reachability, held
 
-TYPES = ("artnet", "sacn", "enttec_pro")
+TYPES = ("artnet", "sacn", "enttec_pro", "enttec_open")
 
 
 class Output:
@@ -201,6 +207,96 @@ class EnttecProOutput(Output):
         return f"ENTTEC Pro → {self.port} (universe {self.universe})"
 
 
+class EnttecOpenOutput(Output):
+    """ENTTEC Open DMX USB and its clones: an FTDI chip without a processor, so the computer makes the DMX signal:
+    a break, then the start code and 512 slots at 250 kbaud (8N2), over and over, from a thread of its own (the
+    fixtures expect a steady stream, not a frame now and then). One universe per interface."""
+
+    FRAME_S = 513 * 11 / 250000  # a full frame on the wire: 22.6 ms
+
+    def __init__(self, port: str = "auto", universe: int = 1, **kw):
+        kw.setdefault("universes", [universe])
+        super().__init__(**kw)
+        import serial  # pyserial: only needed for USB interfaces
+
+        self.universe = universe
+        self.port = find_enttec() if port in (None, "", "auto") else port
+        if not self.port:
+            raise SystemExit(
+                "No USB DMX interface found. Plug it in, or give its port "
+                + ("(COM3, …: Device Manager → Ports)." if sys.platform == "win32" else "(ls /dev/cu.usbserial-*).")
+            )
+        self.serial = serial.Serial(self.port, 250000, bytesize=8, parity="N", stopbits=2, timeout=0, write_timeout=0.2)
+        self._frame = bytes(513)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="open-dmx", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.is_set():
+            frame = self._frame
+            try:
+                self.serial.break_condition = True
+                time.sleep(0.0001)  # a break of at least 88 µs (the OS sleeps longer: fine, up to 1 s is allowed)
+                self.serial.break_condition = False
+                t0 = time.perf_counter()  # the mark after the break: the time the write takes to start
+                self.serial.write(frame)
+                self.serial.flush()
+            except Exception:  # noqa: BLE001 - unplugged or busy: wait, keep the show running
+                self._stop.wait(0.5)
+                continue
+            # the chip still sends what it was given: the next break only after the frame is out
+            rest = self.FRAME_S + 0.002 - (time.perf_counter() - t0)
+            if rest > 0:
+                time.sleep(rest)
+
+    def _send(self, universes):
+        data = universes.get(self.universe)
+        if data is not None:
+            self._frame = b"\x00" + bytes(data[:512]).ljust(512, b"\x00")
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=0.5)
+        try:
+            self.serial.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def describe(self):
+        return f"Open DMX USB → {self.port} (universe {self.universe})"
+
+
+def usb_output(s: dict, **common) -> Output:
+    """A USB interface: the DMX USB Pro protocol when it answers it, an Open DMX when it is an FTDI chip that
+    doesn't (`protocol` "pro" / "open", or the type "enttec_open", says so without asking)."""
+    port, universe = s.get("port", "auto"), int(s.get("universe", 1))
+    protocol = s.get("protocol") or ("open" if s.get("type") == "enttec_open" else "auto")
+    if protocol == "auto":
+        port, protocol = usb_protocol(port)
+    if protocol == "open":
+        return EnttecOpenOutput(port, universe, **common)
+    return EnttecProOutput(port, universe, **common)
+
+
+def usb_protocol(port: str = "auto") -> tuple[str, str]:
+    """(port, "pro" | "open"): which protocol the interface on `port` (or the first one found) speaks."""
+    ports = usb_ports()
+    if port in (None, "", "auto"):
+        found = [p for p in ports if p.get("pro")] or [p for p in ports if p.get("vid") == 0x0403]
+        if not found:
+            return "auto", "pro"  # nothing plugged in: the Pro output says so
+        info = found[0]
+    else:
+        info = next((p for p in ports if p["port"] == port), None)
+        if info is None:
+            return port, "pro"
+    if info.get("pro") or info.get("vid") != 0x0403:
+        return info["port"], "pro"
+    # an FTDI chip that didn't answer: ask once more (a widget may have been busy), else it is an Open DMX
+    return info["port"], "pro" if probe(info["port"], timeout=0.8).get("pro") else "open"
+
+
 class MultiOutput(Output):
     def __init__(self, outputs: list[Output]):
         super().__init__(owner=True)
@@ -259,8 +355,8 @@ def _one(s: dict, rig: dict, ip: str | None, owner: bool) -> Output:
             universe_map=s.get("universe_map"),
             **common,
         )
-    if kind == "enttec_pro":
-        return EnttecProOutput(s.get("port", "auto"), int(s.get("universe", 1)), **common)
+    if kind in ("enttec_pro", "enttec_open"):
+        return usb_output(s, **common)
     raise SystemExit(f"Unknown output type '{kind}' (use one of: {', '.join(TYPES)})")
 
 
@@ -302,6 +398,8 @@ def describe(rig: dict) -> str:
             parts.append(f"Art-Net → {s.get('ip') or rig.get('artnet', {}).get('ip', '127.0.0.1')}")
         elif kind == "sacn":
             parts.append(f"sACN → {s.get('ip') or 'multicast'}")
+        elif kind == "enttec_open":
+            parts.append(f"Open DMX USB → {s.get('port', 'auto')}")
         else:
             parts.append(f"ENTTEC Pro → {s.get('port', 'auto')}")
     return " + ".join(parts)
@@ -397,6 +495,6 @@ def validate(rig: dict) -> list[str]:
             problems.append(f"output: type must be one of {', '.join(TYPES)}")
         elif s["type"] == "sacn" and not 0 <= int(s.get("priority", 100)) <= 200:
             problems.append("output: sACN priority must be 0–200")
-        elif s["type"] == "enttec_pro" and not 1 <= int(s.get("universe", 1)) <= 32767:
+        elif s["type"] in ("enttec_pro", "enttec_open") and not 1 <= int(s.get("universe", 1)) <= 32767:
             problems.append("output: the USB interface's universe must be 1 or more")
     return problems

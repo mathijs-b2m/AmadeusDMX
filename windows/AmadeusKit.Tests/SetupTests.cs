@@ -137,6 +137,17 @@ public class DMXModelTests
     }
 
     [Fact]
+    public async Task ASetNeverReadIsNotSaved()
+    {
+        // the engine wasn't answering when the page opened: Save must not send a set without its fixtures
+        var m = new DMXModel();
+        m.AddUSB(new USBInterface("COM3", "", null, true, "EN123", null));
+        Assert.False(await m.Save(null!, showRunning: false));
+        Assert.NotNull(m.Message);
+        Assert.True(m.HasChanges);
+    }
+
+    [Fact]
     public void DevicesAreAddedWithIdsOfTheirOwnAndTargetsInTheirNumbering()
     {
         var m = new DMXModel();

@@ -134,7 +134,7 @@ function showOutput() {
   $("outNote").textContent = {
     artnet: "Art-Net: the node's IP (or a broadcast like 2.255.255.255). Universe 1 = the node's first port.",
     sacn: "sACN: leave the IP empty for multicast (most nodes), or give one node's IP. Set the node's input protocol to sACN (Showtec NET-2: in its menu or web page).",
-    enttec_pro: "USB: ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces. One universe per interface.",
+    enttec_pro: "USB: ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces, or an ENTTEC Open DMX USB. One universe per interface.",
   }[t];
 }
 $("outType").onchange = showOutput;

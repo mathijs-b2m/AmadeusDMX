@@ -23,6 +23,9 @@ def save_rig(req):
     from amadeus.rig import store
 
     rig = req.body()
+    if not req.query.get("structure") and not isinstance(rig.get("fixtures"), list):
+        # a set without its fixtures is a client that never read the set: saving would crash or wipe it
+        return {"saved": False, "problems": ["the set wasn't sent with its fixtures: open it again, then save"]}
     if req.query.get("setonly") and req.query.get("set"):  # the set alone (its fixtures and patch): no rig touched
         problems = fxlib.validate(rig) + outputs.validate(rig)
         if not problems:

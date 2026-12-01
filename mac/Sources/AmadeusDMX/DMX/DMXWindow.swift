@@ -314,7 +314,7 @@ private struct DeviceEditor: View {
             Picker("Kind", selection: $device.type) {
                 Text("Art-Net node").tag("artnet")
                 Text("sACN (E1.31)").tag("sacn")
-                Text("USB interface (DMX USB Pro)").tag("enttec_pro")
+                Text("USB interface (DMX USB Pro or Open DMX)").tag("enttec_pro")
             }
             switch device.type {
             case "enttec_pro":
