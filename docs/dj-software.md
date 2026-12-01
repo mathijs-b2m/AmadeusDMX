@@ -22,7 +22,7 @@ the Music folder Windows knows, and `;` between folders). For Windows, see [On W
 |---|---|---|---|---|
 | **VirtualDJ** | our plugin (`vdj/`), UDP | exact, from VirtualDJ | the plugin as master effect | verified, live on a real rig |
 | **Mixxx** | its official controller scripting, over a virtual MIDI port | p95 10 ms from Mixxx's playhead, 51 readings/s | the "Amadeus DMX" controller mapping (copied for you), `python-rtmidi` | verified, Mixxx 2.5.6 (macOS) |
-| **djay Pro** | its window, read through macOS Accessibility, plus Ableton Link | on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` | verified, djay Pro 5.6.8 (macOS) |
+| **djay Pro** | its window, read through macOS Accessibility, plus Ableton Link | on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` | verified, djay Pro 5.6.8 and 6.0 (macOS) |
 | **Serato DJ Pro** | the protocol of its Serato Remote app (OSC over TCP, Bonjour) | exact, from Serato (per its protocol notes) | nothing in Serato | branch `integrations/serato`, tested against a simulated Serato only |
 | **Engine DJ / Denon** | StageLinQ (community-documented) | exact, per the protocol | a Denon player on the network | not started: needs hardware |
 | **rekordbox / Pioneer** | PRO DJ LINK (Beat Link, community-documented) | exact on CDJ-3000, beat-precise on older players | Pioneer players on the network | not started: needs hardware |
@@ -57,6 +57,10 @@ labels, about 200 times a second, through the macOS Accessibility API.
   second, so a change from 01:06 to 01:07 means the playhead crossed 67 s at most ~100 ms earlier. Of the last
   eight such ticks, the least late places the playhead. After a seek, the position is half a second
   uncertain until the next tick.
+- **djay 6** has one clock per deck ("Time, Deck 1"), elapsed or, after a click on it, remaining
+  ("-02:28"), and the length ("Duration, Deck 1"). The remaining clock drops its fraction too, so it ticks
+  when the playhead crosses the track's length minus a whole second: with the exact length (the file's, or
+  the stream's from djay's library) just as exact. Both djay 5 and 6 are read.
 - **On SYNC:** a deck synced to Ableton Link plays its beats on Link's beats. Link knows nothing about tracks,
   only tempo and beat phase, so it can't say where in a track a deck is; but djay's own position says which
   beat it is, and Link says exactly when. Live mode locks the deck there (`PhaseLock` in

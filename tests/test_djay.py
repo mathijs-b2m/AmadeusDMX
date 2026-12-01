@@ -2,12 +2,37 @@
 
 import random
 
-from amadeus.show.sources.djay import LATE_S, Playhead, clock, percent
+from amadeus.show.sources.djay import LATE_S, Playhead, clock, decks_in, percent, position
 
 
 def test_labels():
     assert clock("01:07") == 67 and clock("-01:23") == 83 and clock("1:02:03") == 3723 and clock("x") is None
     assert abs(percent("0.9%") - 0.009) < 1e-12 and percent("100%") == 1.0
+
+
+def test_djay_6_clock_elapsed_or_remaining():
+    """djay 6: one 'Time' clock per deck, elapsed or remaining; the remaining one drops its fraction too."""
+    assert decks_in(["Time, Deck 1", "Duration, Deck 1", "Elapsed time, Deck 3", "Time"]) == [1, 3]
+    assert position("02:28") == 148.0 and position("x") is None and position(None) is None
+    # 200.4 s long, showing -02:28: 148.x s left, so the playhead last crossed 200.4 - 149 = 51.4 s
+    assert abs(position("-02:28", 200.4) - 51.4) < 1e-9
+    assert position("-02:28", 0.0, "03:20") == 51.5  # no exact length: djay's whole-second Duration + 0.5
+    assert position("-02:28") is None and position("-00:00", 0.3) == 0.0
+
+
+def test_a_remaining_clock_ticks_the_playhead_as_exactly():
+    """Remaining whole seconds counting down give ticks at length - k: the playhead as exact as elapsed."""
+    length, start, rnd = 187.37, 20.2, random.Random(3)
+    head = Playhead()
+    head.seen(position(f"-{int(length - start) // 60:02d}:{int(length - start) % 60:02d}", length), 0.0)
+    head.set_play(True, 0.0)
+    k = int(length - start)  # the remaining clock shows k while length - pos is in [k, k + 1)
+    while (cross := (length - k) - start) < 6.0:  # pos crosses length - k: the clock turns to k - 1
+        k -= 1
+        shown = position(f"-{k // 60:02d}:{k % 60:02d}", length)
+        assert head.seen(shown, cross + rnd.uniform(0, LATE_S - 0.05)) == "tick"
+    err = head.at(6.0) - (start + 6.0)
+    assert -0.06 < err <= 0.001
 
 
 def run(head, start, until, speed=1.0, t0=0.0, seed=1, late=LATE_S - 0.05):

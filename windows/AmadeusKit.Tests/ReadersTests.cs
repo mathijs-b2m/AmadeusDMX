@@ -40,6 +40,11 @@ public class ReadersTests
         Assert.Null(Djay.Percent("x"));
         Assert.Null(Djay.Clock("1:2"));
         Assert.Null(Djay.Clock("١:٠٢"));  // digits, but not ASCII ones
+        // djay 6: one "Time" clock, elapsed or remaining; as position() in djay.py
+        Assert.Equal(148.0, Djay.Position("02:28", 0, null));
+        Assert.Equal(51.4, Djay.Position("-02:28", 200.4, "03:20")!.Value, 9);
+        Assert.Equal(51.5, Djay.Position("-02:28", 0, "03:20"));
+        Assert.Null(Djay.Position("-02:28", 0, null));
     }
 
     [Fact]
