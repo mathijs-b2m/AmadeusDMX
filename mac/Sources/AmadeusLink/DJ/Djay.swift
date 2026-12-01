@@ -112,8 +112,10 @@ final class Djay: DJReader, @unchecked Sendable {
             }
             for n in c.decks {  // what must be on time: the playhead
                 let play = value(c, "Play / Pause, Deck \(n)") == "Active"
-                let secs = Self.clock(value(c, "Elapsed time, Deck \(n)"))
+                let clockText = value(c, "Elapsed time, Deck \(n)") ?? value(c, "Time, Deck \(n)")  // djay 6: "Time"
+                let duration = clockText?.hasPrefix("-") == true ? value(c, "Duration, Deck \(n)") : nil
                 lock.lock()
+                let secs = Self.position(clockText, length: info[n]?.length ?? 0, duration: duration)
                 let head = heads[n] ?? Playhead()
                 heads[n] = head
                 head.setPlay(play, now)
@@ -192,6 +194,21 @@ final class Djay: DJReader, @unchecked Sendable {
         return n.count == 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n[0] * 60 + n[1]
     }
 
+    /// A deck's clock as the second the playhead last crossed. djay 5 shows the elapsed time ("01:07" → 67);
+    /// djay 6 one clock, elapsed or (after a click on it) remaining ("-02:28"). Both drop the fraction, so the
+    /// remaining clock turns to -02:28 when the playhead crosses length - 149 s: exact with the track's exact
+    /// length; without it djay's whole-second Duration + 0.5 (up to half a second off).
+    static func position(_ text: String?, length: Double, duration: String?) -> Double? {
+        guard let secs = clock(text) else { return nil }
+        guard (text ?? "").trimmingCharacters(in: .whitespaces).hasPrefix("-") else { return Double(secs) }
+        var length = length
+        if length <= 0 {
+            guard let whole = clock(duration) else { return nil }
+            length = Double(whole) + 0.5
+        }
+        return max(0, length - Double(secs) - 1)
+    }
+
     /// "73%" → 0.73.
     static func percent(_ text: String?) -> Double? {
         guard let t = text?.trimmingCharacters(in: .whitespaces) else { return nil }
@@ -200,7 +217,7 @@ final class Djay: DJReader, @unchecked Sendable {
 }
 
 /// djay's deck controls by their VoiceOver labels, with what the labels themselves say: the deck numbers
-/// ("Elapsed time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
+/// ("Elapsed time, Deck 1"; djay 6: "Time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
 struct Controls {
     var labels: [String: [AXUIElement]] = [:]
     var decks: [Int] = []
@@ -212,7 +229,7 @@ struct Controls {
         for k in labels.keys {
             guard let r = k.range(of: ", Deck ", options: .backwards), let n = Int(k[r.upperBound...]) else { continue }
             let head = k[..<r.lowerBound]
-            if head == "Elapsed time" { decks.insert(n) } else if let b = Double(head) { bpm[n] = b }
+            if head == "Elapsed time" || head == "Time" { decks.insert(n) } else if let b = Double(head) { bpm[n] = b }
         }
         self.decks = decks.sorted()
     }
@@ -226,7 +243,7 @@ final class Playhead {
 
     private var ticks: [(seen: Double, pos: Double)] = []
     private var coarse: (seen: Double, pos: Double)?
-    private(set) var label: Int?
+    private(set) var label: Double?
     private(set) var speed = 1.0
     private(set) var play = false
     private var frozen = 0.0
@@ -260,25 +277,25 @@ final class Playhead {
     }
 
     /// A new label value: a tick (the playhead crossed a whole second) or a jump (seek, loop).
-    func seen(_ new: Int, _ t: Double) {
+    func seen(_ new: Double, _ t: Double) {
         let old = label
         label = new
         guard let old else {
-            coarse = (t, Double(new) + 0.5)
-            frozen = Double(new) + 0.5
+            coarse = (t, new + 0.5)
+            frozen = new + 0.5
             return
         }
-        if new == old + 1 {
-            if !ticks.isEmpty, !(-0.05...(Self.late + 0.05)).contains(at(t) - Double(new)) { ticks.removeAll() }  // a nudge meanwhile
-            ticks.append((t, Double(new)))
+        if abs(new - old - 1) < 1e-6 {
+            if !ticks.isEmpty, !(-0.05...(Self.late + 0.05)).contains(at(t) - new) { ticks.removeAll() }  // a nudge meanwhile
+            ticks.append((t, new))
             if ticks.count > Self.keep { ticks.removeFirst() }
             coarse = nil
-            frozen = Double(new)
+            frozen = new
             return
         }
         ticks.removeAll()  // anything else: the DJ moved the playhead
-        coarse = (t, Double(new) + 0.5)
-        frozen = Double(new) + 0.5
+        coarse = (t, new + 0.5)
+        frozen = new + 0.5
     }
 }
 

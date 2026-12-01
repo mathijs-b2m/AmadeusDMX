@@ -29,6 +29,14 @@ private func near(_ a: Double, _ b: Double, _ eps: Double = 1e-9) -> Bool { abs(
     #expect(Djay.percent("73%") == 0.73 && Djay.percent(" 100 ") == 1.0 && Djay.percent("x") == nil)
 }
 
+@Test func djay6ClockElapsedOrRemaining() {  // as position() in djay.py
+    #expect(Djay.position("02:28", length: 0, duration: nil) == 148)
+    #expect(near(Djay.position("-02:28", length: 200.4, duration: "03:20")!, 51.4))  // last crossed 200.4 - 149
+    #expect(Djay.position("-02:28", length: 0, duration: "03:20") == 51.5)  // no exact length: Duration + 0.5
+    #expect(Djay.position("-02:28", length: 0, duration: nil) == nil && Djay.position("x", length: 9, duration: nil) == nil)
+    #expect(Controls(["Time, Deck 2": [], "Duration, Deck 2": [], "Elapsed time, Deck 1": []]).decks == [1, 2])
+}
+
 @Test func djayLibraryRecordStrings() {
     var blob = Data("junk\u{8}file:///Users/x/Music/A%20B.mp3\u{0}\u{8}Song\u{0}\u{8}title\u{0}\u{8}Art\u{0}\u{8}artist\u{0}\u{8}".utf8)
     blob.append(Data(repeating: UInt8(ascii: "z"), count: 1001))
