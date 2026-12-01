@@ -174,8 +174,15 @@ djay Pro for Windows is built from the same code as the Mac version; its control
 the integration looks for the same words (shared constants in `djay.py`: "Elapsed time, Deck 1", "Play /
 Pause, Deck 1", "Crossfader", …). A value comes from the control's Value pattern (the text, as on macOS),
 else its Toggle pattern (play and sync: `Active`), its RangeValue pattern (faders as a percentage) or its
-text. Whether djay for Windows labels every control exactly as on macOS is not verified yet; if it doesn't,
-the show says that djay's window shows no deck controls it knows, and nothing else happens.
+text. If djay's window shows no deck controls it knows, the show says so, and nothing else happens.
+
+**Checked 2026-12-01 against djay Pro 6.0 for Windows (Microsoft Store, Arm64): it doesn't work.** That
+version is a Qt app whose decks give UI Automation almost nothing: no deck numbers in any name, no title,
+artist or time text (the clock is a button named "Elapsed / Remaining Time" with no value), no play, tempo
+or crossfader values; only button names like "Play / Pause", "Cue" and "Key Lock", twice. Its library is
+where the integration looks (`Music\djay\djay Media Library\MediaLibrary.db`), and it writes no
+NowPlaying.txt (the Mac version does, next to its library). So on Windows djay can at most give which
+track started (its library) and the beat (Ableton Link), not where a deck is.
 
 The same promise as on macOS, with three kinds of calls, all read-only: find djay's top-level window (by its
 title, or its program's name), find its deck controls by their labels (inside the "Decks" group when there
