@@ -12,7 +12,7 @@ from amadeus.director import RuleDirector, direct
 from amadeus.director.style import STYLES, SetGenre
 from amadeus.engine import Engine
 from amadeus.rig.groups import head_groups, laser_list
-from amadeus.rig.loader import load_rig
+from amadeus.rig.loader import load_rig, load_rig_dict
 from tests.synthetic import synthetic_analysis
 
 SETS = sorted((Path(__file__).parent / "sets").glob("*.json"))
@@ -173,3 +173,37 @@ def test_a_turn_never_outruns_the_slowest_head():
     # copies: the definitions are the library's own, shared with every later test
     e.head_fx = [(fx, {**defn, "motion": slow}) for fx, defn in e.head_fx]
     assert e._twist_beats(3) > 4  # slower, never smaller
+
+
+def _row_over_a_floor():
+    """Eight heads on a truss and six on the floor, the floor's standing between the truss's middle heads (x):
+    the studio rig where the middle four played as two pairs."""
+    beam = {"fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1}
+    top = [0.11, 0.2, 0.29, 0.37, 0.63, 0.71, 0.79, 0.88]
+    floor = [0.15, 0.24, 0.3, 0.33, 0.67, 0.85]
+    fixtures = [{**beam, "id": f"top{i + 1}", "address": 1 + 13 * i, "mount": "hang", "x": x, "y_m": -1.5,
+                 "z_m": 2.6} for i, x in enumerate(top)]  # fmt: skip
+    fixtures += [{**beam, "id": f"floor{i + 1}", "address": 120 + 13 * i, "mount": "floor", "x": x, "y_m": 0.0,
+                  "z_m": 0.3} for i, x in enumerate(floor)]  # fmt: skip
+    return load_rig_dict({"stage": {"width_m": 6.0, "ceiling_m": 4.0, "room_depth_m": 8}, "fixtures": fixtures})
+
+
+@pytest.mark.parametrize("movement, formation", [("sweep", "wave"), ("circle", "wave"), ("twister", "sync")])
+def test_a_row_steps_evenly_through_a_wave_or_twister(movement, formation):
+    """Each head of a row a step on from its neighbour, the steps counted in its own row: counted over every head
+    of the rig, the floor heads between the truss heads left some truss neighbours a sliver apart, and those
+    moved as pairs."""
+    rig = _row_over_a_floor()
+    a = synthetic_analysis(bpm=150.0)
+    plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), False), verbose=False)
+    plan = [replace(d, movement=movement, formation=formation, aim="sky", intensity=1, grouping="unison",
+                    dynamics="steady") for d in plan]  # fmt: skip
+    e = Engine(a, plan, rig)
+    d = plan[len(plan) // 2]
+    ts = np.linspace(d.start + 1.0, d.end - 0.2, 160)
+    top = sorted((j for j, h in enumerate(e.heads) if h["id"].startswith("top")), key=lambda j: e.head_pos[j][0])
+    dirs = np.stack([e._head_dir_v(d, ts, j) for j in top])
+    dirs = dirs - dirs.mean(axis=1, keepdims=True)  # the movement, not where each hangs
+    apart = [float(np.linalg.norm(a - b, axis=1).max()) for a, b in zip(dirs, dirs[1:])]
+    middle = apart[2:5]  # (the outer pairs differ by their place more than by their step)
+    assert min(middle) > 0.5 * max(middle), [round(x, 2) for x in apart]
