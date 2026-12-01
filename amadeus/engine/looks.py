@@ -323,20 +323,29 @@ class LooksMixin:
     def _role(self, d: Decision, j: int) -> dict:
         """What head j does in this decision: its movement/formation and the scope its formation is
         measured in (the whole rig, or its own group)."""
-        n = len(self.heads)
         grouping = self._grouping(d)
         mv, f = d.movement, d.formation
         if grouping == "split" and not self._featured(d, j):
             mv, f = d.movement2, d.formation2
         elif grouping == "solo" and not self._featured(d, j):
             mv, f = "still", "sync"
+        hg = self.hgroup[j]
+        k, m = hg["k"], hg["m"]
+        own = (k / max(m - 1, 1)) * 2 - 1 if m > 1 else 0.0
         if grouping == "unison" or not self.multi:
-            side = (j / max(n - 1, 1)) * 2 - 1 if n > 1 else 0.0
+            # One shape over the whole rig: left/right by where the head hangs, its step through a wave or a
+            # twister by its place in its own row. Counted over every head of the rig, the floor's bar cells fell
+            # between the truss heads: some truss neighbours a sliver apart, others a whole stretch, and the close
+            # ones moved as pairs.
+            if (xr := getattr(self, "_head_x_range", None)) is None:
+                xs = [p[0] for p in self.head_pos] or [0.0]
+                xr = self._head_x_range = (min(xs), max(xs) - min(xs))
+            side = 2 * (self.head_pos[j][0] - xr[0]) / xr[1] - 1 if xr[1] > 1e-6 else 0.0
             return {
                 "movement": mv,
                 "formation": f,
-                "idx": j,
-                "count": n,
+                "idx": k,
+                "count": m,
                 "side": side,
                 "vside": 0.0,
                 "centre": None,
@@ -344,9 +353,6 @@ class LooksMixin:
                 "phase": 0.0,
                 "seed": None,
             }
-        hg = self.hgroup[j]
-        k, m = hg["k"], hg["m"]
-        own = (k / max(m - 1, 1)) * 2 - 1 if m > 1 else 0.0
         if hg["kind"] == "column":  # a tower: left/right comes from the tower, the stack spreads in height
             side, vside = (1.0 if hg["gside"] > 0 else -1.0), own
         else:
