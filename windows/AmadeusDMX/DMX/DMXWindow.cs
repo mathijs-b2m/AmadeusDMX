@@ -61,7 +61,8 @@ public sealed class DMXPage(AppModel model)
 
     async Task Load()
     {
-        if (!await _model.EnsureSetupService())  // a page: it may open before the setup service started { _dmx.Message = SetupAPIException.NotRunningError().Message; return; }
+        // a page: it may open before the setup service started
+        if (!await _model.EnsureSetupService()) { _dmx.Message = SetupAPIException.NotRunningError().Message; return; }
         await _dmx.Load(_model.Api, _model.SelectedSet, _model.SelectedRig, _model.CurrentSet?.OutputText);
         ShowEditor();
     }
@@ -216,7 +217,7 @@ public sealed class DeviceEditor(DMXDevice device, IReadOnlyList<USBInterface> u
     public FrameworkElement Build()
     {
         var name = UI.Field(L("Name"), device.Name, v => { device.Name = v; changed(); });
-        var kinds = new[] { ("artnet", L("Art-Net node")), ("sacn", "sACN (E1.31)"), ("enttec_pro", L("USB interface (DMX USB Pro)")) };
+        var kinds = new[] { ("artnet", L("Art-Net node")), ("sacn", "sACN (E1.31)"), ("enttec_pro", L("USB interface (DMX USB Pro or Open DMX)")) };
         var kind = UI.Picker(kinds, kinds.FirstOrDefault(k => k.Item1 == device.Type), k => k.Item2, k =>
         {
             device.Type = k.Item1;

@@ -103,7 +103,7 @@ struct NetworkStep: View {
                 .disabled(w.searchingUSB)
             if w.searchingUSB { ProgressView().controlSize(.small) }
         }
-        Text("ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces. One universe per interface.")
+        Text("ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces, or an ENTTEC Open DMX USB. One universe per interface.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if w.usb.isEmpty && !w.searchingUSB {
             Label("Nothing found. Plug it in, or keep “first one found”: the engine looks again when the show starts.",

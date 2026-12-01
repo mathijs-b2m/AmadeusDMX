@@ -91,7 +91,7 @@ public sealed class NetworkStep(AppModel model, WizardModel w)
             UI.HStack(8,
                 UI.Button(w.SearchingUSB ? L("Looking…") : L("Find USB Interfaces"), () => _ = w.FindUSB(model.Api)).Disabled(w.SearchingUSB),
                 w.SearchingUSB ? UI.Spinner() : null),
-            UI.Text(L("ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces. One universe per interface."),
+            UI.Text(L("ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces, or an ENTTEC Open DMX USB. One universe per interface."),
                     Font.Callout).Secondary().Wrap());
         if (w.Usb.Count == 0 && !w.SearchingUSB)
             s.Children.Add(Form.Note("cable.connector.slash",
