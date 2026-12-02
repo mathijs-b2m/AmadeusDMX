@@ -290,6 +290,10 @@ private struct MultiFixtureInspector: View {
         if !heads.isEmpty {
             HeadGroupSection(editor: editor, ids: Set(heads.map(\.id)))
         }
+        let bars = fixtures.filter { !$0.waiting && editor.definition($0.key)?.kind == "moving_bar" }
+        if !bars.isEmpty {
+            BarRowSection(editor: editor, ids: Set(bars.map(\.id)))
+        }
         SwiftUI.Section {
             Button("Auto-Mount These", systemImage: "wand.and.stars") { Task { await editor.autoMount(model, ids: Array(ids)) } }
             Button("Rotate 90°", systemImage: "rotate.right") { editor.rotateSelection(by: 90) }
@@ -366,6 +370,35 @@ struct HeadGroupSection: View {
             Text("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each "
                  + "other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. "
                  + "Type a name to group heads that don't stand in a line, such as a scattered floor.")
+        }
+    }
+}
+
+/// Where the row of the selected tilting bars points (amadeus/engine/barrow.py). The show plays the bars standing
+/// side by side as one row, so the choice goes to the whole row.
+struct BarRowSection: View {
+    let editor: RigEditorModel
+    let ids: Set<String>
+
+    var body: some View {
+        let row = editor.doc.barRow(ids)
+        let aims = Set(row.map { editor.doc.barAim($0) ?? "" })
+        SwiftUI.Section {
+            Picker("Points", selection: Binding(get: { aims.count == 1 ? aims.first! : "mixed" },
+                                                set: { v in if v != "mixed" { editor.setBarAim(ids, v) } })) {
+                if aims.count > 1 { Text("Mixed").tag("mixed") }
+                Text("Automatic").tag("")
+                Text("Into the room").tag("audience")
+                Text("Up over the stage").tag("up")
+            }
+            .help("Where this row of bars plays. Automatic: into the room when the DJ stands on the floor behind it, else up")
+            LabeledContent("Bars in the row", value: "\(row.count)")
+        } header: {
+            Text("Row of Bars")
+        } footer: {
+            Text("Tilting bars side by side are one row to the show: tilt figures bar by bar, and the kick as one line "
+                 + "of light along all their cells. Into the room: low over the floor towards the audience, where haze "
+                 + "shows every beam. Up over the stage: atmosphere above and towards the performers.")
         }
     }
 }
@@ -662,6 +695,9 @@ struct FixtureInspector: View {
         }
         if def?.isMoving == true && !fixture.waiting {
             HeadGroupSection(editor: editor, ids: [fixture.id])
+        }
+        if def?.kind == "moving_bar" && !fixture.waiting {
+            BarRowSection(editor: editor, ids: [fixture.id])
         }
         SwiftUI.Section {
             if fixture.waiting {

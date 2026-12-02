@@ -450,6 +450,11 @@ final class RigEditorModel: StageEditing {
         change(name.isEmpty ? "Group Automatically" : "Group as \(name)") { d in d.setGroup(ids, name) }
     }
 
+    /// Where the row of these tilting bars points (nil or blank: by where it stands).
+    func setBarAim(_ ids: Set<String>, _ aim: String?) {
+        change("Change Where the Row Points") { d in d.setBarAim(ids, aim) }
+    }
+
     func attach(_ id: String, to trussID: String?) {
         let stage = doc.stage
         updateFixture(id, trussID == nil ? "Take Off Truss" : "Put on Truss") { f in

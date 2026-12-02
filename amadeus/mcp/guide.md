@@ -40,7 +40,7 @@ width, `z_m` its top, `depth_m`, and about `bay_m` between its standards and `li
 A fixture's placement: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (counter-clockwise seen
 from above), and on a truss `truss` (its id), `truss_pos_m` (from the truss's centre along it; from the base on
 a tower), `truss_side` (`under`, `top`, `front`, `back`; a tower also `left`, `right`) and `mount_roll_deg`
-(90 on the front face, 270 on the back); on a scaffold also `truss_lift`, which ledger (1 is the lowest). Fixtures without motors can have `aim`: `[azimuth°, elevation°]`.
+(90 on the front face, 270 on the back); on a scaffold also `truss_lift`, which ledger (1 is the lowest). Fixtures without motors can have `aim`: `[azimuth°, elevation°]`. Tilting bars standing in a row across the room play as one row; `bar_aim` on a bar says where the row points: `audience` (low over the floor into the room) or `up` (up over the stage, back towards the performers). Without it the row's place decides: in front of a DJ on the floor (`dj_floor`) it plays into the room, else up.
 When you put a fixture on a truss, set `truss`, `truss_pos_m`, `truss_side` and `mount`; the engine works out
 the rest when it loads the rig. If in doubt, let `automount` place it and adjust from there.
 

@@ -426,6 +426,14 @@ class LooksMixin:
                 return 0.6, -1
         return env, hit
 
+    def _note_times(self, name: str) -> tuple[np.ndarray, np.ndarray]:
+        """The hits a trigger's notes are played on (as _note: fast triggers play the kick)."""
+        return self._trigger("kick" if name in KICK_LED or name in TWO_VOICES else name)
+
+    def _kick_on(self, pattern: str, eid: str, rank: int, n: int, hit: int) -> bool:
+        """Is hit number `hit` this light's to play in the phrase's kick pattern?"""
+        return kick_turn(pattern, *self._turn(pattern, eid, rank, n), hit)
+
     def _hit_shape(self) -> tuple[float, float]:
         """How long a hit holds and lets go at most: short shots in a hard style, else notes."""
         return (SHORT_HOLD_S, SHORT_RELEASE_S) if getattr(self, "short_hits", False) else (0.6, 0.8)
@@ -1095,6 +1103,11 @@ class LooksMixin:
                     "stutter": 0.25 + 0.75 * mine,  # (older plans: a kick pulse now)
                     "off": 0.0,
                 }.get(hl, 1.0)
+            lined = False  # playing its row's line: the line is the kick's light, no flash on the kick itself
+            if j in self.row_cell and role["movement"] != "pour":  # a row of bars: the kick as a line of light
+                trig = d.trigger if head_trig == "same" else head_trig
+                line = self._row_light(d, t, j, hl, trig, hit, head_pattern, rank[f["id"]])
+                dim, lined = (dim, False) if line is None else (line, True)
             layer = self._layer(d, j)
             if layer == "base":  # a soft carpet of light in the base colour, under the accents
                 glow = getattr(d, "base_glow", "low")
@@ -1132,7 +1145,9 @@ class LooksMixin:
             if strobing:
                 st.strobe_hz, st.gate = self.head_strobe_rate(d, t), gate
             if d.dynamics == "impact" and d.head_light != "off" and voice not in ("tac", "growl") and not strobing:
-                st.white = flash * (dim if role["movement"] == "pour" else 1.0)  # (a pour waits dark at the floor)
+                st.white = (
+                    0.0 if lined else flash * (dim if role["movement"] == "pour" else 1.0)
+                )  # (a pour waits dark at the floor)
                 if run is not None and f["id"] in run[0]:  # a kick run: only the group on its kick flashes
                     st.white *= run[0][f["id"]]
             st.fx = d.beam_fx
