@@ -51,6 +51,18 @@ public class RigModelTests
     }
 
     [Fact]
+    public void WhereARowOfBarsPointsGoesToTheWholeRowAndIsSaved()
+    {
+        var d = Document();
+        Assert.True(d.BarAim("a") is null && d.BarRow(["a"]).SequenceEqual(["a"]));  // (b: another mount)
+        d.SetBarAim(["a"], "audience");
+        var saved = new RigDocument("r", "s", d.Json());
+        Assert.True(saved.BarAim("a") == "audience" && saved.BarAim("b") is null);
+        saved.SetBarAim(["a"], "");
+        Assert.Null(new RigDocument("r", "s", saved.Json()).BarAim("a"));
+    }
+
+    [Fact]
     public void HeadsGroupedByHandAreSavedAndCanGoBackToAutomatic()
     {
         var d = Document();

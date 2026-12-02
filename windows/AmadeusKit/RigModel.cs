@@ -549,7 +549,7 @@ public sealed class RigDocument
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
     public static readonly string[] RigKeys = ["stage", "trusses", "zones", "screen"];
     public static readonly string[] PlacementKeys = ["x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side",
-                                                     "mount_roll_deg", "reverse", "width", "group"];
+                                                     "mount_roll_deg", "reverse", "width", "group", "bar_aim"];
     public const string UnplacedKey = "_unplaced";
 
     /// Swift's `(v * k).rounded() / k` (halves away from zero).
@@ -679,6 +679,27 @@ public sealed class RigDocument
     {
         var n = name?.Trim() ?? "";
         foreach (var id in ids) UpdateRaw(id, o => Put(o, "group", n.Length == 0 ? null : JSONValue.Of(n)));
+    }
+
+    /// Where a row of tilting bars points (amadeus/engine/barrow.py): "audience" low over the floor into the room,
+    /// "up" over the stage; null: by where the row stands.
+    public string? BarAim(string id) => RawFixture(id).GetValueOrDefault("bar_aim")?.String;
+
+    /// The bars standing in a row with these: the same model on the same mount, at about their depth and height
+    /// (amadeus/rig/barrows.py). The show plays such a row as one, so a row's setting goes to all of it.
+    public IReadOnlyList<string> BarRow(IEnumerable<string> ids)
+    {
+        var set = ids.ToHashSet();
+        var picked = Fixtures.Where(f => set.Contains(f.Id) && !f.Waiting).ToList();
+        return [.. Fixtures.Where(f => !f.Waiting && picked.Any(p => p.Key == f.Key && p.Mount == f.Mount
+            && Math.Abs(p.YM - f.YM) <= 0.5 && Math.Abs(p.ZM - f.ZM) <= 0.5)).Select(f => f.Id)];
+    }
+
+    /// The row of these bars points there ("audience", "up"), or by where it stands again (null or blank).
+    public void SetBarAim(IEnumerable<string> ids, string? aim)
+    {
+        var a = aim ?? "";
+        foreach (var id in BarRow(ids)) UpdateRaw(id, o => Put(o, "bar_aim", a.Length == 0 ? null : JSONValue.Of(a)));
     }
 
     public IReadOnlyDictionary<string, JSONValue> RawFixture(string id) =>

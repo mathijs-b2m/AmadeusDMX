@@ -465,7 +465,7 @@ public struct RigDocument: Equatable {
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
     public static let rigKeys = ["stage", "trusses", "zones", "screen"]
     public static let placementKeys = ["x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side",
-                                       "mount_roll_deg", "reverse", "width", "group"]
+                                       "mount_roll_deg", "reverse", "width", "group", "bar_aim"]
     public static let unplacedKey = "_unplaced"
 
     /// The set placed on the rig (amadeus/rig/store.py compose).
@@ -560,6 +560,27 @@ public struct RigDocument: Equatable {
     public mutating func setGroup(_ ids: Set<String>, _ name: String?) {
         let name = name?.trimmingCharacters(in: .whitespaces) ?? ""
         for id in ids { updateRaw(id) { o in o["group"] = name.isEmpty ? nil : .string(name) } }
+    }
+
+    /// Where a row of tilting bars points (amadeus/engine/barrow.py): "audience" low over the floor into the room,
+    /// "up" over the stage; nil: by where the row stands.
+    public func barAim(_ id: String) -> String? { rawFixture(id)["bar_aim"]?.string }
+
+    /// The bars standing in a row with these: the same model on the same mount, at about their depth and height
+    /// (amadeus/rig/barrows.py). The show plays such a row as one, so a row's setting goes to all of it.
+    public func barRow(_ ids: Set<String>) -> Set<String> {
+        let picked = fixtures.filter { ids.contains($0.id) && !$0.waiting }
+        let row = fixtures.filter { f in
+            !f.waiting && picked.contains { $0.key == f.key && $0.mount == f.mount
+                && abs($0.yM - f.yM) <= 0.5 && abs($0.zM - f.zM) <= 0.5 }
+        }
+        return Set(row.map(\.id))
+    }
+
+    /// The row of these bars points there ("audience", "up"), or by where it stands again (nil or blank).
+    public mutating func setBarAim(_ ids: Set<String>, _ aim: String?) {
+        let aim = aim ?? ""
+        for id in barRow(ids) { updateRaw(id) { o in o["bar_aim"] = aim.isEmpty ? nil : .string(aim) } }
     }
 
     public func rawFixture(_ id: String) -> [String: JSONValue] {

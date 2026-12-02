@@ -23,6 +23,7 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director import Decision
 from amadeus.director.style import style_for
 from amadeus.engine import zones
+from amadeus.engine.barrow import BarRowMixin
 from amadeus.engine.blinders import BlindersMixin
 from amadeus.engine.cinematic import CinematicMixin
 from amadeus.engine.fog import FogMixin
@@ -72,6 +73,7 @@ class Engine(
     ZoomMixin,
     WheelsMixin,
     UplightsMixin,
+    BarRowMixin,
 ):
     def __init__(
         self, analysis: Analysis, plan: list[Decision], rig: dict, real_output: bool = False, fog_carry: bool = False
@@ -182,6 +184,7 @@ class Engine(
         self._init_truss_aims(rig, fixtures)
         self._init_rings(rig, fixtures)
         self._init_groups(rig)
+        self._init_barrows(rig, fixtures)  # rows of tilting bars: one line of light, tilt figures (barrow.py)
         self._init_lasers(rig, fixtures)
         self._init_fog(rig, fixtures)
         self._init_zoom(rig, fixtures)  # (before the cinematic program: it plays the washes' zoom too)
@@ -284,8 +287,9 @@ class Engine(
         if i > 0 and t - d.start < XFADE and i not in self.drop_idx and not self._led_in(i) and not runs:
             prev = self._scene(self.plan[i - 1], t)
             k = _ease((t - d.start) / XFADE)
+            lines = self._row_lines_cut(self.plan[i - 1], d)  # (as a run: two lines blended are two rhythms)
             mixed = {  # (a strobe cuts: blended, its last flashes would land just before the new look's first hit)
-                fid: s if s.strobe_hz > 0 or prev[fid].strobe_hz > 0 else prev[fid].blend(s, k)
+                fid: s if s.strobe_hz > 0 or prev[fid].strobe_hz > 0 or fid in lines else prev[fid].blend(s, k)
                 for fid, s in states.items()
             }
             states = self._wheel_colours(mixed, states)

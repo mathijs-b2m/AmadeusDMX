@@ -170,6 +170,13 @@ other plays wherever the director aims. The rig editor sets it per truss (Lights
 Coordinates are metres: `x` across the stage (a fixture's `x` is a fraction of `stage.width_m`, a truss's `x_m`
 is metres), `y` towards the audience (0 = the stage's front edge, the back is negative), `z` height.
 
+**Rows of tilting bars.** Tilting bars (one tilt motor for the whole bar) of one model, side by side across the
+room at one depth and height, are one row: a group of heads of its own, played as one line of cells with tilt
+figures bar by bar. None of a row of three or more (or of a row that reaches away from the side walls) is a wall
+uplighter. A standing row points low over the floor into the room or up over the stage: `"bar_aim": "audience"` or
+`"up"` on a bar (the row takes its first bar's). Without it the row's place decides: in front of a DJ on the floor
+(`dj_floor`) it plays into the room, else up.
+
 A placement's fields: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (turned counter-clockwise
 seen from above), `aim` (`[azimuth°, elevation°]`, fixtures without motors), and on a truss `truss`,
 `truss_pos_m` (from its centre along it; from its base for a tower), `truss_side` (`under`, `top`, `front`,

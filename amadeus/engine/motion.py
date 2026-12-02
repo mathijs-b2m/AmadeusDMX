@@ -851,7 +851,10 @@ class MotionMixin:
         az = aim["az"] + u * aim["az_amp"]
         el = aim["el"] + v * aim["el_amp"]
         cp = self._cell_place(j)  # a cell of a bar whose cells tilt on their own: its waves roll along the bar
-        if movement == "pour":
+        row = self._row_dir_v(d, beat + phase, j, role, aim, aim_name)  # in a row of bars: its figure (barrow.py)
+        if row is not None:
+            out = row
+        elif movement == "pour":
             out = self._pour_dir_v(d, beat + phase, j, role, aim_name)
         elif movement == "twister":
             out = self._twister_v(d, beat + phase, role, j)
@@ -904,7 +907,9 @@ class MotionMixin:
             elif f == "wave" and role["vside"]:
                 el = el + role["vside"] * 6
             out = self._direction_v(az, el)
-        if j in self.camera_heads and movement != "twister":  # (the twister turns round the lens by itself)
+        if row is not None:  # (a row of bars plays as one: no bar leaves its figure for the camera)
+            pass
+        elif j in self.camera_heads and movement != "twister":  # (the twister turns round the lens by itself)
             out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":
             progress = np.clip((ts - d.start) / max(d.end - d.start, 1e-6), 0, 1)[:, None]
@@ -913,9 +918,12 @@ class MotionMixin:
             out = out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9)
         if self.zones.heads:
             out = self.zones.filter(head_pos, out)
-        out = self._room_safe_v(out, j)  # off the ceiling, not back at the DJ, not into the rig
+        if row is not None:  # (a row of bars stands its beams up: its own range, barrow.py)
+            out = self._throw_v(out, j)
+        else:
+            out = self._room_safe_v(out, j)  # off the ceiling, not back at the DJ, not into the rig
         # (last: the limits above can turn a beam back onto the DJ)
-        if f in ("focus", "cross") or movement == "twister":
+        if row is None and (f in ("focus", "cross") or movement == "twister"):
             out = clear_of_dj(head_pos, out, self.dj_head)
         return self._eye_safe_v(out, head_pos[2])
 

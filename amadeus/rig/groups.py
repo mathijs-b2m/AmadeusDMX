@@ -13,6 +13,8 @@ Groups come from the rig ("group" on a fixture), else from the trusses and posit
 - a column: 3+ fixtures at the same spot across the stage, stacked in height (a truss tower), two of them at least up
   off the floor; a head hung on a lying truss is never part of one, however the floor heads under it stand, and a
   fixture's heads are never split up;
+- a row of bars: tilting bars side by side across the room (rig/barrows.py), always a group of their own: the engine
+  plays them as one line (engine/barrow.py);
 - a row: heads with the same mount at about the same depth and height, chained neighbour to neighbour, and the heads
   on one lying truss always together (two short trusses end to end at one height and depth are one row).
 Each group gets a class the director talks about: overhead, ring, back, front, towers (or "all").
@@ -25,7 +27,7 @@ import hashlib
 import numpy as np
 
 from amadeus.library import fixtures as fxlib
-from amadeus.rig import geometry
+from amadeus.rig import barrows, geometry
 from amadeus.rig import trusses as T
 from amadeus.rig.uplights import is_uplight
 
@@ -69,6 +71,14 @@ def head_groups(rig: dict) -> list[dict]:
             named.setdefault(f"row:{h[2]['truss']}:{h[2].get('truss_lift')}", []).append(h)
         else:
             rest.append(h)
+    # rows of tilting bars across the room: each a group of its own, never mixed with the heads standing by it
+    for bars in barrows.across_rows(rig):
+        ids = {f["id"] for f in bars}
+        row = [h for h in rest if h[2]["id"] in ids]
+        if len({h[2]["id"] for h in row}) >= 2:
+            p = np.mean([h[1] for h in row], axis=0)
+            named[f"row:bars:{row[0][2].get('mount', 'stand')}:{p[1]:.2f}:{p[2]:.2f}"] = row
+            rest = [h for h in rest if h[2]["id"] not in ids]
 
     # columns: 3+ heads at (almost) the same x and y, spread over height; not the heads on a lying truss (a head on the
     # overhead truss above a head on a totem above one on the floor is no tower: it plays with its truss)
