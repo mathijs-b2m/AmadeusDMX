@@ -18,8 +18,8 @@ It is written in layers, as a show is programmed on a desk (amadeus/timecode/cho
   the lasers), a riser of white flashes on the bar before it, the snare white on the beams when it's loud, and
   the melody where it is what you hear (its pitch picks the group: low outside, high in the middle; held as long as
   the note rings, let go slowly in the quiet parts);
-- the hits are placed in that order and a light is hit at most `max_flash_hz` times a second (the same part
-  again too soon holds the light on instead); the pause before a drop is dark;
+- the hits are placed in that order and a light is hit at most as often as the flash limit allows (NOTE_HZ
+  without one; the same part again too soon holds the light on instead); the pause before a drop is dark;
 - the heads hold a **picture per kind of section** and a new one at every landing (moved to in the dark), swap
   between two every four bars while it's loud, on the drummer's kick, and sway gently so they never freeze.
 
@@ -39,9 +39,11 @@ import numpy as np
 
 from amadeus.audio import stems as stemlib
 from amadeus.director.lightshow import ranks
+from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
-from amadeus.engine.lightshow import FAST_HZ, LightshowMixin
+from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.timecode import choreo, tape
 from amadeus.timecode import score as scorelib
 
@@ -126,10 +128,8 @@ class TimecodeMixin(LightshowMixin):
         if self.program != NAME:
             return super()._init_cinematic(rig)
         safety = rig["safety"]
-        self.tc_hz = 0.0 if safety.get("strobe_free") else float(safety.get("max_flash_hz", 4.0))
-        if safety.get("allow_fast_strobe") and not safety.get("strobe_free"):
-            self.tc_hz = max(self.tc_hz, FAST_HZ)
-        slow = float(safety.get("max_flash_hz", 4.0))
+        self.tc_hz = strobe.flash_hz(safety)  # the strobes
+        slow = flashlimit.limit(safety) or NOTE_HZ  # a light is hit at most this many times a second
         self.tc_gap = 1.0 / slow if slow > 0 else 0.5
         self.tc_ranks = ranks(self.a)
         self.tc_tape = None
@@ -184,9 +184,8 @@ class TimecodeMixin(LightshowMixin):
             [d.palette for d in self.plan],
             [(e["id"], e["kind"], e["fixture"], round(float(e.get("x", 0)), 3)) for e in rig["elements"]],
             [round(float(p), 3) for pos in self.head_pos for p in pos],
-            rig["safety"].get("max_flash_hz"),
-            bool(rig["safety"].get("strobe_free")),
-            bool(rig["safety"].get("allow_fast_strobe")),
+            round(self.tc_hz, 3),  # (the flash limits as the set and the app have them now)
+            round(self.tc_gap, 4),
         ]
         return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:12]
 

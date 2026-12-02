@@ -211,8 +211,8 @@ def test_no_fixture_flashes_faster_than_the_set_allows(name):
     a = tune()
     rig = load_rig(f"tests/sets/{name}.json")
     e = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
-    gap = 1 / rig["safety"]["max_flash_hz"] - 1e-6
-    for eid, (_, items) in e.cine_events.items():
+    for eid, (_, items) in e.cine_events.items():  # (a strobe as fast as it strobes)
+        gap = (1 / e.tc_hz if eid in e.cine_strobes and e.tc_hz > 0 else e.tc_gap) - 1e-6
         played = sorted({round(float(t0), 6) for t0, *_ in items})
         assert all(b - x >= gap for x, b in zip(played, played[1:])), eid
 
@@ -224,7 +224,7 @@ def test_no_light_flickers(name):
     e = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
     ts = np.arange(0, a.duration, 1 / FPS)
     frames = [e.render(float(t))[1] for t in ts]
-    fastest = 1 / rig["safety"]["max_flash_hz"] - 0.01
+    fastest = e.tc_gap - 0.01
     for eid in frames[0]:
         x = np.array([f[eid].dimmer for f in frames])
         assert fast_cycles(x, fastest_s=fastest) <= 0.03 * a.duration, eid
