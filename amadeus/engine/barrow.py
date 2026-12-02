@@ -35,6 +35,7 @@ from amadeus.rig import barrows
 
 SWING_DEG = (20.0, 26.0, 32.0, 36.0)  # how far a bar tilts either side of its aim, by the phrase's intensity
 CYCLE_BEATS = (16.0, 8.0, 4.0, 2.0)  # a figure's cycle, by intensity: slow when calm, a wave every two beats at peaks
+BED_CYCLE_BEATS, BED_SWING_DEG = 8.0, 12.0  # in the heads' bed (motion.py): a wave no faster and no bigger than this
 STEP_BEATS = (2, 2, 1, 1)  # a stepped figure: a step every this many beats (four steps a cycle)
 # Where a standing row points (elevation: 0 level towards the audience, 90 straight up, past 90 back over the stage):
 # its lowest and highest, and its middle by the phrase's aim. A curtain of beams is what a row of bars is for, so the
@@ -138,7 +139,7 @@ def figure_for(movement: str, formation: str, var: int) -> str:
     """The tilt figure a row of bars plays for a phrase's movement and formation (`var`: its path's variant)."""
     if movement == "scissor":
         return "scissor"
-    if movement in ("tilt_wave", "twister"):
+    if movement in ("tilt_wave", "twister", "bed"):
         return "open" if formation == "mirror" else "wave"
     pick = FIGURES.get(formation, FIGURES["sync"])
     return pick[var % len(pick)]
@@ -304,6 +305,8 @@ class BarRowMixin:
             p = gain * swing(name, q - behind)
         else:  # a smooth swing: as far as the motor makes it in the cycle
             cycle = CYCLE_BEATS[level] / pace
+            if movement == "bed":  # the bed: the row waves along with the heads' sheet, as slowly and as little
+                cycle, amp = max(cycle, BED_CYCLE_BEATS / pace), min(amp, BED_SWING_DEG)
             amp = min(amp, c["speed"] * cycle * beat_s / (2 * math.pi) * 0.9)
             p = gain * swing(name, pos / cycle - behind)
         el = np.radians(np.clip(centre + amp * p, lo, hi))

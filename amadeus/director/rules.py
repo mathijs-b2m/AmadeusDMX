@@ -16,6 +16,7 @@ RULE_LOOKS = {
     "intro": [
         ("dim", "sparkle", "accents", "breathe", "sweep", "mirror", "sky", "base", "steady"),
         ("fade", "none", "bars", "steady", "nod", "sync", "sky", "base", "steady"),
+        ("dim", "none", "bars", "steady", "bed", "mirror", "crowd", "base", "steady"),
         ("dim", "sparkle", "accents", "accents", "sweep", "mirror", "sky", "white", "steady"),
         ("dim", "none", "bars", "breathe", "pendulum", "mirror", "sky", "base", "steady"),
     ],
@@ -23,6 +24,7 @@ RULE_LOOKS = {
         ("dim", "pulse", "kick", "steady", "figure8", "mirror", "crowd", "wave", "steady"),
         ("full", "color_pop", "kick", "steady", "step_on_beat", "sync", "crowd", "white", "steady"),
         ("off", "chase", "hats", "steady", "circle", "focus", "crowd", "base", "steady"),
+        ("off", "pulse", "kick", "steady", "bed", "fan", "crowd", "wave_accent", "steady"),
         ("dim", "alternate", "backbeat", "pulse", "sweep", "wave", "stage", "sides", "steady"),
         ("full", "none", "kick", "pulse", "step_on_beat", "fan", "crowd", "cycle", "steady"),
         ("dim", "color_pop", "backbeat", "steady", "sweep", "cross", "crowd", "white", "steady"),
@@ -62,6 +64,7 @@ RULE_LOOKS = {
     "breakdown": [
         ("dim", "none", "accents", "breathe", "circle", "wave", "sky", "base", "steady"),
         ("fade", "sparkle", "accents", "accents", "sweep", "wave", "sky", "white", "steady"),
+        ("dim", "none", "accents", "steady", "bed", "sync", "crowd", "wave", "steady"),
         ("dim", "none", "bars", "steady", "circle", "focus", "stage", "base", "steady"),
         ("dim", "none", "accents", "breathe", "spiral", "sync", "sky", "base", "steady"),
         ("fade", "sparkle", "accents", "steady", "rose", "fan", "sky", "white", "steady"),

@@ -201,6 +201,7 @@ class Engine(
         self.accent_family: list[str] = [""] * len(plan)  # per phrase: the instrument the accent lights follow
         self._stabs_per_instrument(analysis)
         self.gobo_groups = [gobos.groups(defn) for _, defn in self.head_fx]  # hand-made, else from the pictures
+        self.gobo_needles = [gobos.needles(defn) for _, defn in self.head_fx]  # the ones that look like lasers
         self.gobo_all = [gobos.usable(defn) for _, defn in self.head_fx]  # a style the fixture hasn't: any of these
         self.drop_idx = {i for i, d in enumerate(plan) if getattr(d, "drop_score", 0) >= DROP_THRESHOLD}
         on = analysis.onsets

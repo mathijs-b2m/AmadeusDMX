@@ -91,7 +91,7 @@ class ZoomMixin:
         """A moving head's zoom in phrase d (0 tightest .. 1 widest). `featured`: None when the groups don't play
         apart, else whether this head's group leads."""
         kind = self.zoom_kind.get(eid)
-        if kind is None:
+        if kind is None or role["movement"] == "bed":  # the bed: every beam as thin as it goes, like a laser's
             return 0.0
         big = d.section == "drop" or d.dynamics == "impact" or d.intensity >= 3
         building = d.dynamics == "rise" or d.section == "buildup"

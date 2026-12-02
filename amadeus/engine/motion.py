@@ -52,6 +52,24 @@ TWIST_DEG = 25.0  # the circle's size, seen from the rig
 TWIST_SIZE = {"fan": 1.5, "focus": 0.5}  # wide, a tight rope
 TWIST_RING_DEG = 45.0  # on a ring: how far round its beams reach past straight across, like rings.py's twister
 
+# The bed: the beams of the whole rig side by side in one flat fan over the crowd, like a laser's sheet of light, a
+# slow wave rolling through it. Gentle by design: it is the sheet that shows, so every head moves little and slowly.
+BED_BEATS = (16, 8, 8, 8)  # beats per wave, per intensity level
+BED_WAVE_DEG = 9.0  # how far the wave lifts and lowers each beam
+BED_RIPPLE = 0.3  # …with a smaller, quicker wave running the other way through it: water, not a sine
+BED_SWELL_DEG, BED_SWELL_BEATS = 5.0, 32.0  # the whole bed rising over the crowd and sinking onto it
+BED_FAN_DEG = {"fan": 45.0, "focus": -25.0, "cross": -25.0}  # how far the outer beams turn out (crossed: woven)
+BED_FAN_DEFAULT_DEG = 22.0
+# Played at the crowd, every beam of the rig ends on one line across the room over the crowd, and it is that line
+# that waves: the rows' sheets (the truss's coming down, the floor's going up) meet there instead of cutting through
+# each other.
+BED_HEIGHT_M = 2.3  # the line's height at rest: just over the crowd's heads
+BED_FLOOR_M = 0.3  # …sinking onto the crowd as far as this over the floor
+BED_LIFT_M = 2.0  # …and lifting over it this far (no higher than the rig's top heads, or just under the ceiling)
+BED_NEAR_M = 4.0  # the line lies at least this far in front of the rig
+BED_FAR = 0.8  # …and no further out than this share of the room
+BED_SWAY, BED_SWAY_BEATS = 0.2, 24.0  # the fan swaying (opening and closing) by this share of itself
+
 DJ_CLEAR_M = 0.8  # focus/cross: every beam passes the DJ's head at least this far off (other looks may sweep over them)
 DJ_WAY_OUT = np.array([0.0, 0.6, 0.8])  # …on the side up and towards the audience when it would hit them square on
 
@@ -393,6 +411,72 @@ class MotionMixin:
         vec = point - head_pos
         return vec / (np.linalg.norm(vec, axis=1, keepdims=True) + 1e-9)
 
+    def _bed_v(self, d: Decision, pos: np.ndarray, role: dict, j: int) -> np.ndarray:
+        """Head j's beam in the bed, at `pos` (beats). The beams lie side by side in one fan, each turned out by
+        where its head hangs, all at one height: a sheet of light over the crowd. A slow wave rolls through the
+        sheet from one side to the other (mirror: from the middle out; wave: two at once), a smaller one against
+        it, and the whole sheet rises over the crowd and sinks onto it. Fan: wide; focus and cross: the beams
+        cross each other, a woven bed. A ring plays it like any row, by where its heads hang from left to right
+        (out of the ring, its beams to the sides would have to stay flat over the walls: no sheet)."""
+        head_pos = self.head_pos[j]
+        f, side = role["formation"], role["side"]
+        aim_name = self._aim_name(d.aim, j)
+        aim = self._fit_aim(aim_name, head_pos)
+        var = self._path_var(d, "bed")
+        period = BED_BEATS[max(0, min(3, d.intensity))] / max(d.pace, 1.0)
+        across = abs(side) if f == "mirror" else (side + 1) / 2
+        if var % 2 and f != "mirror":  # every other time it rolls the other way
+            across = 1 - across
+        span = 2.0 if f == "wave" else 1.0
+        wave = np.sin(2 * math.pi * (pos / period - across * span))
+        wave = wave + BED_RIPPLE * np.sin(2 * math.pi * (pos / (0.75 * period) + across * 1.5 * span) + 1.0)
+        swell = np.sin(2 * math.pi * pos / (BED_SWELL_BEATS / max(d.pace, 1.0)))
+        el = BED_WAVE_DEG * wave + BED_SWELL_DEG * swell
+        most = BED_WAVE_DEG * (1 + BED_RIPPLE) + BED_SWELL_DEG  # the furthest the bed goes up or down
+        line = self._bed_line() if aim_name == "crowd" else None
+        if line is not None and head_pos[1] > line[0] - 1.0:  # (a head out over the crowd, past the line)
+            line = None
+        centre = aim["el"]
+        sway = np.sin(2 * math.pi * pos / BED_SWAY_BEATS + 0.9 * var)
+        fan = BED_FAN_DEG.get(f, BED_FAN_DEFAULT_DEG)
+        if f in ("sync", "wave"):  # the whole fan sways to one side and the other
+            az = aim["az"] + side * fan + BED_SWAY * fan * sway
+        else:  # it opens and closes
+            az = aim["az"] + side * fan * (1 + BED_SWAY * sway)
+        if line is not None:  # at the crowd: its beam ends on the waving line, turned out by its place in the fan
+            y, dip, lift = line
+            run = y - head_pos[1]
+            height = el / most
+            z = BED_HEIGHT_M + np.where(height > 0, lift, dip) * height
+            x = head_pos[0] + run * np.tan(np.radians(np.clip(az, -60.0, 60.0)))
+            vec = np.stack([x - head_pos[0], np.full_like(z, run), z - head_pos[2]], axis=1)
+            return vec / np.linalg.norm(vec, axis=1, keepdims=True)
+        if aim_name == "down":  # straight down already: the bed waves round it, never over it
+            el = el * min(1.0, (centre - DOWN_LOWEST_DEG) / most)
+        elif geometry.over_ground(head_pos, self.stage) >= LOW_HEAD_M and aim["el"] < 0:
+            # its lowest point still lands out over the crowd (the throw line): a low truss lifts its bed rather
+            # than having it squeezed flat
+            centre = max(centre, float(np.max(geometry.throw_lowest_deg(head_pos, self.stage, az))) + most)
+        return self._direction_v(az, centre + el)
+
+    def _bed_line(self) -> tuple[float, float, float]:
+        """The line over the crowd the bed's beams end on: how far out it lies (y), how far it dips and lifts
+        (metres round BED_HEIGHT_M). Out where the top heads' crowd aim comes down to it, inside the room, and
+        past the throw line (the beams land out over the crowd)."""
+        if (line := getattr(self, "_bed_line_at", None)) is None:
+            st = self.stage
+            high = [p for p in self.head_pos if geometry.over_ground(p, st) >= LOW_HEAD_M] or list(self.head_pos)
+            top = max(float(p[2]) for p in high)
+            back = float(np.mean([p[1] for p in high]))
+            run = (top - BED_HEIGHT_M) / math.tan(math.radians(-AIMS["crowd"]["el"]))
+            near = max(back + BED_NEAR_M, geometry.throw_m(st) + 1.0)
+            y = min(max(back + run, near), max(BED_FAR * float(st.get("room_depth_m", 6.0) or 6.0), near))
+            lift = min(BED_LIFT_M, max(top - BED_HEIGHT_M, 0.8))
+            if (ceiling := st.get("ceiling_m")) and not st.get("outdoor"):
+                lift = max(min(lift, float(ceiling) - 0.5 - BED_HEIGHT_M), 0.3)
+            line = self._bed_line_at = (y, BED_HEIGHT_M - BED_FLOOR_M, lift)
+        return line
+
     def _head_dir(self, d: Decision, t: float, j: int) -> np.ndarray:
         """World direction head j should point in: shape × formation × aim."""
         beat, phase, _ = self.beat_info(t)
@@ -427,6 +511,8 @@ class MotionMixin:
         el = aim["el"] + v * aim["el_amp"]
         if d.movement == "twister":
             out = self._twister_v(d, np.array([at]), self._role(d, j), j)[0]
+        elif d.movement == "bed":
+            out = self._bed_v(d, np.array([at]), self._role(d, j), j)[0]
         elif f in ("focus", "cross"):
             # A shared point that moves with the same angles as the other formations, at a fixed distance in
             # front of the middle of the rig; every head aims at it (cross: at a point shifted to the other side).
@@ -446,7 +532,8 @@ class MotionMixin:
                     el += CURVE_DEG * (2 * cp * cp - 1)
             out = geometry.direction(az, el)
 
-        if j in self.camera_heads and d.movement != "twister":  # (the twister turns round the lens by itself)
+        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
+        if j in self.camera_heads and d.movement not in ("twister", "bed"):
             out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":  # swing up towards the drop
             progress = min(max((t - d.start) / max(d.end - d.start, 1e-6), 0), 1)
@@ -858,6 +945,8 @@ class MotionMixin:
             out = self._pour_dir_v(d, beat + phase, j, role, aim_name)
         elif movement == "twister":
             out = self._twister_v(d, beat + phase, role, j)
+        elif movement == "bed":
+            out = self._bed_v(d, beats, role, j)
         elif movement == "tilt_wave" or (f == "wave" and cp is not None and not ring):
             # A row of heads tilting up and down in a wave that rolls over the row: each head a step behind its
             # neighbour by where it hangs (left to right; mirrored: from the centre out). One wave per bar, every
@@ -907,9 +996,10 @@ class MotionMixin:
             elif f == "wave" and role["vside"]:
                 el = el + role["vside"] * 6
             out = self._direction_v(az, el)
+        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
         if row is not None:  # (a row of bars plays as one: no bar leaves its figure for the camera)
             pass
-        elif j in self.camera_heads and movement != "twister":  # (the twister turns round the lens by itself)
+        elif j in self.camera_heads and movement not in ("twister", "bed"):
             out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":
             progress = np.clip((ts - d.start) / max(d.end - d.start, 1e-6), 0, 1)[:, None]

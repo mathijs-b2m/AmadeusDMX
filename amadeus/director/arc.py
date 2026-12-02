@@ -176,6 +176,25 @@ def apply_arc(d: Decision, arc: dict, lasers, groups, next_best=None) -> bool:
     calm = d.section in ("intro", "breakdown", "bridge", "outro") or d.intensity < 1
     if calm and d.movement in ("tilt_wave", "pour", "zigzag"):
         d.movement, changed = "nod", True
+    # the bed (a flat sheet of beams, slowly waving) is gentle: the song's biggest moments and its builds play
+    # something livelier (the scissor: not per beat, so a calm genre keeps its calm). Where the bed plays, the whole
+    # rig is one sheet of thin, open, steady beams
+    big = role in ("main_drop", "main_chorus") or (d.section == "drop" and d.intensity >= 3)
+    if d.movement == "bed" and big:
+        d.movement, changed = "scissor", True
+    elif d.movement == "bed" and d.section == "buildup":
+        d.movement, changed = "nod", True
+    if d.movement == "bed":
+        want = {
+            "head_light": d.head_light if d.head_light == "breathe" else "steady",
+            "grouping": "unison",
+            "layer_split": "none",
+            "beam_fx": "open",
+        }
+        for key, value in want.items():
+            if getattr(d, key) != value:
+                setattr(d, key, value)
+                changed = True
     if calm and d.head_light == "random":
         d.head_light, changed = "breathe", True
     # a strobe is for real energy

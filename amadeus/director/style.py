@@ -225,7 +225,7 @@ CUMBIA_BREAK_KICK = 0.15  # cumbia's kick is light (an old recording's barely re
 _CALM_AVOID = {"head_light": {"flick", "beat", "random", "strobe", "hammer"},
                "movement": {"bounce", "ballyhoo", "step_on_beat", "tilt_wave", "pour", "zigzag", "sway"},
                "par_accent": {"chase"}, "beam_fx": {"prism_spin", "gobo_spin", "gobo_shake"}}  # fmt: skip
-_CALM_PREFER = {"head_light": ("breathe", "steady"), "movement": ("sweep", "still", "circle", "pendulum"),
+_CALM_PREFER = {"head_light": ("breathe", "steady"), "movement": ("sweep", "still", "circle", "pendulum", "bed"),
                 "par_accent": ("none", "pulse"), "beam_fx": ("open", "gobo_rotate")}  # fmt: skip
 
 # Hardstyle's show, per section. A climax hits with everything; a break is everything else switched off, so one
@@ -391,7 +391,7 @@ STYLES: dict[str, Style] = {
             "breakdowns, flowing movement; lasers and long builds.",
             ["cool", "ice", "neon"],
             {"movement": {"bounce", "ballyhoo"}, "par_base": {"off"}},
-            {"movement": ("sweep", "circle", "figure8"), "par_base": ("dim", "fade")},
+            {"movement": ("sweep", "bed", "circle", "figure8"), "par_base": ("dim", "fade")},
         ),  # fmt: skip
         _style(
             "psytrance",
