@@ -22,7 +22,7 @@ the Music folder Windows knows, and `;` between folders). For Windows, see [On W
 |---|---|---|---|---|
 | **VirtualDJ** | our plugin (`vdj/`), UDP | exact, from VirtualDJ | the plugin as master effect | verified, live on a real rig |
 | **Mixxx** | its official controller scripting, over a virtual MIDI port | p95 10 ms from Mixxx's playhead, 51 readings/s | the "Amadeus DMX" controller mapping (copied for you), `python-rtmidi` | verified, Mixxx 2.5.6 (macOS) |
-| **djay Pro** | its window, read through macOS Accessibility, plus Ableton Link | on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` | verified, djay Pro 5.6.8 and 6.0 (macOS) |
+| **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: Start Sending in djay (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
 | **Serato DJ Pro** | the protocol of its Serato Remote app (OSC over TCP, Bonjour) | exact, from Serato (per its protocol notes) | nothing in Serato | branch `integrations/serato`, tested against a simulated Serato only |
 | **Engine DJ / Denon** | StageLinQ (community-documented) | exact, per the protocol | a Denon player on the network | not started: needs hardware |
 | **rekordbox / Pioneer** | PRO DJ LINK (Beat Link, community-documented) | exact on CDJ-3000, beat-precise on older players | Pioneer players on the network | not started: needs hardware |
@@ -48,6 +48,29 @@ a track's title or file, so the track is found in Mixxx's own library (read only
 
 ## djay Pro
 
+### djay Pro 6: its OSC output (first choice)
+
+djay Pro 6 (a Pro feature, macOS and Windows) sends its decks itself as OSC over UDP: macOS djay Pro ▸
+Settings ▸ Advanced, Windows the menu at the top left ▸ Advanced, at the bottom. Its default target is this
+computer, port 10000, which is where Amadeus DMX listens: **Start Sending** is all it takes (it starts again by
+itself with djay). For djay on another computer, type this computer's address as the target.
+
+- **What it sends** (measured on 6.0.1): 50 times a second per deck the position in seconds, bar, beat and beat
+  phase, and the level; on change the track (title, artist, album, exact length, tempo, key), play/pause, the
+  tempo as played, djay's song sections (Intro, Verse, Buildup, Drop, …, current and next), the crossfader,
+  line faders, EQs, Neural Mix stems, loops and FX. Code: `sources/djay_osc.py`.
+- **Position:** djay's own playhead, not a clock read off the screen. Messages arrive a few ms late, never
+  early: of the last half second, the least late one places the playhead.
+- **While djay sends, the show follows OSC alone;** when it stops for half a second, djay's window again.
+  `amadeus probe djay` says which ("its OSC output, UDP 10000").
+- **Started mid-set:** djay sends titles, play state and faders only when they change, and listens for no
+  requests unless a listen port is typed into djay (then 10001: Amadeus DMX asks it to send everything again
+  with `/djay/request/dumpAll`). Until then a deck's title comes from djay's window (macOS), or with its next
+  track (Windows). Play state also follows from the position moving.
+- Options (rarely needed): `--opt osc=PORT` (0: don't listen), `--opt osc_reply=PORT`.
+
+### djay's window (djay 5, and djay 6 without OSC)
+
 djay has no API, no plugin interface, and writes no playhead anywhere (its library only records which track
 started, and when). What it does have is a window whose controls are labelled for VoiceOver: per deck the
 title, artist, elapsed time, play button, tempo, line volume, and the crossfader. The integration reads those
@@ -60,7 +83,9 @@ labels, about 200 times a second, through the macOS Accessibility API.
 - **djay 6** has one clock per deck ("Time, Deck 1"), elapsed or, after a click on it, remaining
   ("-02:28"), and the length ("Duration, Deck 1"). The remaining clock drops its fraction too, so it ticks
   when the playhead crosses the track's length minus a whole second: with the exact length (the file's, or
-  the stream's from djay's library) just as exact. Both djay 5 and 6 are read.
+  the stream's from djay's library) just as exact. Both djay 5 and 6 are read. **Measured against OSC
+  (2026-12-02), this is not exact:** djay 6 rounds its clocks (a length of 144.65 s shows as 02:25), and the
+  remaining clock ticked 0.63 s (one track) and 0.15 s (another) before the point this assumes. To fix.
 - **On SYNC:** a deck synced to Ableton Link plays its beats on Link's beats. Link knows nothing about tracks,
   only tempo and beat phase, so it can't say where in a track a deck is; but djay's own position says which
   beat it is, and Link says exactly when. Live mode locks the deck there (`PhaseLock` in
@@ -182,7 +207,8 @@ artist or time text (the clock is a button named "Elapsed / Remaining Time" with
 or crossfader values; only button names like "Play / Pause", "Cue" and "Key Lock", twice. Its library is
 where the integration looks (`Music\djay\djay Media Library\MediaLibrary.db`), and it writes no
 NowPlaying.txt (the Mac version does, next to its library). So on Windows djay can at most give which
-track started (its library) and the beat (Ableton Link), not where a deck is.
+track started (its library) and the beat (Ableton Link), not where a deck is. **djay Pro's OSC output does
+work on Windows** (see above; not yet checked there: it needs a Pro subscription in the test machine).
 
 The same promise as on macOS, with three kinds of calls, all read-only: find djay's top-level window (by its
 title, or its program's name), find its deck controls by their labels (inside the "Decks" group when there
