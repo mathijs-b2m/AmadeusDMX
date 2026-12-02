@@ -85,3 +85,13 @@ import simd
     // a fixture inside the box (on its front) is not stopped by it
     #expect(room.hit([3, -0.5, 0.5], [0, 1, 0]).surface == .front)
 }
+
+@Test func theNightWaitsUntilItIsStarted() throws {
+    let base = #"{"on": true, "length": 14400, "stage": "finale", "stages": [["finale", "Headliner"]], "event": "festival", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2"#
+    let older = try JSONDecoder().decode(ArcStatus.self, from: Data((base + "}").utf8))
+    #expect(older.running == nil && !older.standingBy)  // an older engine: its night starts with the music
+    let waiting = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": false, "elapsed": null}"#).utf8))
+    #expect(waiting.standingBy && waiting.remaining == nil && waiting.stageName == "Headliner")
+    let started = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": true, "elapsed": 60}"#).utf8))
+    #expect(!started.standingBy && started.remaining == 14340)
+}

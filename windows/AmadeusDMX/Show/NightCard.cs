@@ -21,6 +21,11 @@ public sealed class NightCard(AppModel model)
     readonly List<Action<ArcStatus>> _updates = [];
     readonly Stack _body = UI.VStack(10);
     Border? _card;
+    // said for a few seconds when the night starts: the stage it went to
+    readonly TextBlock _noticeText = UI.Text("", Font.Caption).Bold().Foreground(Tint.Orange).Wrap();
+    Stack? _notice;
+    bool? _wasStandingBy;
+    int _noticeTurn;
 
     // the header
     readonly FontIcon _moon = UI.Icon("moon.stars").Secondary();
@@ -59,7 +64,12 @@ public sealed class NightCard(AppModel model)
             Refresh();
         };
         _chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        _card = ShowUI.Glass(UI.VStack(10, header, _body));
+        var noticeIcon = UI.Icon("play.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
+        noticeIcon.VerticalAlignment = VerticalAlignment.Top;
+        noticeIcon.Margin = new Thickness(0, 2, 0, 0);
+        _notice = UI.HStack(6, noticeIcon, _noticeText.Grow());
+        _notice.Visible(false);
+        _card = ShowUI.Glass(UI.VStack(10, header, _notice, _body));
         return _card.Bind(model.Feed, nameof(LiveFeed.Arc), _ => Refresh());
     }
 
@@ -78,6 +88,18 @@ public sealed class NightCard(AppModel model)
         }
         UpdateHeader(arc);
         foreach (var u in _updates) u(arc);
+        // the night started (here or from another screen): say where it went
+        if (_wasStandingBy is { } was && Night.StartedNotice(was, arc) is { } notice) Notice(notice);
+        _wasStandingBy = arc.StandingBy;
+    }
+
+    async void Notice(string text)
+    {
+        var turn = ++_noticeTurn;
+        _noticeText.Text = text;
+        _notice?.Visible(true);
+        await Task.Delay(TimeSpan.FromSeconds(Night.NoticeSeconds));
+        if (turn == _noticeTurn) _notice?.Visible(false);
     }
 
     void UpdateHeader(ArcStatus arc)
@@ -326,32 +348,37 @@ public sealed class NightCard(AppModel model)
     }
 
     // MARK: the stage the night is in, as a menu of the event's stages: pick one to go there now; Hold keeps the
-    // night in it. What the menu shows is the stage the show plays in right now.
+    // night in it. What the menu shows is the stage the show plays in right now. Until the night is started the
+    // show stays in the stage picked here, and Start Night stands where Hold does.
 
     UIElement StageRow(ArcStatus arc)
     {
         var stages = arc.Stages.Select(s => (Key: s.Count > 0 ? s[0] : "", Title: s.Count > 0 ? s[^1] : "")).ToList();
-        var picker = UI.Picker(stages, stages.FirstOrDefault(s => s.Key == arc.Stage), s => s.Title, s => Send(ArcMessage.Stage(s.Key)))
-            .Tooltip(L("The stage the night is in. Pick another to go there now (the arc carries on from there)"));
+        var picker = UI.Picker(stages, stages.FirstOrDefault(s => s.Key == arc.Stage), s => s.Title, s => Send(ArcMessage.Stage(s.Key)));
         picker.MinWidth = 0;
         var icon = UI.Icon("pin.fill").Frame(width: 18);
         var hold = new ToggleButton { Content = L("Hold") }.Small();
         hold.Click += (_, _) => Send(ArcMessage.Lock(hold.IsChecked == true));
+        var start = UI.Button(L("Start Night"), () => Send(ArcMessage.Start()), "play.fill").Small().Prominent();
         var held = UI.Text("", Font.Caption);
         held.Visible(_open);
         _updates.Add(a =>
         {
             picker.Select(stages.FirstOrDefault(s => s.Key == a.Stage));
+            picker.Tooltip(Night.StageHelp(a));
+            start.Visible(a.StandingBy);
+            start.Tooltip(Night.StartHelp(a));
+            hold.Visible(!a.StandingBy);
             hold.IsChecked = a.Locked;
             hold.Tooltip(a.Locked ? L("Held: the arc stays in this stage. Click to let the music decide again")
                 : L("Keep the night in this stage until you let go"));
             var tint = a.Locked ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             icon.Foreground(tint);
-            held.Text = a.Locked ? L("Held: the arc stays in this stage") : L("The music decides the stage");
+            held.Text = Night.StageNote(a);
             held.Foreground(tint);
         });
         var title = UI.Text(L("Stage"), Font.Callout).Bold().Frame(width: 62);
-        return UI.VStack(4, UI.HStack(8, icon, title, picker.Grow(), hold), held.Leading().Margin(26, 0, 0, 0));
+        return UI.VStack(4, UI.HStack(8, icon, title, picker.Grow(), start, hold), held.Leading().Margin(26, 0, 0, 0));
     }
 
     // MARK: the knobs the show arc turns, folded away until asked for: they are set once, not played
@@ -413,7 +440,7 @@ public sealed class NightCard(AppModel model)
         return row;
     }
 
-    // MARK: the event type, the night's length, on/off and a new night
+    // MARK: the event type, the night's length, on/off, and starting or ending the night
 
     UIElement NightSettings(ArcStatus arc)
     {
@@ -431,8 +458,7 @@ public sealed class NightCard(AppModel model)
 
         var on = UI.Check(L("Show arc"), arc.On, v => Send(ArcMessage.Enabled(v))).Tooltip(L("Off: the lights play every track as the director made it, at full"));
         var allAuto = UI.Button(L("All Auto"), () => Send(ArcMessage.Auto("all"))).Small();
-        var newNight = UI.Button(L("New Night"), () => Send(ArcMessage.Reset())).Small()
-            .Tooltip(L("Start again: the clock waits for the music, the night begins with the warm-up"));
+        var newNight = UI.Button(Night.NightButton(arc), () => { if (Arc is { } a) Send(Night.NightButtonMessage(a)); }).Small();
         var onRow = UI.HStack(8, on, UI.Spacer(), allAuto, newNight);
 
         _updates.Add(a =>
@@ -443,6 +469,8 @@ public sealed class NightCard(AppModel model)
             plus.IsEnabled = Night.CanLengthen(a);
             on.IsChecked = a.On;
             allAuto.Visible(a.Manual.Count > 0);
+            newNight.Content = Night.NightButton(a);
+            newNight.Tooltip(Night.NightButtonHelp(a));
         });
         return UI.VStack(8, eventRow, lengthRow, onRow);
     }
