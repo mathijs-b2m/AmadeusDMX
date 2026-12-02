@@ -29,9 +29,9 @@ import math
 import numpy as np
 
 from amadeus.director.style import BEAT_SECTIONS
-from amadeus.engine.motion import DEFAULT_MOTION, LOW_HEAD_M, plan_motion
+from amadeus.engine.motion import DEFAULT_MOTION, RIG_CLEAR_M, plan_motion
 from amadeus.engine.timing import MIN_GAP_S, _release
-from amadeus.rig import barrows, geometry
+from amadeus.rig import barrows
 
 SWING_DEG = (20.0, 26.0, 32.0, 36.0)  # how far a bar tilts either side of its aim, by the phrase's intensity
 CYCLE_BEATS = (16.0, 8.0, 4.0, 2.0)  # a figure's cycle, by intensity: slow when calm, a wave every two beats at peaks
@@ -47,6 +47,7 @@ ROW_AIMS = {
     "up": {"range": (48.0, 112.0), "crowd": 68.0, "sky": 84.0, "stage": 96.0},
 }
 LOWEST_DOWN_DEG, HIGHEST_DOWN_DEG = -100.0, -20.0  # a hung bar: from a little past straight down to out over the crowd
+CLEAR_LEAST_DEG = 20.0  # a row keeps clear of the fixtures over it while that leaves it this much swing
 EYE_MARGIN_DEG = 4.0  # with eye safety on, a row stays this far over the eye rule for low heads
 DRIFT_DEG, DRIFT_BEATS = 4.0, 32.0  # a pose's slow drift
 STEPPED = {"step_on_beat", "bounce", "swing", "zigzag", "sway"}  # movements that land on the beat
@@ -226,7 +227,44 @@ class BarRowMixin:
                             "front": front,
                             "speed": speed or float(DEFAULT_MOTION["tilt_speed_dps"]),
                         }
+                hung = bars[0].get("mount") == "hang"
+                lo, hi = (LOWEST_DOWN_DEG, HIGHEST_DOWN_DEG) if hung else ROW_AIMS[aim]["range"]
+                if not hung and self.stage.get("eye_safety"):  # the eye rule for low heads: the whole swing above
+                    lo = max(lo, float(self.stage["audience_min_up_deg"]) + EYE_MARGIN_DEG)  # it, not bent up to it
+                    hi = max(hi, lo + 2 * SWING_DEG[0])
+                span = self._row_clear(js, lo, hi)
+                for j in js:
+                    self.row_cell[j].update(hung=hung, range=span)
                 self.bar_rows.append([f["id"] for f in bars])
+
+    def _row_clear(self, js: list[int], lo: float, hi: float) -> tuple[float, float]:
+        """The part of a row's swing (elevations lo..hi) in which none of its beams shines into another fixture of
+        the rig (a truss of heads over a row on the floor): the widest stretch clear of them all. A row with hardly
+        any room left keeps its swing (CLEAR_LEAST_DEG)."""
+        mine = set(js)
+        others = np.array([p for o, p in enumerate(self.head_pos) if o not in mine], dtype=float).reshape(-1, 3)
+        els = np.arange(lo, hi + 0.5, 1.0)
+        if not len(others) or len(els) < 2:
+            return lo, hi
+        e = np.radians(els)
+        blocked = np.zeros(len(els), dtype=bool)
+        for j in js:
+            front = self.row_cell[j]["front"]
+            d = np.cos(e)[:, None] * front[None, :] + np.sin(e)[:, None] * np.array([0.0, 0.0, 1.0])[None, :]
+            v = others - np.asarray(self.head_pos[j], dtype=float)  # (O, 3)
+            along = d @ v.T  # (A, O): how far along each beam each other fixture is
+            across = np.sqrt(np.maximum((v * v).sum(axis=1)[None, :] - along * along, 0.0))
+            blocked |= ((along > RIG_CLEAR_M) & (along < 10.0) & (across < RIG_CLEAR_M)).any(axis=1)
+        best, start = (0, 0), None
+        for k, b in enumerate([*blocked, True]):
+            if not b and start is None:
+                start = k
+            elif b and start is not None:
+                best, start = max(best, (k - start, start)), None
+        n, k0 = best
+        if n - 1 < CLEAR_LEAST_DEG:
+            return lo, hi
+        return float(els[k0]), float(els[k0 + n - 1])
 
     # ------------------------------------------------------------ tilt
 
@@ -244,15 +282,12 @@ class BarRowMixin:
         gain, behind = figure(name, c["bar"], c["bars"], var)
         beat_s = self._beat_s()
         amp = SWING_DEG[level] * (CHASE_SWING if name == "chase" else 1.0)
-        centre = float(aim["el"])
-        if centre > 0 or geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M:  # standing: its row's aim
+        lo, hi = c["range"]
+        if c["hung"]:  # down over the crowd, as the phrase's aim says (an aim up: out over the crowd)
+            centre = float(aim["el"]) if aim["el"] < 0 else HIGHEST_DOWN_DEG
+        else:  # standing: its row's aim
             where = ROW_AIMS[c["aim"]]
-            (lo, hi), centre = where["range"], where.get(aim_name, where["sky"])
-            if self.stage.get("eye_safety"):  # the eye rule for low heads: the whole swing above it, not bent up to it
-                lo = max(lo, float(self.stage["audience_min_up_deg"]) + EYE_MARGIN_DEG)
-                hi = max(hi, lo + 2 * SWING_DEG[0])
-        else:  # hung: down over the crowd, as its aim says
-            lo, hi = LOWEST_DOWN_DEG, HIGHEST_DOWN_DEG
+            centre = where.get(aim_name, where["sky"])
         amp = min(amp, (hi - lo) / 2)
         centre = min(max(centre, lo + amp), hi - amp)
         if movement == "still":  # the figure as a pose, drifting slowly

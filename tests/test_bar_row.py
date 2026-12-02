@@ -219,3 +219,22 @@ def test_the_rows_light_is_the_phrases_own_where_the_heads_dont_take_the_kick(sh
     assert e._row_light(d, d.start + 4.0, j, "steady", "kick", 3, "all", 0) is None
     assert e._row_light(d, d.start + 4.0, j, "strobe", "kick", 3, "all", 0) is None
     assert e._row_light(d, d.start + 4.0, j, "pulse", "kick", -1, "all", 0) is None  # the kick out: its hold
+
+
+def test_a_row_keeps_its_swing_clear_of_the_fixtures_hung_over_it():
+    """A row on the stage floor under a truss of heads: its beams never pass close by them (they would light the
+    fixtures up, not the room)."""
+    rig = json.loads(FUZE.read_text())
+    w = rig["stage"]["width_m"]
+    hung = [f for f in rig["fixtures"] if f.get("mount") == "hang"]
+    y, z = float(hung[0]["y_m"]), float(hung[0]["z_m"])
+    xs = [float(f["x"]) * w for f in hung[:4]]
+    rig["fixtures"] += [_bar(k, x, y + 0.6, w, bar_aim="up") for k, x in enumerate(xs)]  # just in front, under them
+    rig = load_rig_dict(rig)
+    a = synthetic_analysis()
+    plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
+    e = Engine(a, plan, rig, real_output=False)
+    lo, hi = next(iter(e.row_cell.values()))["range"]
+    assert (lo, hi) != barrow.ROW_AIMS["up"]["range"] and hi - lo >= barrow.CLEAR_LEAST_DEG
+    steep = np.degrees(np.arctan2(z - 0.2, -0.6))  # the way up to the truss from the row
+    assert not lo - 3 < steep < hi + 3
