@@ -135,6 +135,20 @@ def line_for(d, n_before: int) -> str:
     return options[n_before % len(options)]
 
 
+def _widest(els: np.ndarray, blocked: np.ndarray) -> tuple[float, float] | None:
+    """The widest run of elevations not blocked, if it spans at least CLEAR_LEAST_DEG."""
+    best, start = (0, 0), None
+    for k, b in enumerate([*blocked, True]):
+        if not b and start is None:
+            start = k
+        elif b and start is not None:
+            best, start = max(best, (k - start, start)), None
+    n, k0 = best
+    if n < 1 or els[k0 + n - 1] - els[k0] < CLEAR_LEAST_DEG:
+        return None
+    return float(els[k0]), float(els[k0 + n - 1])
+
+
 def figure_for(movement: str, formation: str, var: int) -> str:
     """The tilt figure a row of bars plays for a phrase's movement and formation (`var`: its path's variant)."""
     if movement == "scissor":
@@ -240,32 +254,32 @@ class BarRowMixin:
 
     def _row_clear(self, js: list[int], lo: float, hi: float) -> tuple[float, float]:
         """The part of a row's swing (elevations lo..hi) in which none of its beams shines into another fixture of
-        the rig (a truss of heads over a row on the floor): the widest stretch clear of them all. A row with hardly
-        any room left keeps its swing (CLEAR_LEAST_DEG)."""
+        the rig (a truss of heads over a row on the floor) nor into a zone the rig keeps beams out of: the widest
+        stretch clear of them all. With hardly any room left (CLEAR_LEAST_DEG) the zones alone decide (the user's
+        own rule; a swing squeezed into one would stand still), else the row keeps its swing."""
         mine = set(js)
         others = np.array([p for o, p in enumerate(self.head_pos) if o not in mine], dtype=float).reshape(-1, 3)
         els = np.arange(lo, hi + 0.5, 1.0)
-        if not len(others) or len(els) < 2:
+        if len(els) < 2:
             return lo, hi
         e = np.radians(els)
-        blocked = np.zeros(len(els), dtype=bool)
+        into_rig = np.zeros(len(els), dtype=bool)
+        into_zone = np.zeros(len(els), dtype=bool)
         for j in js:
             front = self.row_cell[j]["front"]
             d = np.cos(e)[:, None] * front[None, :] + np.sin(e)[:, None] * np.array([0.0, 0.0, 1.0])[None, :]
-            v = others - np.asarray(self.head_pos[j], dtype=float)  # (O, 3)
-            along = d @ v.T  # (A, O): how far along each beam each other fixture is
-            across = np.sqrt(np.maximum((v * v).sum(axis=1)[None, :] - along * along, 0.0))
-            blocked |= ((along > RIG_CLEAR_M) & (along < 10.0) & (across < RIG_CLEAR_M)).any(axis=1)
-        best, start = (0, 0), None
-        for k, b in enumerate([*blocked, True]):
-            if not b and start is None:
-                start = k
-            elif b and start is not None:
-                best, start = max(best, (k - start, start)), None
-        n, k0 = best
-        if n - 1 < CLEAR_LEAST_DEG:
-            return lo, hi
-        return float(els[k0]), float(els[k0 + n - 1])
+            if len(others):
+                v = others - np.asarray(self.head_pos[j], dtype=float)  # (O, 3)
+                along = d @ v.T  # (A, O): how far along each beam each other fixture is
+                across = np.sqrt(np.maximum((v * v).sum(axis=1)[None, :] - along * along, 0.0))
+                into_rig |= ((along > RIG_CLEAR_M) & (along < 10.0) & (across < RIG_CLEAR_M)).any(axis=1)
+            if self.zones.heads:  # a beam the zones bend is in one
+                into_zone |= (d * self.zones.filter(self.head_pos[j], d)).sum(axis=1) < math.cos(math.radians(1.0))
+        for blocked in (into_rig | into_zone, into_zone):
+            span = _widest(els, blocked)
+            if span is not None:
+                return span
+        return lo, hi
 
     # ------------------------------------------------------------ tilt
 

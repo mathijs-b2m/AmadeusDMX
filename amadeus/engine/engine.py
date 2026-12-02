@@ -29,13 +29,13 @@ from amadeus.engine.cinematic import CinematicMixin
 from amadeus.engine.fog import FogMixin
 from amadeus.engine.growl import GrowlMixin
 from amadeus.engine.lasers import LasersMixin
-from amadeus.engine.lightshow import LightshowMixin
 from amadeus.engine.looks import DROP_DARK_FROM, XFADE, LooksMixin
 from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_heads
 from amadeus.engine.rings import RingsMixin
 from amadeus.engine.rolls import RollsMixin
 from amadeus.engine.state import State
 from amadeus.engine.strobing import StrobingMixin
+from amadeus.engine.timecode import TimecodeMixin
 from amadeus.engine.timing import TimingMixin, _ease, note_env, pick_stabs
 from amadeus.engine.uplights import UplightsMixin
 from amadeus.engine.wheels import WheelsMixin
@@ -48,10 +48,13 @@ PICKUP_LEAD = 0.65  # a section that leads in early: how far its look has come i
 
 
 def program_of(analysis: Analysis, plan: list[Decision]) -> str:
-    """The program a track plays, if one of its own: "lightshow" for a plan the lightshow director made (switched
-    on by hand), "cinematic" for a film score; "" for the show of looks."""
+    """The program a track plays, if one of its own: "timecode" for a show written for the song ahead of time,
+    "lightshow" for a plan the lightshow director made (both switched on by hand), "cinematic" for a film score;
+    "" for the show of looks."""
     if getattr(analysis, "hits", None) is None:
         return ""
+    if plan and plan[0].source.startswith("timecode"):
+        return "timecode"
     if plan and plan[0].source.startswith("lightshow"):
         return "lightshow"
     return "cinematic" if getattr(analysis, "genre", "") == "cinematic" else ""
@@ -66,7 +69,7 @@ class Engine(
     MotionMixin,
     RingsMixin,
     LasersMixin,
-    LightshowMixin,
+    TimecodeMixin,
     CinematicMixin,
     FogMixin,
     RollsMixin,

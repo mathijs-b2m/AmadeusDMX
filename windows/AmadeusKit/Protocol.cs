@@ -501,12 +501,22 @@ public sealed record TrackStatus
     public int? Elapsed { get; init; }
     public string? Stream { get; init; }  // a streamed track ("spotify"): its local copy is fetched first
     public string? Copy { get; init; }
+    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// is at (of TimecodeSteps) and what that is; TimecodeFrom "written" (now, and saved) or "saved" (stored).
+    public string? Timecode { get; init; }
+    public int? TimecodeStep { get; init; }
+    public int? TimecodeSteps { get; init; }
+    public string? TimecodeText { get; init; }
+    public string? TimecodeFrom { get; init; }
 
     public static TrackStatus From(JsonElement c) => new()
     {
         Analysis = J.Ref(c, "analysis", J.String), Stems = J.Ref(c, "stems", J.String), Ai = J.Ref(c, "ai", J.String),
         AiDone = J.Val(c, "ai_done", J.Int), AiTotal = J.Val(c, "ai_total", J.Int), Lights = J.Ref(c, "lights", J.String),
         Elapsed = J.Val(c, "elapsed", J.Int), Stream = J.Ref(c, "stream", J.String), Copy = J.Ref(c, "copy", J.String),
+        Timecode = J.Ref(c, "timecode", J.String), TimecodeStep = J.Val(c, "timecode_step", J.Int),
+        TimecodeSteps = J.Val(c, "timecode_steps", J.Int), TimecodeText = J.Ref(c, "timecode_text", J.String),
+        TimecodeFrom = J.Ref(c, "timecode_from", J.String),
     };
 }
 

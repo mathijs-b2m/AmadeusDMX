@@ -32,7 +32,7 @@ public sealed class NightCard(AppModel model)
     readonly TextBlock _title = UI.Text("", Font.Headline);
     readonly FontIcon _hand = UI.Icon("hand.raised.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly FontIcon _fog = UI.Icon("cloud.fog.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
-    readonly FontIcon _sparkles = UI.Icon("sparkles", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
+    readonly FontIcon _sparkles = UI.Icon("metronome", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly FontIcon _star = UI.Icon("star.circle.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly TextBlock _clock = UI.Text("", Font.Caption).Secondary();
     readonly TextBlock _countdown = UI.Text("", Font.Title2).Bold();
@@ -83,7 +83,7 @@ public sealed class NightCard(AppModel model)
             BuildBody(arc);
             _card.Width = 340;
             _header?.Tooltip(_open ? L("Close the night's card: the stage and the intensity stay")
-                : L("Open the night: the Lightshow, the knobs the show arc turns, the haze and the night's length"));
+                : L("Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length"));
             _chevron.RenderTransform = new RotateTransform { Angle = _open ? 180 : 0 };
         }
         UpdateHeader(arc);
@@ -108,7 +108,7 @@ public sealed class NightCard(AppModel model)
         _title.Text = Night.Title(arc);
         _hand.Visible(arc.Manual.Count > 0).Tooltip(Night.HeldHelp(arc));
         _fog.Visible(arc.Haze is not null).Tooltip(L("You push the haze"));
-        _sparkles.Visible(arc.Lightshow == true).Tooltip(L("Lightshow: every track played as a show piece"));
+        _sparkles.Visible(arc.Lightshow == true).Tooltip(L("Timecode show: every track played from a show written for it"));
         _star.Visible(arc.NamedShow is not null).Tooltip(arc.NamedShow is { } named ? L("Named show: {0}", named.Title) : "");
         _clock.Text = Night.Clock(arc);
         var left = Night.Countdown(arc);
@@ -209,13 +209,13 @@ public sealed class NightCard(AppModel model)
         return row;
     }
 
-    // MARK: the Lightshow: switched on by hand for a song that should be a light show of its own (a demo, the
-    // night's anthem); every track is then played hit by hit, building up section by section to the climax
+    // MARK: the timecode show: switched on by hand for songs that should be a light show of their own (a demo, the
+    // night's anthem); every track on the decks is then written as a timecode show for this rig and played from it
 
     UIElement LightshowRow(ArcStatus arc)
     {
         var on = arc.Lightshow == true;
-        var icon = UI.Icon("sparkles").Frame(width: 18);
+        var icon = UI.Icon("metronome").Frame(width: 18);
         var status = UI.Text("", Font.Caption);
         var toggle = UI.Toggle("", on, v => Send(ArcMessage.Lightshow(v)));
         _updates.Add(a =>
@@ -227,7 +227,7 @@ public sealed class NightCard(AppModel model)
             status.Foreground(tint);
             icon.Foreground(tint);
         });
-        var title = UI.Text(L("Lightshow"), Font.Callout).Bold();
+        var title = UI.Text(L("Timecode Show"), Font.Callout).Bold();
         // the line wraps (it is longer while on), so the switch stays in the card
         return UI.HStack(8, icon, UI.VStack(1, title.Leading(), status.Wrap().Leading()).Grow(), toggle)
             .Tooltip(Night.LightshowHelp);

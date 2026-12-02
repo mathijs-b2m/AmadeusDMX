@@ -303,7 +303,7 @@ def test_the_arc_leaves_a_lightshow_as_it_plays(tmp_path):
     assert all(states[eid].dimmer == pytest.approx(0.4) for eid in arc.lights)
 
 
-def test_track_shows_switch_to_the_lightshow(monkeypatch):
+def test_track_shows_switch_to_the_timecode_show(monkeypatch):
     from amadeus.show import tracks
 
     built = []
@@ -312,7 +312,7 @@ def test_track_shows_switch_to_the_lightshow(monkeypatch):
     shows.shows["x.mp3"] = ("a", [], None, "rules")
     assert shows.wanted() == "rules"
     shows.set_lightshow(True)
-    assert shows.wanted() == "lightshow" and built == [("x.mp3", False)]
+    assert shows.wanted() == "timecode" and built == [("x.mp3", False)]
     shows.set_lightshow(True)  # (no change: nothing rebuilt)
     assert len(built) == 1
     shows.pending.clear()
@@ -320,7 +320,7 @@ def test_track_shows_switch_to_the_lightshow(monkeypatch):
     assert shows.wanted() == "rules" and len(built) == 2
 
 
-def test_switching_the_lightshow_off_goes_back_to_the_rules_at_once(monkeypatch):
+def test_switching_the_timecode_show_off_goes_back_to_the_rules_at_once(monkeypatch):
     from amadeus import pipeline
     from amadeus.show import tracks
 
@@ -335,7 +335,7 @@ def test_switching_the_lightshow_off_goes_back_to_the_rules_at_once(monkeypatch)
     monkeypatch.setattr(pipeline, "get_plan", plan)
     shows = tracks.TrackShows(load_rig("tests/sets/small.json"), "openai", Path("."))
     monkeypatch.setattr(shows, "_install", lambda f, a, p, d: shows.shows.__setitem__(f, (a, p, None, d)))
-    shows.shows[__file__] = ("a", ["lightshow"], None, "lightshow")
+    shows.shows[__file__] = ("a", ["timecode"], None, "timecode")
     shows._build(__file__, first=False)
     assert calls[0] == "rules" and shows.shows[__file__][3] == "rules"
 

@@ -172,7 +172,7 @@ public class ShowLogicTests
         var on = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": true}"));
         Assert.True(on.Lightshow);
         Assert.NotEqual(Arc(ArcJson), on);
-        Assert.Equal("Every track a show piece, until you switch it off", Night.LightshowStatus(true));
+        Assert.Equal("Every track written as a timecode show and saved, until you switch it off", Night.LightshowStatus(true));
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public class ShowLogicTests
 
         var waits = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": true, \"named\": \"prydz\", {shows}}}"));
         Assert.False(Night.NamedShowPlaying(waits));
-        Assert.Equal("Waits while the Lightshow plays", Night.NamedShowStatus(waits));
+        Assert.Equal("Waits while the timecode show plays", Night.NamedShowStatus(waits));
     }
 
     [Fact]

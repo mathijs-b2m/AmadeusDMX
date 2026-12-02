@@ -108,8 +108,8 @@ struct AppCommands: Commands {
             Button("Play a Track…") { PlayPanel.choose(model) }
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(model.workspace == nil || model.engineRunning)
-            Button("Play a Track as Lightshow…") { PlayPanel.choose(model, lightshow: true) }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Play a Track as Timecode Show…") { PlayPanel.choose(model, as: .timecode) }
+                .keyboardShortcut("o", modifiers: [.command, .option])
                 .disabled(model.workspace == nil || model.engineRunning)
             Divider()
             Button("DMX Output") { model.section = .dmx }
@@ -137,14 +137,17 @@ struct AppCommands: Commands {
     }
 }
 
-/// Open panel for "Play a Track…" (and "… as Lightshow").
+/// Open panel for "Play a Track…" (and "… as Timecode Show").
 @MainActor
 enum PlayPanel {
-    static func choose(_ model: AppModel, lightshow: Bool = false) {
+    static func choose(_ model: AppModel, as program: PlayProgram = .looks) {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio]
-        p.message = lightshow ? "Choose a track to play as a Lightshow" : "Choose a track to play with the lights"
+        p.message = switch program {
+        case .timecode: "Choose a track to play as a timecode show (written for this set and rig the first time: a minute or so)"
+        case .looks: "Choose a track to play with the lights"
+        }
         p.prompt = "Play"
-        if p.runModal() == .OK, let url = p.url { model.play(url, lightshow: lightshow) }
+        if p.runModal() == .OK, let url = p.url { model.play(url, as: program) }
     }
 }

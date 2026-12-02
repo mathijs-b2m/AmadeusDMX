@@ -153,11 +153,11 @@ public static class Night
             ? L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo ({0} BPM). The stages are detected from it.", Num.Round(b))
             : L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo. The stages are detected from it.");
 
-    /// The Lightshow row's line.
+    /// The timecode show row's line (the wire still calls it the lightshow).
     public static string LightshowStatus(bool on) =>
-        on ? L("Every track a show piece, until you switch it off") : L("Play the tracks as a show piece");
+        on ? L("Every track written as a timecode show and saved, until you switch it off") : L("Play the tracks as timecode shows");
 
-    public static string LightshowHelp => L("Every hit played by its own lights, very intense: one section starts, the others join phrase by phrase, each with an instrument of its own, until the whole rig plays at the climax. Takes a few seconds per track to prepare; the show keeps playing meanwhile.");
+    public static string LightshowHelp => L("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.");
 
     /// The Intensity row's line: what the operator's level does.
     public static string LevelStatus(int level) => level switch
@@ -177,7 +177,7 @@ public static class Night
     /// The Named Show row's line.
     public static string NamedShowStatus(ArcStatus arc) =>
         arc.NamedShow is not { } show ? L("Each track in its genre's style")
-        : arc.Lightshow == true ? L("Waits while the Lightshow plays") : L("Every track in {0}, until you pick None", show.Title);
+        : arc.Lightshow == true ? L("Waits while the timecode show plays") : L("Every track in {0}, until you pick None", show.Title);
 
     /// The named shows' genres, in the engine's order (the menu's sections).
     public static IReadOnlyList<string> NamedShowGenres(IReadOnlyList<NamedShow> shows) => shows.Select(s => s.Genre).Distinct().ToList();
@@ -329,7 +329,7 @@ public static class Decks
     public static string LinkLine(LinkStatus link) =>
         link.Up ? L("±{0:F0} ms · {1} lost", link.JitterMs, link.Lost) : L("link down");
 
-    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), _ => l };
+    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), _ => l };
 
     /// A preparation step: its title with progress, and its state's symbol and colour.
     public sealed record Step(string Title, string? State, string? Extra = null)
@@ -355,7 +355,12 @@ public static class Decks
         if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), s.Copy == "waiting" ? "running" : s.Copy));
         steps.Add(new(L("Analysis"), s.Analysis));
         steps.Add(new(L("Instruments"), s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
-        steps.Add(new(L("AI"), s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+        if (s.Timecode == "running" || (s.Timecode is not null && s.Lights == "timecode"))  // writing it, or where it came from
+            steps.Add(new(L("Timecode"), s.Timecode,
+                s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}"
+                : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
+        else
+            steps.Add(new(L("AI"), s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
         return steps;
     }
 

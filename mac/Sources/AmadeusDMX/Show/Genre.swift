@@ -59,16 +59,28 @@ struct GenreChip: View {
 struct ProgramBanner: View {
     let program: String
 
-    private var lightshow: Bool { program == "lightshow" }
+    private var look: (symbol: String, title: String, line: String, help: String)? {
+        switch program {
+        case "lightshow":
+            ("sparkles", "LIGHTSHOW", "Every hit played, building up section by section",
+             "You switched the Lightshow on: every hit is played by its own lights. One section starts, the others join phrase by phrase, each with an instrument of its own, until the whole rig plays at the climax.")
+        case "timecode":
+            ("metronome", "TIMECODE SHOW", "Written for this song on this rig, every hit and swell in time",
+             "A show written for this song on this set and rig ahead of time, and saved: every part you hear (kick, snare, riff, voice, bass) has lights of its own for the whole song, a melody climbs across its lights by pitch, and it plays the same to the frame every time.")
+        case "cinematic":
+            ("film.stack", "CINEMATIC PROGRAM", "Every hit played by its own fixtures, exactly on time",
+             "A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")
+        default: nil
+        }
+    }
 
     var body: some View {
-        if program == "cinematic" || lightshow {
+        if let look {
             HStack(spacing: 10) {
-                Image(systemName: lightshow ? "sparkles" : "film.stack").font(.title2.weight(.semibold))
+                Image(systemName: look.symbol).font(.title2.weight(.semibold))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(lightshow ? "LIGHTSHOW" : "CINEMATIC PROGRAM").font(.callout.weight(.heavy)).tracking(1.5)
-                    Text(lightshow ? "Every hit played, building up section by section"
-                         : "Every hit played by its own fixtures, exactly on time").font(.caption).opacity(0.85)
+                    Text(look.title).font(.callout.weight(.heavy)).tracking(1.5)
+                    Text(look.line).font(.caption).opacity(0.85)
                 }
                 Spacer(minLength: 0)
             }
@@ -79,9 +91,7 @@ struct ProgramBanner: View {
                                startPoint: .leading, endPoint: .trailing),
                 in: .rect(cornerRadius: 12)
             )
-            .help(lightshow
-                ? "You switched the Lightshow on: every hit is played by its own lights. One section starts, the others join phrase by phrase, each with an instrument of its own, until the whole rig plays at the climax."
-                : "A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")
+            .help(look.help)
         }
     }
 }

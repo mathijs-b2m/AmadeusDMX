@@ -31,6 +31,7 @@ For VirtualDJ: see [Live in VirtualDJ](#live-in-virtualdj).
 | Command | What it does |
 |---|---|
 | `amadeus play TRACK [--dmx [IP]] [--mute] [--start SEC] [--tempo half\|double] [--director …] [--style GENRE]` | Play a track with lights and visualiser (audio-clocked). Blackout on Ctrl+C |
+| `amadeus timecode TRACK [--set NAME] [--rig NAME] [--rebuild] [--bake]` | Write a timecode show for the track on the set and rig, ahead of time, and save it in `config/shows/`; `--bake` also renders every frame's DMX. `play --director timecode` plays it ([timecode.md](timecode.md)) |
 | `amadeus live [--dmx [IP]] [--director …] [--remote dj:NAME --code NNNN]` | Follow a VirtualDJ mix via the AmadeusLink plugin, on this computer or on a DJ laptop (Amadeus Link) |
 | `amadeus setup` | Web setup page only (no show) |
 | `amadeus genre TRACK [GENRE\|auto]` | A track's genre (one word) and where it came from; set your own, or back to automatic |

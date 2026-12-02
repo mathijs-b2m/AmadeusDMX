@@ -188,9 +188,22 @@ final class AppModel {
     }
     var showZones = UserDefaults.standard.bool(forKey: "showZones")   // -showZones YES
     var playingFile: URL?
-    /// The track that plays is played as a Lightshow (a show piece that builds up; a live show switches it in the
-    /// night card).
-    var playingLightshow = false
+    /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
+    /// ahead of time; a live show switches it in the night card).
+    var playingAs: PlayProgram = .looks
+    /// The engine's last word on the timecode show of the track that plays: the step it is writing, or that it was
+    /// written and saved, or played from the saved one (nil: none yet).
+    var timecodeLine: String?
+    /// …said for the now-playing card.
+    var timecodeNote: String? {
+        guard playingAs == .timecode, let line = timecodeLine else { return nil }
+        if let r = line.range(of: #"\(\d/\d\): .*"#, options: .regularExpression) {  // "(2/4): casting the rig"
+            return "Writing the timecode show for this set and rig \(line[r])…"
+        }
+        if line.contains("written and saved") { return "Written and saved for this set and rig: it plays from the saved show next time" }
+        if line.contains("playing the saved show") { return "Playing the saved show, written earlier for this set and rig" }
+        return nil
+    }
     var setupReady = false
     /// What the setup service found out about the key in use (it holds the current key), see `aiKeyWarning`.
     var aiKeyChecked: String?
@@ -214,6 +227,9 @@ final class AppModel {
     init() {
         Self.adoptOldSettings()
         updates.isBusy = { [weak self] in self?.engineRunning ?? false }
+        engine.onLine = { [weak self] line in
+            if line.contains("timecode show") { self?.timecodeLine = line.trimmingCharacters(in: .whitespaces) }
+        }
         EngineProcess.stopLeftover(name: "show")
         EngineProcess.stopLeftover(name: "setup")
         workspace = Workspace.locate(saved: UserDefaults.standard.string(forKey: "engineRoot"))
@@ -232,10 +248,12 @@ final class AppModel {
                   let code = UserDefaults.standard.string(forKey: "djCode") {
             DispatchQueue.main.async { self.startLive(dj: dj, code: code) }
         }
-        if let file = UserDefaults.standard.string(forKey: "play") {  // -play FILE [-playFrom SECONDS] [-lightshow YES]
+        // -play FILE [-playFrom SECONDS] [-timecode YES] (-lightshow YES: the timecode show, which replaced it)
+        if let file = UserDefaults.standard.string(forKey: "play") {
             let from = UserDefaults.standard.double(forKey: "playFrom")
-            let lightshow = UserDefaults.standard.bool(forKey: "lightshow")
-            DispatchQueue.main.async { self.play(URL(filePath: file), from: from, lightshow: lightshow) }
+            let program: PlayProgram = UserDefaults.standard.bool(forKey: "timecode")
+                || UserDefaults.standard.bool(forKey: "lightshow") ? .timecode : .looks
+            DispatchQueue.main.async { self.play(URL(filePath: file), from: from, as: program) }
         }
         wallOutput.source = { [weak self] in
             guard let self else { return (nil, nil, false) }
@@ -399,16 +417,18 @@ final class AppModel {
         engine.start(ws, args, environment: engineEnvironment, readyWhen: "Live mode", keepAwake: true)
     }
 
-    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `lightshow`: as a Lightshow
-    /// (nil: as the track before).
-    func play(_ file: URL, from start: Double = 0, lightshow: Bool? = nil) {
+    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `program`: as a timecode
+    /// show or not (nil: as the track before). A timecode show is written first if there is none for this set
+    /// and rig yet (the engine says "Visualiser" once it is).
+    func play(_ file: URL, from start: Double = 0, as program: PlayProgram? = nil) {
         guard let ws = workspace, !selectedSet.isEmpty else { return }
         section = .show  // starting a show: watch it
         playingFile = file
-        if let lightshow { playingLightshow = lightshow }
+        if let program { playingAs = program }
+        timecodeLine = nil
         runningWithDMX = sendArtNet
         var args = ["play", file.path, "--set", selectedSet, "--rig", selectedRig]
-        if playingLightshow { args += ["--director", "lightshow"] }
+        if let director = playingAs.director { args += ["--director", director] }
         if sendArtNet { args.append("--artnet") }
         if start > 0 { args += ["--start", String(Int(start))] }
         if UserDefaults.standard.bool(forKey: "muted") { args.append("--mute") }   // -muted YES (testing)
@@ -417,10 +437,10 @@ final class AppModel {
 
     func stopShow() { engine.stop() }
 
-    /// The Lightshow on or off for the track that plays: it starts again where it was.
-    func setPlayLightshow(_ on: Bool) {
-        guard playingFile != nil, engineRunning, on != playingLightshow else { return }
-        playingLightshow = on
+    /// The track that plays as a timecode show or the show of looks: it starts again where it was.
+    func setPlayProgram(_ program: PlayProgram) {
+        guard playingFile != nil, engineRunning, program != playingAs else { return }
+        playingAs = program
         jump(to: feed.time)
     }
 
@@ -520,4 +540,12 @@ final class AppModel {
         previewCache = (key, inp)
         return inp
     }
+}
+
+/// How a track on its own is played (Start › Play a Track…).
+enum PlayProgram: String {
+    case looks, timecode
+
+    /// The engine's director for it (nil: the set's own).
+    var director: String? { self == .looks ? nil : rawValue }
 }

@@ -257,10 +257,21 @@ public sealed class AppModel : Observable
     public bool ShowZones { get => _showZones; set => Set(ref _showZones, value); }
     string? _playingFile;
     public string? PlayingFile { get => _playingFile; private set { if (Set(ref _playingFile, value)) ShowChanged(); } }
-    bool _playingLightshow;
-    /// The track that plays is played as a Lightshow (a show piece that builds up; a live show switches it in the
-    /// night card).
-    public bool PlayingLightshow { get => _playingLightshow; private set => Set(ref _playingLightshow, value); }
+    PlayProgram _playingAs;
+    /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
+    /// ahead of time; a live show switches it in the night card).
+    public PlayProgram PlayingAs { get => _playingAs; private set => Set(ref _playingAs, value); }
+    string? _timecodeLine;
+    /// The engine's last word on the timecode show of the track that plays: the step it is writing, or that it was
+    /// written and saved, or played from the saved one (null: none yet).
+    public string? TimecodeLine { get => _timecodeLine; private set { if (Set(ref _timecodeLine, value)) Changed(nameof(TimecodeNote)); } }
+    /// …said for the now-playing card.
+    public string? TimecodeNote => PlayingAs != PlayProgram.Timecode || TimecodeLine is not { } line ? null
+        : System.Text.RegularExpressions.Regex.Match(line, @"\(\d/\d\): .*") is { Success: true } m
+            ? L("Writing the timecode show for this set and rig {0}…", m.Value)
+        : line.Contains("written and saved") ? L("Written and saved for this set and rig: it plays from the saved show next time")
+        : line.Contains("playing the saved show") ? L("Playing the saved show, written earlier for this set and rig")
+        : null;
     bool _setupReady;
     public bool SetupReady { get => _setupReady; private set => Set(ref _setupReady, value); }
     string? _aiKeyChecked;
@@ -281,6 +292,10 @@ public sealed class AppModel : Observable
     public AppModel(IUpdater? updater = null)
     {
         Updates = new Updates(updater) { IsBusy = () => EngineRunning };
+        Engine.OnLine = line =>
+        {
+            if (line.Contains("timecode show")) TimecodeLine = line.Trim();
+        };
         var d = Defaults.Standard;
         // the show's state follows the engine and the feed
         Engine.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(EngineProcess.State) or nameof(EngineProcess.IsRunning)) ShowChanged(); };
@@ -308,11 +323,11 @@ public sealed class AppModel : Observable
             Later(() => StartLive());
         else if (d.String("startDJ") is { } dj && d.String("djCode") is { } code)  // -startDJ NAME -djCode 1234
             Later(() => StartLive(dj, code));
-        if (d.String("play") is { } file)  // -play FILE [-playFrom SECONDS] [-lightshow YES]: start with a track
+        if (d.String("play") is { } file)  // -play FILE [-playFrom SECONDS] [-timecode YES] (-lightshow YES: the timecode show, which replaced it)
         {
             var from = d.Double("playFrom");
-            var lightshow = d.Bool("lightshow");
-            Later(() => Play(file, from, lightshow));
+            var program = d.Bool("timecode") || d.Bool("lightshow") ? PlayProgram.Timecode : PlayProgram.Looks;
+            Later(() => Play(file, from, program));
         }
         Feed.Start();
         Later(() => EditorSelfTest.RunIfRequested(this));  // -editorSelfTest SET (development; it saves into the set and rig SET)
@@ -493,18 +508,20 @@ public sealed class AppModel : Observable
         Engine.Start(ws, args, EngineEnvironment, readyWhen: "Live mode", keepAwake: true);
     }
 
-    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `lightshow`: as a Lightshow
-    /// (null: as the track before).
-    public void Play(string file, double from = 0, bool? lightshow = null)
+    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `program`: as a timecode
+    /// show or not (null: as the track before). A timecode show is written first if there is none for this set
+    /// and rig yet (the engine says "Visualiser" once it is).
+    public void Play(string file, double from = 0, PlayProgram? program = null)
     {
         if (Workspace is not { } ws || SelectedSet.Length == 0) return;
         Section = Section.Show;  // starting a show: watch it
         PlayingFile = file;
-        if (lightshow is { } ls) PlayingLightshow = ls;
+        if (program is { } p) PlayingAs = p;
+        TimecodeLine = null;
         WatchFirewall(null);
         _runningWithDMX = SendArtNet;
         var args = new List<string> { "play", file, "--set", SelectedSet, "--rig", SelectedRig };
-        if (PlayingLightshow) args.AddRange(["--director", "lightshow"]);
+        if (PlayingAs.Director() is { } director) args.AddRange(["--director", director]);
         if (SendArtNet) args.Add("--artnet");
         if (from > 0) args.AddRange(["--start", ((int)from).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         if (Defaults.Standard.Bool("muted")) args.Add("--mute");  // -muted YES (testing)
@@ -513,11 +530,11 @@ public sealed class AppModel : Observable
 
     public void StopShow() => Engine.Stop();
 
-    /// The Lightshow on or off for the track that plays: it starts again where it was.
-    public void SetPlayLightshow(bool on)
+    /// The track that plays as a timecode show or the show of looks: it starts again where it was.
+    public void SetPlayProgram(PlayProgram program)
     {
-        if (PlayingFile is null || !EngineRunning || on == PlayingLightshow) return;
-        PlayingLightshow = on;
+        if (PlayingFile is null || !EngineRunning || program == PlayingAs) return;
+        PlayingAs = program;
         JumpTo(Feed.Time);
     }
 
@@ -628,4 +645,17 @@ public sealed class AppModel : Observable
         _previewCache = (key, input);
         return input;
     }
+}
+
+/// How a track on its own is played (Start › Play a Track…).
+public enum PlayProgram { Looks, Timecode }
+
+public static class PlayPrograms
+{
+    /// The engine's director for it (null: the set's own).
+    public static string? Director(this PlayProgram p) => p switch
+    {
+        PlayProgram.Timecode => "timecode",
+        _ => null,
+    };
 }

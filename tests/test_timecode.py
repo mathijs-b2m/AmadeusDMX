@@ -1,0 +1,313 @@
+"""The timecode program: a show written for the song ahead of time, in layers. Notes come out where they were
+played; the washes carry a base that fades and follows the music bar by bar (the section names only nudge it),
+the narrow heads play; hits play groups, never one light; a melody picks its group by pitch; a jump in the music
+lands, with a build before it; the drop is the peak; the flash limits hold; the pause before a
+drop is dark; a saved show plays again exactly as it was written."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from amadeus.audio import notes as notelib
+from amadeus.director import direct
+from amadeus.director.timecode import TimecodeDirector
+from amadeus.engine import Engine
+from amadeus.engine import timecode as T
+from amadeus.engine.engine import program_of
+from amadeus.rig.loader import load_rig
+from amadeus.timecode import choreo, tape
+from amadeus.timecode import score as scorelib
+from tests.test_cinematic import cinematic_analysis
+from tests.test_flicker import FPS, fast_cycles
+
+SETS = sorted((Path(__file__).parent / "sets").glob("*.json"))
+SR = notelib.SR
+
+
+def tones(seq, length):
+    x = np.zeros(int(length * SR), np.float32)
+    for t, d, m in seq:
+        f = 440 * 2 ** ((m - 69) / 12)
+        tt = np.arange(int(d * SR)) / SR
+        env = np.minimum(1, tt / 0.005) * np.exp(-tt * 1.5)
+        s = int(t * SR)
+        x[s : s + len(tt)] += 0.3 * env * sum(np.sin(2 * np.pi * f * h * tt) / h for h in (1, 2, 3))
+    return x
+
+
+def test_notes_come_out_where_they_were_played():
+    seq = [(0.5, 0.4, 60), (1.2, 0.25, 64), (1.9, 1.0, 67), (3.3, 0.3, 72), (4.1, 0.6, 55)]
+    seq += [(t + 6.0, d, m) for t, d, m in seq]  # past the model's first window
+    got = notelib.transcribe(tones(seq, 13))
+    assert len(got) == len(seq)
+    for (t, d, m), gt, gd, gp in zip(seq, got.t, got.dur, got.pitch):
+        assert abs(gt - t) < 0.025  # within two of the model's frames
+        assert gp == m
+        assert abs(gd - d) < 0.1
+
+
+def tune(seed=3):
+    """The synthetic track with a riff: the same four notes every bar, louder in the drops; and a pause before
+    the big drop."""
+    a = cinematic_analysis(seed)
+    a.genre = "rock"
+    bars = a.beats[a.downbeats]
+    beat = float(np.median(np.diff(a.beats)))
+    t = np.concatenate([b + beat * np.array([0, 1, 2, 3]) for b in bars])
+    p = np.tile([0.1, 0.4, 0.7, 1.0], len(bars))
+    a.synth_notes = (t, np.full(len(t), 0.8), p)
+    drop = a.phrases[7].start
+    a.pauses = np.array([[drop - 2 * beat, drop]])
+    return a
+
+
+@pytest.fixture(scope="module")
+def show():
+    a = tune()
+    rig = load_rig("tests/sets/showcase.json")
+    return a, rig, Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+
+
+def test_only_the_timecode_director_makes_a_timecode_show(show):
+    a, _, e = show
+    assert e.program == "timecode"
+    assert program_of(a, direct(a, TimecodeDirector(), verbose=False)) == "timecode"
+
+
+def by_kind(e, kind):
+    return [sec for sec in e.tc_tape["sections"] if sec["kind"] == kind]
+
+
+def base_level(e, t):
+    k = int(t * T.GRID_HZ)
+    return max((float(lv[min(k, len(lv) - 1)]) for _, lv, _ in e.tc_base), default=0.0)
+
+
+def test_the_washes_carry_the_base_and_the_narrow_heads_play(show):
+    _, rig, e = show
+    roles = e.tc_tape["roles"]
+    assert roles["wash"] and roles["beams"]
+    assert not set(roles["wash"]) & set(roles["beams"])  # two jobs: the base, and the hits
+    fams = e.tc_tape["families"]
+    assert all(fams[k]["kind"] == "head" for k in roles["beams"])
+
+
+def test_hits_play_groups_never_one_light(show):
+    _, _, e = show
+    groups = [set(g) for g in e.tc_tape["roles"]["groups"]]
+    assert all(len(g) >= 2 for g in groups)
+    for c in e.tc_tape["cues"]:
+        if c["lane"] in ("lead", "chase"):
+            assert len(c["ids"]) >= 2 or any(set(c["ids"]) < g for g in groups)
+
+
+def test_the_melody_picks_its_group_by_pitch(show):
+    a, _, e = show
+    groups = [tuple(sorted(g)) for g in e.tc_tape["roles"]["groups"]]
+    swells = [(groups.index(tuple(sorted(f["ids"]))), f["keys"]) for f in e.tc_tape["fades"]
+              if tuple(sorted(f["ids"])) in groups]  # fmt: skip
+    starts = [(k0[0], g) for g, keys in swells for k0, k1 in zip(keys, keys[1:]) if k0[1] == 0 and k1[1] > 0]
+    assert len(starts) > 20  # the melody swells on the groups…
+    t, _, p = a.synth_notes
+    seen: dict[float, set] = {}
+    for t0, g in starts:
+        k = int(np.argmin(np.abs(t - t0)))
+        if abs(t[k] - t0) < 0.02:
+            seen.setdefault(float(p[k]), set()).add(g)
+    assert all(len(g) == 1 for g in seen.values())  # a note always lights its own group
+    assert len({next(iter(g)) for g in seen.values()}) >= 2  # … and the riff moves between them
+
+
+def test_a_bowed_line_swells_it_never_flashes_per_note(show):
+    _, _, e = show
+    assert not [c for c in e.tc_tape["cues"] if c["lane"] in ("lead", "vocal", "bass")]  # (no note is a hit)
+    groups = [set(g) for g in e.tc_tape["roles"]["groups"]]
+    for f in (f for f in e.tc_tape["fades"] if set(f["ids"]) in groups):
+        keys = np.array(f["keys"])[:, :2]
+        ups = np.diff(keys[:, 1]) / np.maximum(np.diff(keys[:, 0]), 1e-6)
+        assert ups.max() < 0.95 / 0.05  # fading in over at least a few frames
+
+
+def landings(e):
+    return [b for b in e.tc_tape["bars"] if b["hit_start"]]
+
+
+def test_the_base_fades_and_only_snaps_on_at_a_landing(show):
+    _, _, e = show
+    snaps = [b["start"] for b in landings(e)] + [b["end"] for b in e.tc_tape["bars"] if b["riser"]]
+    snaps += [c["t"] for c in e.tc_tape["cues"] if c["lane"] == "impact"]  # (dark under a stab, which lights it)
+    beams = {eid for g in e.tc_tape["roles"]["groups"] for eid in g}
+    for ids, lv, _ in e.tc_base:
+        if set(ids) & beams:  # (the melody's swells)
+            continue
+        step = np.abs(np.diff(lv))
+        t = np.arange(len(step)) / T.GRID_HZ
+        near = np.array([any(abs(x - s_) <= 0.05 for s_ in snaps) for x in t]) | (t > e.a.duration - 0.1)
+        assert step[~near].max() < 0.05  # slow fades
+
+
+def test_the_base_follows_the_music_not_the_section_names(show):
+    _, _, e = show
+    bars = [b for b in e.tc_tape["bars"] if not b["riser"]]
+    energy = np.array([b["rank"] for b in bars])
+    level = np.array([base_level(e, b["end"] - 0.05) for b in bars])
+    assert np.corrcoef(energy, level)[0, 1] > 0.8
+    n = np.array([len(b["base"]) for b in bars])
+    assert n[energy >= 0.75].mean() > n[energy < 0.3].mean()  # families join as it gets louder
+
+
+def test_a_jump_in_the_music_lands_with_a_build_before_it(show):
+    _, _, e = show
+    first_drop = by_kind(e, "drop")[0]["start"]
+    hits = landings(e)
+    assert any(abs(b["start"] - first_drop) < 0.05 for b in hits)  # the music jumps there
+    bars = e.tc_tape["bars"]
+    for h in hits:
+        k = bars.index(h)
+        if k >= 4:
+            before = bars[k - 4 : k]
+            assert before[-1]["riser"] and all(b["chase"] for b in before[:-1])
+            assert before[-1]["chase"][0] < before[0]["chase"][0]  # the beams speed up into it
+
+
+def test_the_hit_lights_never_stand_still_while_music_plays(show):
+    a, rig, e = show
+    hit = [eid for k in e.tc_tape["roles"]["beams"] for u in e.tc_tape["families"][k]["units"] for eid in u]
+    for t0 in np.arange(1.0, a.duration - 4, 4.0):  # every four seconds something on them changes
+        x = np.array([[e.render(float(t))[1][i].dimmer for i in hit] for t in np.arange(t0, t0 + 4, 0.05)])
+        assert np.abs(np.diff(x, axis=0)).sum(axis=1).max() > 0.2, t0
+
+
+def test_a_loud_song_reads_as_loud_not_as_average():
+    """A compressed song, loud from start to end (a few dB apart): its bars aren't spread from dark to bright."""
+    edges = np.arange(0, 41, 2.0)
+    db = np.concatenate([np.full(20 * 40, -6.0), np.full(20 * 40, -4.0)])  # 40 frames a second
+    energy, audible = choreo.bar_energy(db, 40.0, edges)
+    assert energy.min() > 0.5 and audible.all()
+
+
+def test_the_drop_is_the_peak(show):
+    _, _, e = show
+
+    def mean(kind):
+        ts = [t for sec in by_kind(e, kind) for t in np.arange(sec["start"], sec["end"], 0.25)]
+        return np.mean([np.mean([s.dimmer for s in e.render(float(t))[1].values()]) for t in ts])
+
+    assert mean("drop") > mean("groove") + 0.1
+    assert mean("drop") > mean("breakdown") + 0.1
+
+
+def test_the_pause_before_the_drop_is_dark(show):
+    a, _, e = show
+    start, drop = a.pauses[0]
+    for t in np.arange(start + 0.35, drop - 0.05, 0.05):  # (the hit before it may still let go)
+        assert max(s.dimmer for s in e.render(float(t))[1].values()) < 0.05, t
+    assert sum(s.dimmer > 0.5 for s in e.render(float(drop) + 0.03)[1].values()) > 0  # … and the drop lands
+
+
+@pytest.mark.parametrize("name", ["showcase", "concert60", "small"])
+def test_no_fixture_flashes_faster_than_the_set_allows(name):
+    a = tune()
+    rig = load_rig(f"tests/sets/{name}.json")
+    e = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    for eid, (_, items) in e.cine_events.items():  # (a strobe as fast as it strobes)
+        gap = (1 / e.tc_hz if eid in e.cine_strobes and e.tc_hz > 0 else e.tc_gap) - 1e-6
+        played = sorted({round(float(t0), 6) for t0, *_ in items})
+        assert all(b - x >= gap for x, b in zip(played, played[1:])), eid
+
+
+@pytest.mark.parametrize("name", ["showcase", "small"])
+def test_no_light_flickers(name):
+    a = tune()
+    rig = load_rig(f"tests/sets/{name}.json")
+    e = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    ts = np.arange(0, a.duration, 1 / FPS)
+    frames = [e.render(float(t))[1] for t in ts]
+    fastest = e.tc_gap - 0.01
+    for eid in frames[0]:
+        x = np.array([f[eid].dimmer for f in frames])
+        assert fast_cycles(x, fastest_s=fastest) <= 0.03 * a.duration, eid
+
+
+@pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
+def test_every_rig_plays_it(path):
+    a = tune()
+    rig = load_rig(path)
+    e = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    assert e.program == "timecode"
+    lit = [sum(s.dimmer > 0.05 for s in e.render(float(t))[1].values()) for t in np.arange(0, a.duration, 0.5)]
+    assert max(lit) > 0
+    stats = e.tc_tape["stats"]
+    assert stats["impact"]["share"] == 1.0  # every drop lands
+    from amadeus.engine.motion import LOW_HEAD_M
+    from amadeus.rig import geometry
+
+    for j, pos in enumerate(e.head_pos):  # a head on the floor plays up over the crowd, never at its own feet
+        if geometry.over_ground(pos, e.stage) < LOW_HEAD_M:
+            d = e._cinematic_head_dirs(np.arange(0.0, a.duration, 2.0), j)
+            assert d[:, 2].min() > 0, e.heads[j]["id"]
+
+
+def test_a_saved_show_plays_again_as_it_was_written(show, tmp_path, monkeypatch):
+    a, rig, e = show
+    monkeypatch.setattr(tape, "DIR", tmp_path)
+    path = tape.save(tape.path_for(a.path, rig), e.tc_tape)
+    edited = tape.load(path)
+    edited["cues"] = [c for c in edited["cues"] if c["lane"] != "lead"]  # (as the editor would: the lead taken out)
+    tape.save(path, edited)
+    again = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    assert again.tc_tape["key"] == e.tc_tape["key"]
+    assert not any(c["lane"] == "lead" for c in again.tc_tape["cues"])
+    monkeypatch.setattr(T.TimecodeMixin, "tc_rebuild", True)  # --rebuild writes it afresh
+    fresh = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    assert len(fresh.tc_tape["cues"]) == len(e.tc_tape["cues"])
+
+
+def test_a_show_written_for_another_rig_is_written_again(show, tmp_path, monkeypatch):
+    a, rig, e = show
+    monkeypatch.setattr(tape, "DIR", tmp_path)
+    stale = dict(e.tc_tape, key="something else", cues=[])
+    tape.save(tape.path_for(a.path, rig), stale)
+    again = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    assert len(again.tc_tape["cues"]) == len(e.tc_tape["cues"])
+
+
+def test_motifs_find_a_riff_again():
+    bars = np.arange(0, 17, 2.0)
+    t = np.concatenate([b + np.array([0, 0.5, 1.0, 1.5]) for b in bars[:-1]])
+    pitch = np.tile([60, 63, 67, 63], len(bars) - 1).astype(float)
+    pitch[16:20] = [50, 50, 50, 50]  # one bar plays something else
+    lane = scorelib.Lane("lead", t, np.full(len(t), 0.3), pitch, np.ones(len(t)))
+    m = scorelib.motifs(lane, bars)
+    assert len(set(m[:16])) == 1 and m[16] != m[0] and m[20] == m[0]
+
+
+def test_white_only_lights_join_the_base_last():
+    from types import SimpleNamespace
+
+    from amadeus.timecode import choreo
+
+    def fam(name, kind, white, floor=True, n=4):
+        return {"name": name, "kind": kind, "white": white, "floor": floor, "units": [[f"{name}{i}"] for i in range(n)]}
+
+    fams = [fam("par64", "par", True, n=8), fam("rgb", "par", False), fam("beam", "head", False, False)]
+    fams[2]["beam_min"] = 3.0
+    x_of = {u[0]: i / 10 for f in fams for i, u in enumerate(f["units"])}
+    r = choreo.roles(SimpleNamespace(lanes={}), fams, x_of)
+    assert r.wash == [1, 0] and r.white == [0]  # the colour carries the quiet parts, the white comes in late
+    assert choreo.wash_level(0.4, 1, 2) == 0.0 < choreo.wash_level(0.4, 0, 2)
+
+
+def test_a_deck_track_says_how_far_its_timecode_show_is(show):
+    from amadeus.show import tracks
+
+    a, rig, e = show
+    shows = tracks.TrackShows(rig, "rules", Path("."))
+    seen = []
+    shows._step = lambda f, **kw: (seen.append(kw), tracks.TrackShows._step(shows, f, **kw))
+    shows._engine("deck.wav", a, e.plan, "timecode")
+    steps = [kw["timecode_step"] for kw in seen if "timecode_step" in kw]
+    assert steps == [0, 1, 2, 3, 4]  # (the deck's chip: Timecode 1/4 … 4/4)
+    st = shows.status["deck.wav"]
+    assert st["timecode"] == "done" and st["timecode_from"] == "written"

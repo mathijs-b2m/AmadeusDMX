@@ -58,11 +58,21 @@ struct DeckRow: View {
                     StepChip(title: "Analysis", state: s.analysis)
                     StepChip(title: "Instruments", state: s.stems,
                              extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
-                    StepChip(title: "AI", state: s.ai,
-                             extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
+                    if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
+                        StepChip(title: "Timecode", state: s.timecode,
+                                 extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)"
+                                     : s.timecodeFrom == "saved" ? "from saved" : s.timecode == "done" ? "saved" : nil)
+                            .help(s.timecode == "running"
+                                  ? "Writing this track's timecode show for this rig: \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
+                                  : s.timecodeFrom == "saved" ? "Played from the timecode show saved earlier for this track on this rig"
+                                  : "Written for this track on this rig and saved: played from it the next time")
+                    } else {
+                        StepChip(title: "AI", state: s.ai,
+                                 extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
+                    }
                     Spacer()
                     if let l = s.lights {
-                        Text(l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l)
+                        Text(l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l)
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }

@@ -29,7 +29,7 @@ struct NightCard: View {
             if open {
                 Divider()
                 if arc.lightshow != nil {
-                    LightshowRow(on: arc.lightshow ?? false, send: send)
+                    TimecodeRow(on: arc.lightshow ?? false, send: send)
                     if let shows = arc.namedShows, !shows.isEmpty {
                         NamedShowRow(arc: arc, shows: shows, send: send)
                     }
@@ -81,8 +81,8 @@ struct NightCard: View {
                     HStack(spacing: 5) {
                         Text(arc.on ? arc.stageName : "Show Arc Off").font(.headline)
                         if arc.lightshow == true {
-                            Image(systemName: "sparkles").font(.caption).foregroundStyle(.orange)
-                                .help("Lightshow: every track played as a show piece")
+                            Image(systemName: "metronome").font(.caption).foregroundStyle(.orange)
+                                .help("Timecode show: every track played from a show written for it")
                         }
                         if let show = arc.namedShow {
                             Image(systemName: "star.circle.fill").font(.caption).foregroundStyle(.orange)
@@ -111,7 +111,7 @@ struct NightCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the Lightshow, the knobs the show arc turns, the haze and the night's length")
+        .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length")
     }
 
     private var clockText: String {
@@ -207,25 +207,26 @@ private struct KnobRow: View {
     }
 }
 
-/// The Lightshow: switched on by hand for a song that should be a light show of its own (a demo, the night's
-/// anthem). Every track is then played hit by hit, building up section by section to the climax.
-private struct LightshowRow: View {
+/// The timecode show: switched on by hand for songs that should be a light show of their own (a demo, the night's
+/// anthem). Every track on the decks is then written as a timecode show for this rig (in the background, the show
+/// keeps playing meanwhile) and played from it, in time with the deck. (The wire still calls it "lightshow".)
+private struct TimecodeRow: View {
     var on: Bool
     var send: ([String: Any]) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles").frame(width: 18).foregroundStyle(on ? Color.orange : Color.secondary)
+            Image(systemName: "metronome").frame(width: 18).foregroundStyle(on ? Color.orange : Color.secondary)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Lightshow").font(.callout.weight(.semibold))
-                Text(on ? "Every track a show piece, until you switch it off" : "Play the tracks as a show piece")
+                Text("Timecode Show").font(.callout.weight(.semibold))
+                Text(on ? "Every track written as a timecode show and saved, until you switch it off" : "Play the tracks as timecode shows")
                     .font(.caption).foregroundStyle(on ? Color.orange : Color.secondary)
             }
             Spacer()
-            Toggle("Lightshow", isOn: Binding(get: { on }, set: { send(["lightshow": $0]) }))
+            Toggle("Timecode Show", isOn: Binding(get: { on }, set: { send(["lightshow": $0]) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
-        .help("Every hit played by its own lights, very intense: one section starts, the others join phrase by phrase, each with an instrument of its own, until the whole rig plays at the climax. Takes a few seconds per track to prepare; the show keeps playing meanwhile.")
+        .help("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.")
     }
 }
 
@@ -285,7 +286,7 @@ private struct NamedShowRow: View {
 
     private var caption: String {
         guard let show = arc.namedShow else { return "Each track in its genre's style" }
-        return arc.lightshow == true ? "Waits while the Lightshow plays" : "Every track in \(show.title), until you pick None"
+        return arc.lightshow == true ? "Waits while the timecode show plays" : "Every track in \(show.title), until you pick None"
     }
 
     private var selection: Binding<String> {
