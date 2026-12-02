@@ -365,7 +365,8 @@ final class DjayLibrary: @unchecked Sendable {
 /// The tracks djay streams (Spotify), from its library (MediaLibrary.db, read only): which recording each is (the
 /// service's id, the ISRC, the length), by title and artist as its decks show them. A port of streamed.py's
 /// djay_streams: djay's records are a key/value archive ("TSAF"), each value followed by its key; strings as
-/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian).
+/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian); 64-bit ones (djay Pro 6 for
+/// Windows) as 0x14, zero padding to an 8-byte boundary, then 8 bytes.
 final class DjayStreams: @unchecked Sendable {
     static let text: Set<String> = ["title", "artist", "isrc"]
     static let keys = text.union(["duration", "uuid", "titleIDs", "titleID", "sourceURIs", "type", "bpm"])  // never a value
@@ -415,11 +416,11 @@ final class DjayStreams: @unchecked Sendable {
         let f = fields(data)
         guard let uri = f.uris.first(where: { $0.hasPrefix("spotify:track:") }), let title = f.text["title"] else { return nil }
         return StreamedTrack(service: "spotify", id: String(uri.split(separator: ":").last!), title: title, artist: f.text["artist"] ?? "",
-                      isrc: f.text["isrc"] ?? "", length: Double(f.floats["duration"] ?? 0))
+                      isrc: f.text["isrc"] ?? "", length: f.floats["duration"] ?? 0)
     }
 
     /// The strings and floats of one record, by key (the first of each key: the record's own, not a nested one).
-    static func fields(_ data: Data) -> (text: [String: String], floats: [String: Float], uris: [String]) {
+    static func fields(_ data: Data) -> (text: [String: String], floats: [String: Double], uris: [String]) {
         let b = [UInt8](data)
         var strings: [(start: Int, end: Int, text: String)] = []  // as re.finditer(rb"\x08([^\x00]{0,1000})\x00")
         var i = 0
@@ -435,13 +436,15 @@ final class DjayStreams: @unchecked Sendable {
         for (v, k) in zip(strings, strings.dropFirst()) where v.end == k.start && Self.text.contains(k.text) && !keys.contains(v.text) {
             if text[k.text] == nil { text[k.text] = v.text }  // a value directly followed by its key
         }
-        var floats: [String: Float] = [:]
+        var floats: [String: Double] = [:]
         for key in ["duration", "bpm"] {
             let needle: [UInt8] = [0x08] + Array(key.utf8) + [0x00]
             guard let at = firstIndex(of: needle, in: b), at >= 8 else { continue }
-            let pad = b[(at - 8)..<(at - 4)]  // the float ends where its key starts
-            if let last = pad.lastIndex(where: { $0 != 0 }), b[last] == 0x13 {
-                floats[key] = b[(at - 4)..<at].withUnsafeBytes { Float(bitPattern: UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+            // the number ends where its key starts: a double (0x14, djay Pro 6 for Windows) or a float (0x13)
+            if at >= 16, let last = b[(at - 16)..<(at - 8)].lastIndex(where: { $0 != 0 }), b[last] == 0x14 {
+                floats[key] = b[(at - 8)..<at].withUnsafeBytes { Double(bitPattern: UInt64(littleEndian: $0.loadUnaligned(as: UInt64.self))) }
+            } else if let last = b[(at - 8)..<(at - 4)].lastIndex(where: { $0 != 0 }), b[last] == 0x13 {
+                floats[key] = Double(b[(at - 4)..<at].withUnsafeBytes { Float(bitPattern: UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) })
             }
         }
         let uris = strings.map(\.text).filter { u in

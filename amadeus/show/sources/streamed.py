@@ -108,7 +108,8 @@ def from_packet(d: dict) -> Stream | None:
 
 # --- djay's library -----------------------------------------------------------------------------------------
 # Its records are a key/value archive ("TSAF"): each value is followed by its key, strings as 0x08 + text + 0x00,
-# 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian).
+# 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian); 64-bit ones (djay Pro 6
+# for Windows) as 0x14, zero padding to an 8-byte boundary, then 8 bytes.
 
 TEXT = {"title", "artist", "isrc"}
 KEYS = TEXT | {"duration", "uuid", "titleIDs", "titleID", "sourceURIs", "type", "bpm"}  # a key is never a value
@@ -124,7 +125,9 @@ def _fields(data: bytes) -> dict:
             out.setdefault(key, value)
     for key in ("duration", "bpm"):
         i = data.find(b"\x08" + key.encode() + b"\x00")
-        if i >= 8 and data[i - 8 : i - 4].rstrip(b"\x00").endswith(b"\x13"):  # the float ends where its key starts
+        if i >= 16 and data[i - 16 : i - 8].rstrip(b"\x00").endswith(b"\x14"):  # the number ends where its key starts
+            out[key] = struct.unpack("<d", data[i - 8 : i])[0]
+        elif i >= 8 and data[i - 8 : i - 4].rstrip(b"\x00").endswith(b"\x13"):
             out[key] = struct.unpack("<f", data[i - 4 : i])[0]
     out["uris"] = [s for _, _, s in strings if re.fullmatch(r"[a-z]+:track:[A-Za-z0-9]+", s)]
     return out
