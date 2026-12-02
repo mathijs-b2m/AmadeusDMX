@@ -61,6 +61,7 @@ from amadeus.engine.cinematic import (
     WHITE,
     CinematicMixin,
 )
+from amadeus.engine.motion import LOW_HEAD_M
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import geometry
 
@@ -102,11 +103,15 @@ SWAY_DEG = (14.0, 16.0)  # how far they sway to the sides at most (as SWAY), and
 SWAY_QUIET = 0.35  # the share of it in the quietest phrase
 FIT_DEG = 15.0  # a picture the room's guards bend more than this for a head doesn't fit it
 FIT_SHARE = 0.5  # a picture that fits fewer heads than this is left out
+SHOW_PIECES = (NAME, "timecode")  # programs played by families, with pictures that fit the room (engine/timecode.py)
 SWAY = (
     (0.0, 0.0),
     (-14.0, 8.0),
     (14.0, 8.0),
 )  # where the heads drift around a picture (cinematic.py): it fits there too
+LOW_UP_DEG = 14.0  # a head standing low (motion.LOW_HEAD_M) plays a picture up over the crowd: this high for the
+LOW_STEEP = 0.5  # flattest picture, higher by this share of how much steeper a picture is (never into the floor)
+LOW_CEILING_SWAY_DEG = 4.0  # …under a low ceiling: this far below the ceiling guard's limit (room for the sway)
 CEILING_NEAR_M = 20.0  # a beam on the ceiling closer than this doesn't fit either (beams stay off the ceiling)
 DUCK_DEPTH = 0.3  # the powerful lights step down less for the small ones' accents than in the cinematic program…
 OWN_ATTACK_S = 0.3  # …and only after their own hit has been held a moment (not a blip)
@@ -158,7 +163,7 @@ class LightshowMixin(CinematicMixin):
     def _cine_sections(self, rig: dict) -> list[dict]:
         """One family per fixture model, its fixtures in a few blocks left to right (each block a unit). With
         fewer models than MIN_FAMILIES, a model is split into interleaved families, each across the whole rig."""
-        if self.program != NAME:
+        if self.program not in SHOW_PIECES:
             return super()._cine_sections(rig)
         by_fixture: dict[str, list[dict]] = {}
         for e in rig["elements"]:
@@ -610,7 +615,7 @@ class LightshowMixin(CinematicMixin):
 
     def _cine_pictures(self):
         super()._cine_pictures()
-        if self.program != NAME or not self.heads:
+        if self.program not in SHOW_PIECES or not self.heads:
             return
         n = len(self.heads)
         centre = np.mean([p[0] for p in self.head_pos])
@@ -624,17 +629,32 @@ class LightshowMixin(CinematicMixin):
             [(0.0, -20.0)] * n,  # all straight out, onto the crowd
         ]
         always = [(s_ * 35, -35.0) for s_ in side]  # down onto the floor ahead: fits any head
+        # heads standing on the floor play every picture up over the crowd (down, they light the floor at their feet)
+        low = [geometry.over_ground(p, self.stage) < LOW_HEAD_M for p in self.head_pos]
+        candidates = [[self._ls_lift(j, az, el) if low[j] else (az, el) for j, (az, el) in enumerate(pic)]
+                      for pic in candidates]  # fmt: skip
+        always = [self._ls_lift(j, az, el) if low[j] else (az, el) for j, (az, el) in enumerate(always)]
         fitted = []
         for pic in candidates:
-            good = [all(self._ls_fits(j, az + daz, el + del_) for daz, del_ in SWAY) for j, (az, el) in enumerate(pic)]
+            good = [all(self._ls_fits(j, az + daz, el + del_, low[j]) for daz, del_ in SWAY)
+                    for j, (az, el) in enumerate(pic)]  # fmt: skip
             if np.mean(good) < FIT_SHARE:
                 continue  # most heads can't do it here
             fitted.append([p if ok else always[j] for j, (p, ok) in enumerate(zip(pic, good))])
         self.cine_pictures = fitted or [always]
 
-    def _ls_fits(self, j: int, az: float, el: float) -> bool:
+    def _ls_lift(self, j: int, az: float, el: float) -> tuple[float, float]:
+        """A picture's direction for a head standing low: up over the crowd (the steeper the picture, the higher),
+        under a low ceiling."""
+        up = LOW_UP_DEG + LOW_STEEP * max(0.0, -el - 15.0)
+        top = geometry.ceiling_top_deg(self.head_pos[j], self.stage)
+        if top is not None:
+            up = min(up, top - LOW_CEILING_SWAY_DEG)
+        return (az, max(up, 3.0))
+
+    def _ls_fits(self, j: int, az: float, el: float, low: bool = False) -> bool:
         """Whether head j can play this direction as it is: the room's guards don't bend it much, and it doesn't
-        light the ceiling close by."""
+        light the ceiling close by (a low head's beam up over the crowd may reach the ceiling far off)."""
         want = self._direction_v(np.array([az]), np.array([el]))
         got = self._room_safe_v(want, j)
         if self.zones.heads:
@@ -643,7 +663,7 @@ class LightshowMixin(CinematicMixin):
         if bent > FIT_DEG:
             return False
         _, length, surface = geometry.beam_end(self.head_pos[j], got[0], self.stage, max_len=40.0)
-        return not (surface == "ceiling" and length < CEILING_NEAR_M)
+        return low or not (surface == "ceiling" and length < CEILING_NEAR_M)
 
     # ---------------------------------------------------------------- the glow between the hits
 

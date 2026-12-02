@@ -31,12 +31,17 @@ struct NowPlayingCard: View {
                         }
                     }
                     if let d { IntensityPips(level: d.intensity) }
-                    if state == .playing {  // a track on its own: the Lightshow here (a live show: the night card)
-                        Toggle(isOn: Binding(get: { model.playingLightshow }, set: { model.setPlayLightshow($0) })) {
-                            Label("Lightshow", systemImage: "sparkles")
+                    if state == .playing {  // a track on its own: the timecode show here (a live show: the night card)
+                        Toggle(isOn: Binding(get: { model.playingAs == .timecode },
+                                             set: { model.setPlayProgram($0 ? .timecode : .looks) })) {
+                            Label("Timecode Show", systemImage: "metronome")
                         }
                         .toggleStyle(.switch).controlSize(.small)
-                        .help("Play this track as a show piece: every hit played by its own lights, building up section by section to the climax. The track starts again where it is (a few seconds).")
+                        .help("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time); the track starts again where it is.")
+                        if let note = model.timecodeNote {  // writing it (step by step), or where it came from
+                            Label(note, systemImage: note.hasPrefix("Writing") ? "hourglass" : "externaldrive.badge.checkmark")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     if !model.feed.laserGuard.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
@@ -65,7 +70,9 @@ struct NowPlayingCard: View {
     private func idleText(_ s: ShowState) -> String {
         switch s {
         case .stopped: "Rig preview. Press Start (⌘R) for a live show, or play a track (⌘O)."
-        case .starting: "The engine is starting…"
+        case .starting: model.timecodeNote ?? (model.playingAs == .timecode
+            ? "Getting the timecode show ready: written for this set and rig the first time (a minute or so), then saved"
+            : "The engine is starting…")
         case .waitingForDJ: "\(model.showTitle). \(model.djWaiting)"
         case .failed(let why): why
         default: ""

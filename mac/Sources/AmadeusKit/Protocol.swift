@@ -319,9 +319,18 @@ public struct TrackStatus: Decodable, Sendable, Equatable {
     public var elapsed: Int?
     public var stream: String?  // a streamed track ("spotify"): its local copy is fetched first
     public var copy: String?
+    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// is at (of `timecodeSteps`) and what that is; `timecodeFrom` "written" (now, and saved) or "saved" (stored).
+    public var timecode: String?
+    public var timecodeStep: Int?
+    public var timecodeSteps: Int?
+    public var timecodeText: String?
+    public var timecodeFrom: String?
 
     enum CodingKeys: String, CodingKey {
-        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, stream, copy
+        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, stream, copy, timecode
+        case timecodeStep = "timecode_step", timecodeSteps = "timecode_steps", timecodeText = "timecode_text"
+        case timecodeFrom = "timecode_from"
     }
 }
 

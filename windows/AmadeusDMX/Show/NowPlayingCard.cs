@@ -8,7 +8,7 @@ public sealed class NowPlayingCard(AppModel model)
     public FrameworkElement Build()
     {
         // rebuilt when the state, the track, the phrase or the guard changes; the times follow the feed by themselves
-        var live = UI.Live(model, Content, nameof(AppModel.ShowState), nameof(AppModel.ShowTitle), nameof(AppModel.DjWaiting), nameof(AppModel.CurrentSet))
+        var live = UI.Live(model, Content, nameof(AppModel.ShowState), nameof(AppModel.ShowTitle), nameof(AppModel.DjWaiting), nameof(AppModel.CurrentSet), nameof(AppModel.TimecodeNote))
             .Bind(model.Feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.Phrase), nameof(LiveFeed.LaserGuard)], c => c.Rebuild(Content));
         return ShowUI.Glass(live).MaxWidth(420).Leading();
     }
@@ -39,7 +39,11 @@ public sealed class NowPlayingCard(AppModel model)
                 GenreChip.Build(h.Genre, h.GenreSource, h.Style)),
             metrics.Leading(),
             d is null ? null : IntensityPips.Build(d.Intensity).Leading(),
-            state.Kind == ShowStateKind.Playing ? LightshowSwitch() : null,  // a track on its own (a live show: the night card)
+            state.Kind == ShowStateKind.Playing ? TimecodeSwitch() : null,  // a track on its own (a live show: the night card)
+            state.Kind == ShowStateKind.Playing && model.TimecodeNote is { } note  // writing it (step by step), or where it came from
+                ? UI.Label(note.StartsWith(L("Writing"), StringComparison.Ordinal) ? "hourglass" : "externaldrive.badge.checkmark", note, Font.Caption)
+                    .Foreground(Theme.Brush("TextFillColorSecondaryBrush")).Leading()
+                : null,
         };
         if (feed.LaserGuard.Count > 0)
             rows.Add(UI.VStack(2, [.. NowPlaying.Guard(feed.LaserGuard).Select(g =>
@@ -49,17 +53,19 @@ public sealed class NowPlayingCard(AppModel model)
         return UI.VStack(8, [.. rows]);
     }
 
-    UIElement LightshowSwitch()
+    UIElement TimecodeSwitch()
     {
-        var toggle = UI.Toggle("", model.PlayingLightshow, model.SetPlayLightshow);
-        return UI.HStack(8, UI.Label("sparkles", L("Lightshow"), Font.Callout), toggle).Leading()
-            .Tooltip(L("Play this track as a show piece: every hit played by its own lights, building up section by section to the climax. The track starts again where it is (a few seconds)."));
+        var toggle = UI.Toggle("", model.PlayingAs == PlayProgram.Timecode, on => model.SetPlayProgram(on ? PlayProgram.Timecode : PlayProgram.Looks));
+        return UI.HStack(8, UI.Label("metronome", L("Timecode Show"), Font.Callout), toggle).Leading()
+            .Tooltip(L("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time); the track starts again where it is."));
     }
 
     string Idle(ShowState s) => s.Kind switch
     {
         ShowStateKind.Stopped => L("Rig preview. Press Start (Ctrl+R) for a live show, or play a track (Ctrl+O)."),
-        ShowStateKind.Starting => L("The engine is starting…"),
+        ShowStateKind.Starting => model.TimecodeNote ?? (model.PlayingAs == PlayProgram.Timecode
+            ? L("Getting the timecode show ready: written for this set and rig the first time (a minute or so), then saved")
+            : L("The engine is starting…")),
         ShowStateKind.WaitingForDJ => $"{model.ShowTitle}. {model.DjWaiting}",
         ShowStateKind.Failed => s.Reason,
         _ => "",

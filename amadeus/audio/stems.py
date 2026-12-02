@@ -159,6 +159,11 @@ def _dir(path: Path) -> Path:
     return STEMS_DIR / f"{path.stem}.{_key(path)}"
 
 
+def separated(path: str | Path) -> bool:
+    """Has the track been separated already (its instruments cached)? Cheap: nothing is loaded."""
+    return (_dir(Path(path)) / "other.npy").exists() and load_notes(path) is not None
+
+
 def cached_part(path: str | Path, name: str) -> np.ndarray | None:
     """One separated instrument (float32, STEM_SR) if the track has been separated already; never separates."""
     f = _dir(Path(path)) / f"{name}.npy"

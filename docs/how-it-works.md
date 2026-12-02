@@ -151,11 +151,9 @@ Film scores and trailer music have no beat grid to light. The cinematic program 
 
 ### The lightshow
 
-For one song that should be a light show of its own (a demo, the night's anthem), switch **Lightshow** on: in
-a live show in the night card (every track is then rebuilt in the background, the show keeps playing
-meanwhile); for a track on its own with **Start › Play a Track as Lightshow…** (⇧⌘O), or the Lightshow switch
-on the now-playing card while it plays (the track starts again where it was); from the command line with
-`--director lightshow`. It is the cinematic program, hit by hit, turned all the way up, and it plays the band:
+In the apps the [timecode show](timecode.md) took its place (the night card's and the now-playing card's
+**Timecode Show** switch); the lightshow stays in the engine, the timecode show is built on it, and it still
+plays from the command line with `--director lightshow`. It is the cinematic program, hit by hit, turned all the way up, and it plays the band:
 
 - **the drums lead**: every kick and every snare of the drummer (from the separated drums, where the guitars
   don't mask them) is a hit of whole families at full level. The kick has its side of the line-up and its
@@ -208,6 +206,15 @@ Choose the decision model on the **setup page** (saved on selection, also in a r
 - **Same prompt, questions and safety nets for every model.** nimble uses Ollama's Jev-style `/v1/systemone` endpoint, which, like the Decisions API, returns probabilities per option. On a psytrance test track nimble agreed with OpenAI on the song structure for 87% of phrases and labelled all drops; it varies the moving heads less, which the variety rules correct using its own second choices.
 - **Switching while live:** tracks that already have a plan from that model switch instantly (plans and answers are cached per model). A model that's still working stops at its next phrase, and the new one starts.
 - **Caching:** answers are cached by prompt hash (`.cache/*.decisions-cache.json`), plans per track/model/version. Bump `PROMPT_VERSION` in `amadeus/director/llm.py` after editing prompts or vocabulary.
+
+### Timecode shows
+
+For a song that should play the same, to the frame, every time (a video, a headliner's show): `amadeus timecode
+TRACK`, or **Start › Play a Track as Timecode Show…** (⌥⌘O) in the app, writes a show for it on the set and rig
+ahead of time and saves it. It is written in layers, as a show is programmed on a desk: the washes carry a base
+that fades in and out per section, the kick pumps it, the narrow heads chase in groups in time and hit in groups
+on what matters (a jump in the music, a riser into it, the snare when it's loud, the hook by its pitch). It
+follows the music bar by bar; the section names only nudge it. See [timecode.md](timecode.md).
 
 ### What the model decides per phrase
 

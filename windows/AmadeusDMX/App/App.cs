@@ -94,7 +94,7 @@ public static class AppCommands
         show.Items.Add(Command(L("Play a Track…"), () => PlayPanel.Choose(model, window), VirtualKey.O)
             .Follow(model, [nameof(AppModel.EngineRunning), nameof(AppModel.Workspace)],
                     i => i.IsEnabled = model.Workspace is not null && !model.EngineRunning));
-        show.Items.Add(Command(L("Play a Track as Lightshow…"), () => PlayPanel.Choose(model, window, lightshow: true), VirtualKey.O, Ctrl | Shift)
+        show.Items.Add(Command(L("Play a Track as Timecode Show…"), () => PlayPanel.Choose(model, window, PlayProgram.Timecode), VirtualKey.O, Ctrl | Alt)
             .Follow(model, [nameof(AppModel.EngineRunning), nameof(AppModel.Workspace)],
                     i => i.IsEnabled = model.Workspace is not null && !model.EngineRunning));
         show.Items.Add(new MenuFlyoutSeparator());
@@ -141,12 +141,12 @@ public static class AppCommands
     }
 }
 
-/// The file picker for "Play a Track…" (and "… as Lightshow").
+/// The file picker for "Play a Track…" (and "… as Timecode Show").
 public static class PlayPanel
 {
     static readonly string[] Audio = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aiff", ".aif", ".opus"];
 
-    public static async void Choose(AppModel model, Window window, bool lightshow = false)
+    public static async void Choose(AppModel model, Window window, PlayProgram program = PlayProgram.Looks)
     {
         var picker = new FileOpenPicker(window.AppWindow.Id)
         {
@@ -154,6 +154,6 @@ public static class PlayPanel
             SuggestedStartLocation = PickerLocationId.MusicLibrary,
         };
         foreach (var t in Audio) picker.FileTypeFilter.Add(t);
-        if (await picker.PickSingleFileAsync() is { } file) model.Play(file.Path, lightshow: lightshow);
+        if (await picker.PickSingleFileAsync() is { } file) model.Play(file.Path, program: program);
     }
 }

@@ -1,0 +1,647 @@
+"""The timecode program: a song played from a show written for it ahead of time, every cue at its own time.
+
+`amadeus timecode build` (or `--director timecode`) writes the show once for one song on one set and rig: the
+score (amadeus/timecode/score.py: every part's notes), the choreography (amadeus/timecode/choreo.py: which lights
+play which part, and when) and, from those, the **cues**: per light its hits (time, level, how long it is held,
+how long it is let go over, colour) and the heads' pictures. The cues are saved (amadeus/timecode/tape.py); a
+show that is played again, or edited, plays from that file, so it is the same to the frame every time.
+
+It is written in layers, as a show is programmed on a desk (amadeus/timecode/choreo.py says who plays what):
+
+- **the base**: the wash families glow in the section's colour, as bright and as many as each bar's energy asks
+  for, fading from bar to bar (snapping on at a landing, dipping away under a riser, out at the end of the song);
+  it is saved as key points per family (`fades`) and sampled every 10 ms;
+- **bumps**: the kick lifts the glowing washes above their base and lets go (a pump, not a flash);
+- **the rhythm**: a chase across the hit lights' groups (mirrored pairs, outside in), there and back, on the
+  beat grid; in the bars that build into a landing it speeds up (quarters, eighths, sixteenths);
+- **hits**, on groups, never on one light: a landing's downbeat on the whole rig (white, with the strobes and
+  the lasers), a riser of white flashes on the bar before it, the snare white on the beams when it's loud, and
+  the melody where it is what you hear (its pitch picks the group: low outside, high in the middle; held as long as
+  the note rings, let go slowly in the quiet parts);
+- the hits are placed in that order and a light is hit at most `max_flash_hz` times a second (the same part
+  again too soon holds the light on instead); the pause before a drop is dark;
+- the heads hold a **picture per kind of section** and a new one at every landing (moved to in the dark), swap
+  between two every four bars while it's loud, on the drummer's kick, and sway gently so they never freeze.
+
+Everything else (the room's guards for the heads, the flash limits, the laser guard, what a colour wheel can show)
+is the cinematic program's (amadeus/engine/cinematic.py), which this is mixed over.
+"""
+
+from __future__ import annotations
+
+import bisect
+import hashlib
+import json
+import threading
+from pathlib import Path
+
+import numpy as np
+
+from amadeus.audio import stems as stemlib
+from amadeus.director.lightshow import ranks
+from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
+from amadeus.engine.lightshow import FAST_HZ, LightshowMixin
+from amadeus.library import fixtures as fxlib
+from amadeus.timecode import choreo, tape
+from amadeus.timecode import score as scorelib
+
+NAME = "timecode"
+STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
+progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
+PROGRAM_VERSION = 8  # bump when the written shows change: shows saved by an older version are written again
+KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
+KICK_BUMP = 0.3  # how far above the base it bumps
+SNARE_HOLD = (0.1, 0.25)
+SNARE_RELEASE = 0.25
+MELODY_LEVEL = (0.6, 0.95)
+CHASE_LEVEL = (0.35, 0.95)  # a chase's steps: at the start of a build, at its top (a groove: half way)
+RISER_DIP = 0.3  # the base under a riser: down to this share of itself by the drop
+DROP_HIT = (0.2, 0.9)  # the drop's hit on the whole rig: held, let go over (back to the base)
+STAB_STRENGTH = 0.7  # a hit of the mix this strong…
+STAB_DB = 8.0  # …within this many dB of the song's loud level is a stab (the orchestra, the band at full force)
+STAB_GAP = 0.2  # stabs at least this far apart
+STAB_HOLD = (0.08, 0.25)  # a stab on the whole rig: held as long as it rings, within this…
+STAB_RELEASE = (0.25, 0.8)  # …and let go over this (a boom longer than a stab)
+STAB_RECOVER = 1.2  # the washes go dark under a stab and fade back over this: the stab stands out
+LEGATO_GAP = 0.15  # melody notes closer than this are one bowed / sung line…
+MIN_SWELL = 0.45  # …which moves to another group only after this long on one
+SWELL_IN = (0.35, 0.06)  # a melody swell fades in over this: soft, loud
+SWELL_OUT = (1.0, 0.4)  # …and out over this
+DIP_S = 0.05  # a light has let go this long before it's hit again: every hit is seen
+MIN_NOTE = (0.05, 0.06)
+DARK_MOVE_S = 0.4  # heads move to a new section's picture this long before it, dark
+SWAP_BARS = 4  # at a climax the heads swap pictures every this many bars…
+SNAP_S = 0.3  # …on the drummer's kick this close to the bar line
+SWAY_DEG = (5.0, 12.0)  # how far the heads sway: the quietest section, the loudest
+SWAY_BEATS = 8  # once per this many beats
+# the picture a kind of section holds (index into the pictures that fit the room)
+PICTURE_OF = {"intro": 0, "groove": 1, "buildup": 2, "drop": 3, "breakdown": 4, "outro": 0}
+
+
+def _plain(v):
+    """A value as JSON has it (numpy's numbers and flags as Python's)."""
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v.item() if isinstance(v, np.generic) else v
+
+
+def _carve(keys: list[list[float]], stabs) -> list[list[float]]:
+    """The base under the stabs: dark at each stab (the stab lights it), back over STAB_RECOVER; stabs close
+    together keep it dark between them."""
+    if not keys or not len(stabs):
+        return keys
+    k = np.array(keys, float)
+
+    def at(t):
+        return [round(t, 4), *(round(float(np.interp(t, k[:, 0], k[:, j])), 3) for j in range(1, 5))]
+
+    spans: list[list[float]] = []
+    for t, _, _ in stabs:
+        if spans and t <= spans[-1][1]:
+            spans[-1][1] = t + STAB_RECOVER
+        else:
+            spans.append([t, t + STAB_RECOVER])
+    out = list(keys)
+    for a, b in spans:
+        last = b - STAB_RECOVER
+        lo, hi = at(a - 0.01), at(b)
+        dark0, dark1 = at(a + 0.02), at(last + 0.05)
+        dark0[1] = dark1[1] = 0.0
+        out = [q for q in out if not (a - 0.01 <= q[0] <= b)] + [lo, dark0, dark1, hi]
+    out.sort(key=lambda q: q[0])
+    return out
+
+
+def _mix(c, k: float = 0.5):
+    return tuple(float(x * (1 - k) + k) for x in c)
+
+
+class TimecodeMixin(LightshowMixin):
+    """Mixed into the Engine before the lightshow program; active when the plan comes from the timecode
+    director. For any other program every method is the lightshow/cinematic one."""
+
+    tc_rebuild = False  # write the show again, even when one written for this is saved (`amadeus timecode --rebuild`)
+
+    def _init_cinematic(self, rig: dict):
+        if self.program != NAME:
+            return super()._init_cinematic(rig)
+        safety = rig["safety"]
+        self.tc_hz = 0.0 if safety.get("strobe_free") else float(safety.get("max_flash_hz", 4.0))
+        if safety.get("allow_fast_strobe") and not safety.get("strobe_free"):
+            self.tc_hz = max(self.tc_hz, FAST_HZ)
+        slow = float(safety.get("max_flash_hz", 4.0))
+        self.tc_gap = 1.0 / slow if slow > 0 else 0.5
+        self.tc_ranks = ranks(self.a)
+        self.tc_tape = None
+        super()._init_cinematic(rig)
+
+    @property
+    def CINE_VERSION(self):  # (the heads' cached trajectories follow the show's pictures)
+        if getattr(self, "program", "") != NAME:
+            return LightshowMixin.CINE_VERSION.fget(self)
+        return [VERSION, NAME, PROGRAM_VERSION, getattr(self, "tc_moves_key", "")]
+
+    # ---------------------------------------------------------------- the score per phrase (for the scene)
+
+    def _orchestrate(self, i: int) -> dict:
+        if self.program != NAME:
+            return super()._orchestrate(i)
+        rank = float(self.tc_ranks[min(i, len(self.tc_ranks) - 1)]) if len(self.tc_ranks) else 0.5
+        return {"pad": None, "melody": None, "rank": rank, "active": list(range(len(self.cine_sections)))}
+
+    def _floor_now(self, score: dict) -> set:
+        return set() if self.program == NAME else super()._floor_now(score)
+
+    def _cine_room(self):
+        if self.program != NAME:
+            return super()._cine_room()
+        self.cine_room = np.zeros(len(self._grid()))  # (no ducking: the show places every light itself)
+
+    def _cine_glow(self):
+        if self.program != NAME:
+            return super()._cine_glow()
+        self.cine_lowglow = np.zeros(len(self._grid()))
+
+    def _cine_melody(self):
+        if self.program != NAME:
+            return super()._cine_melody()
+        n = len(self._grid())
+        self.cine_fill, self.cine_contour = np.zeros(n), np.full(n, 0.5)
+
+    # ---------------------------------------------------------------- the show: load, else write it
+
+    def tc_key(self) -> str:
+        """What the show was written for: the track's sections and beats, the rig's lights and the program."""
+        rig = self.rig
+        parts = [
+            PROGRAM_VERSION,
+            scorelib.VERSION,
+            str(self.a.path),
+            # (a track played from a DJ deck is written first from the whole mix, again once it is separated)
+            bool(self.a.path and Path(self.a.path).exists() and stemlib.separated(self.a.path)),
+            [round(d.start, 2) for d in self.plan],
+            [d.section for d in self.plan],
+            [d.palette for d in self.plan],
+            [(e["id"], e["kind"], e["fixture"], round(float(e.get("x", 0)), 3)) for e in rig["elements"]],
+            [round(float(p), 3) for pos in self.head_pos for p in pos],
+            rig["safety"].get("max_flash_hz"),
+            bool(rig["safety"].get("strobe_free")),
+            bool(rig["safety"].get("allow_fast_strobe")),
+        ]
+        return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:12]
+
+    def _tc_say(self, step: int, text: str):
+        print(f"  ⧗ timecode show ({step}/{STEPS}): {text}", flush=True)
+        report = getattr(progress, "report", None)
+        if report is not None:
+            report(step, text)
+
+    def _cine_events(self):
+        if self.program != NAME:
+            return super()._cine_events()
+        self._cine_pictures()  # (the moves name them: made before the cinematic program would)
+        key = self.tc_key()
+        path = tape.path_for(self.a.path, self.rig)
+        saved = None if self.tc_rebuild else tape.load(path, key)
+        self.tc_from = "saved" if saved is not None else "written"
+        if saved is None:
+            saved = self.tc_write(key)
+            if self.a.path and Path(self.a.path).exists():  # stored: played from it the next time
+                tape.save(path, saved)
+                print(f"  ✓ timecode show written and saved: {path.name} (played from it next time)", flush=True)
+        else:
+            print(f"  ✓ timecode show: playing the saved show {path.name}", flush=True)
+        self.tc_tape = saved
+        events: dict[str, list[tuple]] = {}
+        for c in saved["cues"]:
+            for eid in c["ids"]:
+                events.setdefault(eid, []).append(
+                    (c["t"], c["lv"], c["hold"], c["rel"], tuple(c["c"]), c["lane"] == "impact")
+                )
+        self.cine_events = {}
+        for eid, ev in events.items():
+            ev.sort(key=lambda e: e[0])
+            self.cine_events[eid] = (np.array([e[0] for e in ev]), ev)
+        self.cine_played = sorted((c["t"], c["lv"]) for c in saved["cues"])
+        moves = saved["moves"]
+        self.cine_moves = np.array([m["t"] for m in moves])
+        self.tc_pics = [int(m["pic"]) for m in moves]
+        self.tc_dark = np.array([m["t"] for m in moves if m.get("dark")])
+        self.tc_moves_key = hashlib.sha1(json.dumps(moves).encode()).hexdigest()[:10]
+        grid = self._grid()
+        self.tc_base = []  # per wash family: its lights, and its level and colour on the grid
+        for f in saved.get("fades", []):
+            k = np.array(f["keys"], float).reshape(-1, 5)
+            if not len(k):
+                continue
+            lv = np.interp(grid, k[:, 0], k[:, 1], left=0.0, right=0.0)
+            rgb = np.stack([np.interp(grid, k[:, 0], k[:, j]) for j in (2, 3, 4)])
+            self.tc_base.append((f["ids"], lv, rgb))
+        self.tc_pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
+
+    def _cinematic_scene(self, t: float):
+        out = super()._cinematic_scene(t)
+        if self.program != NAME or any(a <= t < b - 0.01 for a, b in self.tc_pauses):
+            return out  # (the pause before a drop: the base is dark too)
+        k = min(max(int(t * GRID_HZ), 0), len(self.tc_base[0][1]) - 1) if self.tc_base else 0
+        moving = self._pre_move(t)
+        heads = set(self.cine_heads)
+        for ids, lv, rgb in self.tc_base:
+            v = float(lv[k])
+            if v <= 0.005:
+                continue
+            for eid in ids:
+                s = out.get(eid)
+                if s is None or (moving and eid in heads):
+                    continue
+                if s.dimmer < v:  # the base glows under the hits
+                    s.dimmer, s.r, s.g, s.b = v, float(rgb[0, k]), float(rgb[1, k]), float(rgb[2, k])
+        return out
+
+    def tc_write(self, key: str) -> dict:
+        """Write the show: the score, the roles and each bar's layers (the choreography), then the cues."""
+        self._tc_say(1, "listening to every part's notes")
+        sc = scorelib.build(self.a)
+        self._tc_say(2, "casting the rig")
+        fams = self._tc_beams(self.cine_sections)
+        x_of = {e["id"]: float(e.get("x", 0.0)) for e in self.rig["elements"]}
+        roles = choreo.roles(sc, fams, x_of)
+        sections = [(d.start, d.end, d.section) for d in self.plan]
+        edges = self._tc_edges()
+        loud = np.maximum(self.a.bands_db["mid"], self.a.bands_db["bass"])
+        self._tc_say(3, "planning bar by bar")
+        energy, audible = choreo.bar_energy(loud, self.a.fps, edges, sc)
+        bars = choreo.parts(sc, roles, sections, edges, energy, audible)
+        self._tc_say(4, "writing the cues")
+        stabs = self._tc_stabs(loud)
+        fades = self._tc_fades(roles, bars, stabs)
+        cues, stats, swells = self._tc_cues(sc, roles, bars, stabs)
+        fades += swells
+        moves = self._tc_moves(sc, sections, bars)
+        keep = ("start", "end", "rank", "kind", "level", "levels", "base", "chase", "melody", "soft", "kick", "snare",
+                "riser", "hit_start", "tutti")  # fmt: skip
+        return {
+            "version": tape.VERSION,
+            "program": PROGRAM_VERSION,
+            "key": key,
+            "track": str(self.a.path),
+            "duration": float(self.a.duration),
+            "families": [{"name": f["name"], "units": f["units"], "kind": f["kind"]} for f in fams],
+            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups},
+            "score": sc.summary(),
+            "sections": [{"start": a, "end": b, "name": n, "kind": choreo.kind_of(n)} for a, b, n in sections],
+            "bars": [{k: _plain(getattr(p_, k)) for k in keep} for p_ in bars],
+            "fades": fades,
+            "cues": cues,
+            "moves": moves,
+            "pictures": [[list(map(float, d)) for d in pic] for pic in self.cine_pictures],
+            "heads": [e["id"] for e in self.heads],
+            "stats": stats,
+        }
+
+    def _tc_edges(self) -> np.ndarray:
+        """The bars' edges: the downbeats, from the start of the track to its end."""
+        b = np.asarray(self.downbeat_times, float)
+        b = b[(b > 0.05) & (b < self.a.duration - 0.05)]
+        return np.concatenate([[0.0], b, [float(self.a.duration)]])
+
+    def _tc_beams(self, fams: list[dict]) -> list[dict]:
+        """The families, each with its tightest beam (the fixture's narrowest zoom; 25° when it doesn't say) and
+        whether it can only show white."""
+        fixtures = {f["id"]: f for f in self.rig["fixtures"]}
+        el = {e["id"]: e for e in self.rig["elements"]}
+        out = []
+        for f in fams:
+            first = el[f["units"][0][0]]
+            phys = fxlib.get(fixtures[first["fixture"]]["fixture"]).get("physical", {})
+            white = not any(self._has_colour(el[i]) for u in f["units"] for i in u)  # (tungsten, white LEDs)
+            out.append({**f, "beam_min": float(phys.get("beam_deg") or 25.0), "white": white})
+        return out
+
+    def _tc_bar(self) -> float:
+        b = np.asarray(self.downbeat_times, float)
+        return float(np.median(np.diff(b))) if len(b) > 1 else 2.0
+
+    def _tc_stabs(self, loud) -> list[tuple[float, float, float]]:
+        """The stabs: the mix's strongest hits while it's loud (an orchestra's hits, a band's slam): (time, how
+        long it rings, strength). The whole rig plays them."""
+        h = getattr(self.a, "hits", None)
+        if h is None or not len(h):
+            return []
+        top = float(np.percentile(loud, 95))
+        fps = self.a.fps
+        out: list[tuple[float, float, float]] = []
+        for t, s_, d in zip(h.t, h.strength, h.decay):
+            k = int(t * fps)
+            if s_ < STAB_STRENGTH or k >= len(loud) or float(np.max(loud[k : k + 5])) < top - STAB_DB:
+                continue
+            if out and t - out[-1][0] < STAB_GAP:
+                continue
+            out.append((float(t), float(d), float(s_)))
+        return out
+
+    def _tc_fades(self, roles, bars, stabs=()) -> list[dict]:
+        """The base: per wash family, its level and colour over the song as key points, faded from bar to bar (a
+        landing snaps on; the bar before it dips away; the song's last bar fades to dark)."""
+        fams = self.cine_sections
+        bar = self._tc_bar()
+        out = []
+        for j, f in enumerate(roles.wash):
+            keys: list[list[float]] = []
+
+            def key(t, lv, col, keys=keys):
+                keys.append([round(float(t), 4), round(float(lv), 3), *(round(x, 3) for x in col)])
+
+            cur, was = 0.0, None
+            for p in bars:
+                _, d = self.decision_at(p.start + 1e-3)
+                c = tuple(float(x) for x in self._colours(d)[0])
+                target = p.levels[j] if j < len(p.levels) else 0.0
+                key(p.start, cur, was or c)
+                if p.hit_start:
+                    key(p.start + 0.02, target, c)
+                if p.riser:  # up by the middle of the bar, then away under the riser
+                    key((p.start + p.end) / 2, target, c)
+                    key(p.end - 0.02, RISER_DIP * target, c)
+                    cur = RISER_DIP * target
+                else:
+                    key(p.end - 0.001, target, c)
+                    cur = target
+                was = c
+            if keys and keys[-1][1] > 0:  # the song's last bar fades to dark with it
+                end = keys.pop()
+                keys.append([round(max(end[0] - bar, keys[-1][0] + 0.01 if keys else 0.0), 4), *end[1:]])
+                keys.append([end[0], 0.0, *end[2:]])
+            out.append({"ids": [eid for u in fams[f]["units"] for eid in u], "keys": _carve(keys, stabs)})
+        return out
+
+    def _tc_cues(self, sc, roles, plan, stabs=()) -> tuple[list[dict], dict, list[dict]]:
+        fams = self.cine_sections
+        members = {k: [eid for u in fams[k]["units"] for eid in u] for k in range(len(fams))}
+        everything = [eid for k in members for eid in members[k]]
+        beams = [eid for k in roles.beams for eid in members[k]]
+        groups = roles.groups or [beams]
+        busy: dict[str, list[tuple[float, str, int]]] = {}  # element → (time, lane, cue index), in time order
+        cues: list[dict] = []
+        played: dict[str, list[int]] = {}  # lane → [notes it had to play, notes it played]
+        gap = self.tc_gap - 1e-6
+        pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
+        beats = np.asarray(self.beats, float)
+        beat = float(np.median(np.diff(beats))) if len(beats) > 1 else 0.5
+        grid = {2.0: beats[::2], 1.0: beats, 0.5: np.asarray(self.eighth_t), 0.25: np.asarray(self.sixteenth_t)}
+
+        def dark(t):
+            return any(a <= t < b - 0.01 for a, b in pauses)
+
+        def place(ids, t, lv, hold, rel, colour, lane) -> bool:
+            """Hit these lights; the same part again too soon on a light holds it on instead."""
+            free, held = [], []
+            for eid in ids:
+                b = busy.get(eid, [])
+                k = bisect.bisect_left(b, (t,))
+                before = b[k - 1] if k else None
+                after = b[k] if k < len(b) else None
+                if after is not None and after[0] - t < gap:
+                    continue
+                if before is not None and t - before[0] < gap:
+                    if before[1] == lane:
+                        held.append(before[2])
+                    continue
+                free.append(eid)
+            for q in set(held):
+                c = cues[q]
+                c["hold"] = round(max(c["hold"], t + hold - c["t"]), 4)
+                c["rel"] = max(c["rel"], rel)
+            if free:
+                cues.append({"t": round(t, 4), "ids": free, "lv": round(min(lv, 1.0), 3), "hold": round(hold, 4),
+                             "rel": round(rel, 4), "c": [round(x, 3) for x in colour], "lane": lane})  # fmt: skip
+                for eid in free:
+                    bisect.insort(busy.setdefault(eid, []), (t, lane, len(cues) - 1))
+            return bool(free or held)
+
+        def count(lane, ok):
+            n = played.setdefault(lane, [0, 0])
+            n[0] += 1
+            n[1] += int(ok)
+
+        strobed: list[float] = []
+
+        def strobe(t):
+            if self.tc_hz <= 0 or not self.cine_strobes:
+                return
+            k = bisect.bisect_left(strobed, t)
+            period = 1.0 / self.tc_hz - 1e-6
+            if (k == 0 or t - strobed[k - 1] >= period) and (k == len(strobed) or strobed[k] - t >= period):
+                strobed.insert(k, t)
+                cues.append({"t": round(t, 4), "ids": list(self.cine_strobes), "lv": 1.0, "hold": 0.05, "rel": 0.0,
+                             "c": list(WHITE), "lane": "impact"})  # fmt: skip
+
+        def cols_of(p):
+            return self._colours(self.decision_at(p.start + 1e-3)[1])
+
+        kicks = sc.lanes["kick"].t if "kick" in sc.lanes else np.zeros(0)
+        # 1. the drops land: the whole rig, white, on the downbeat (on the kick there); the impacts inside a drop
+        for p in plan:
+            cols = cols_of(p)
+            if p.hit_start:
+                t = p.start
+                if len(kicks):
+                    k = float(kicks[int(np.argmin(np.abs(kicks - t)))])
+                    t = k if abs(k - t) <= 0.15 else t
+                count("impact", place(everything, t, 1.0, *DROP_HIT, WHITE, "impact"))
+                strobe(t)
+                if self.cine_lasers:
+                    place(list(self.cine_lasers), t, 1.0, 0.6, 0.0, cols[0], "impact")
+        # …and the stabs: the whole rig (the washes dark under it, see _carve)
+        for t, ring, strength in stabs:
+            if dark(t):
+                continue
+            p = plan[max(0, bisect.bisect_right([q.start for q in plan], t) - 1)] if plan else None
+            colour = WHITE if strength >= 0.9 or p is None else _mix(cols_of(p)[0], 0.6)
+            hold, rel = float(np.clip(ring, *STAB_HOLD)), float(np.clip(2 * ring, *STAB_RELEASE))
+            count("stab", place(everything, t, 1.0, hold, rel, colour, "impact"))
+            if strength >= 0.95:
+                strobe(t)
+        # 2. the risers into the landings: white flashes on every group, on the eighths of the bar, growing
+        for p in plan:
+            if not p.riser:
+                continue
+            ts = grid[0.5][(grid[0.5] >= p.start - 1e-3) & (grid[0.5] < p.end - 0.02)]
+            for q, t in enumerate(ts):
+                if not dark(float(t)):
+                    lv = 0.6 + 0.4 * (q + 1) / max(len(ts), 1)
+                    count("riser", place(beams, float(t), lv, 0.06, 0.12, WHITE, "riser"))
+        # 3. the snare in the drops: the beams, white
+        for p in plan:
+            if not p.snare or "snare" not in sc.lanes:
+                continue
+            L = sc.lanes["snare"]
+            for k in L.between(p.start, p.end):
+                t = float(L.t[k])
+                if dark(t):
+                    continue
+                count("snare", place(beams, t, 1.0, float(np.clip(L.dur[k], *SNARE_HOLD)), SNARE_RELEASE, WHITE,
+                                     "snare"))  # fmt: skip
+                if p.tutti and L.vel[k] >= 0.5:
+                    strobe(t)
+        # 4. the melody, on the groups, as swells: a bowed or sung line is one light that fades in, holds while
+        # it sounds and fades out, never a flash per note; its pitch picks the group (low outside, high in the
+        # middle), and it moves to another group only once it has held on one a while
+        swells = self._tc_swells(sc, plan, groups, roles.pitch_range, dark, cols_of, count)
+        # 5. the chases: across the groups, there and back, in time; a build runs faster each quarter
+        order = list(range(len(groups))) + list(range(len(groups) - 2, 0, -1))
+        for p in plan:
+            if not p.chase:
+                continue
+            cols = cols_of(p)
+            span = (p.end - p.start) / len(p.chase)
+            step_no = 0
+            for q, div in enumerate(p.chase):
+                a, b = p.start + q * span, p.start + (q + 1) * span
+                ts = grid[div][(grid[div] >= a - 1e-3) & (grid[div] < b - 1e-3)]
+                step_s = div * beat
+                for t in ts:
+                    t = float(t)
+                    if dark(t) or p.riser:  # (the riser plays that bar)
+                        continue
+                    lv = CHASE_LEVEL[0] + (CHASE_LEVEL[1] - CHASE_LEVEL[0]) * p.rank
+                    g = groups[order[step_no % len(order)]]
+                    step_no += 1
+                    place(g, t, lv, 0.4 * step_s, min(1.2 * step_s, 0.6), cols[1 % len(cols)], "chase")
+        # 6. the kick bumps the base
+        for p in plan:
+            if not p.kick or "kick" not in sc.lanes or not p.base:
+                continue
+            L = sc.lanes["kick"]
+            cols = cols_of(p)
+            ids = [eid for f in p.base for eid in members[f]]
+            for k in L.between(p.start, p.end):
+                t = float(L.t[k])
+                if dark(t):
+                    continue
+                count("kick", place(ids, t, min(1.0, p.level + KICK_BUMP), *KICK, _mix(cols[0], 0.25), "kick"))
+        cues.sort(key=lambda c: c["t"])
+        last: dict[str, dict] = {}  # let go before the next hit on the same light: every hit is seen
+        for c in cues:
+            for eid in c["ids"]:
+                prev = last.get(eid)
+                if prev is not None and prev is not c:
+                    room = c["t"] - prev["t"] - DIP_S
+                    if prev["hold"] + prev["rel"] > room > 0:
+                        rel = min(prev["rel"], max(MIN_NOTE[1], 0.4 * room)) if prev["rel"] > 0 else 0.0
+                        prev["rel"] = round(rel, 4)
+                        prev["hold"] = round(max(MIN_NOTE[0], min(prev["hold"], room - rel)), 4)
+                last[eid] = c
+        stats = {lane: {"notes": a, "played": b, "share": round(b / a, 3) if a else None}
+                 for lane, (a, b) in played.items() if a}  # fmt: skip
+        return cues, stats, swells
+
+    def _tc_swells(self, sc, plan, groups, pitch_range, dark, cols_of, count) -> list[dict]:
+        """The melody's swells, as fades per group (they glow under the hits, as the base does)."""
+        lo, hi = pitch_range
+        segs: list[list] = []  # [group, start, end, level, soft, colour]
+        for p in plan:
+            if not p.melody or p.melody not in sc.lanes:
+                continue
+            L = sc.lanes[p.melody]
+            cols = cols_of(p)
+            colour = cols[1 % len(cols)] if p.soft else _mix(cols[1 % len(cols)], 0.45)
+            lv = MELODY_LEVEL[0] if p.soft else MELODY_LEVEL[1]
+            for k in L.between(p.start, p.end):
+                t, end = float(L.t[k]), float(L.t[k] + L.dur[k])
+                count(p.melody, not dark(t))
+                if dark(t):
+                    continue
+                g = int(round(np.clip((L.pitch[k] - lo) / max(hi - lo, 1e-6), 0, 1) * (len(groups) - 1)))
+                v = lv * (0.8 + 0.2 * float(L.vel[k]))
+                last = segs[-1] if segs else None
+                if last is not None and t - last[2] < LEGATO_GAP and (g == last[0] or t - last[1] < MIN_SWELL):
+                    last[2], last[3] = max(last[2], end), max(last[3], v)  # (the same line goes on)
+                else:
+                    segs.append([g, t, end, v, p.soft, colour])
+        out = []
+        for g, ids in enumerate(groups):
+            keys: list[list[float]] = []
+            for _, a, b, v, soft, c in (q for q in segs if q[0] == g):
+                fade_in, fade_out = SWELL_IN[0 if soft else 1], SWELL_OUT[0 if soft else 1]
+                top = a + min(fade_in, max(b - a, 0.05))
+                b = max(b, top + 0.05)
+                if keys and keys[-2][0] >= a:  # (overlapping notes: after the last one's hold)
+                    a = keys[-2][0] + 0.01
+                    top, b = max(top, a + 0.01), max(b, a + 0.06)
+                if keys and keys[-1][0] > a:  # the last one's fade out is cut by this one
+                    prev = keys.pop()
+                    k0 = keys[-1]
+                    w = (a - k0[0]) / max(prev[0] - k0[0], 1e-6)
+                    keys.append([round(a, 4), round(k0[1] + (prev[1] - k0[1]) * max(w, 0.0), 3), *prev[2:]])
+                else:
+                    keys.append([round(a, 4), 0.0, *c])
+                keys += [[round(top, 4), round(v, 3), *c], [round(b, 4), round(v, 3), *c],
+                         [round(b + fade_out, 4), 0.0, *c]]  # fmt: skip
+            if keys:
+                out.append({"ids": list(ids), "keys": [[q[0], q[1], *map(float, q[2:5])] for q in keys]})
+        return out
+
+    def _tc_moves(self, sc, sections, bars) -> list[dict]:
+        """The heads' pictures: one per kind of section, moved to in the dark; a new one at every landing (moved to
+        under the riser); and while it's loud, a swap every few bars on the drummer's kick."""
+        n = max(len(self.cine_pictures), 1)
+        kicks = sc.lanes["kick"].t if "kick" in sc.lanes else np.zeros(0)
+        moves: list[dict] = []
+        for a, _, name in sections:
+            moves.append({"t": round(a, 4), "pic": PICTURE_OF.get(choreo.kind_of(name), 1) % n, "dark": True})
+        loud_run = 0
+        for p in bars:
+            if p.hit_start:
+                moves.append({"t": round(p.start, 4), "pic": PICTURE_OF["drop"] % n, "dark": True})
+                loud_run = 0
+            loud_run = loud_run + 1 if p.tutti else 0
+            if p.tutti and n > 1 and loud_run > 1 and loud_run % SWAP_BARS == 1:
+                t = p.start
+                if len(kicks):
+                    k = float(kicks[int(np.argmin(np.abs(kicks - t)))])
+                    t = k if abs(k - t) <= SNAP_S else t
+                swap = (loud_run // SWAP_BARS) % 2
+                moves.append({"t": round(float(t), 4), "pic": (PICTURE_OF["drop"] + swap) % n, "dark": False})
+        moves.sort(key=lambda m: (m["t"], not m["dark"]))
+        out: list[dict] = []
+        for m in moves:  # (no two moves on top of each other: the dark one wins)
+            if out and m["t"] - out[-1]["t"] < 1.0:
+                if m["dark"] and not out[-1]["dark"]:
+                    out[-1] = m
+                continue
+            out.append(m)
+        return out
+
+    # ---------------------------------------------------------------- the heads
+
+    def _pre_move(self, t: float) -> bool:
+        if self.program != NAME:
+            return super()._pre_move(t)
+        q = bisect.bisect_right(self.tc_dark, t)
+        return q < len(self.tc_dark) and self.tc_dark[q] - t < DARK_MOVE_S
+
+    def _cinematic_head_dirs(self, ts: np.ndarray, j: int) -> np.ndarray:
+        if self.program != NAME:
+            return super()._cinematic_head_dirs(ts, j)
+        pics = self.cine_pictures
+        q = np.searchsorted(self.cine_moves, ts + DARK_MOVE_S, side="right") - 1
+        idx = [self.tc_pics[k] if k >= 0 else self.tc_pics[0] if self.tc_pics else 0 for k in q]
+        az = np.array([pics[k % len(pics)][j][0] for k in idx])
+        el = np.array([pics[k % len(pics)][j][1] for k in idx])
+        starts = np.array(self.starts)
+        ph = np.clip(np.searchsorted(starts, ts, side="right") - 1, 0, max(len(self.tc_ranks) - 1, 0))
+        rank = np.asarray(self.tc_ranks, float)[ph] if len(self.tc_ranks) else np.full(len(ts), 0.5)
+        beat = float(np.median(np.diff(self.beats))) if len(self.beats) > 1 else 0.5
+        amp = SWAY_DEG[0] + (SWAY_DEG[1] - SWAY_DEG[0]) * rank
+        az = az + amp * np.sin(2 * np.pi * ts / (SWAY_BEATS * beat) + j * 0.9)
+        el = el + 0.4 * amp * np.sin(2 * np.pi * ts / (2 * SWAY_BEATS * beat) + j * 0.5)
+        out = self._direction_v(az, el)
+        head_pos = self.head_pos[j]
+        if self.zones.heads:
+            out = self.zones.filter(head_pos, out)
+        out = self._room_safe_v(out, j)
+        return self._eye_safe_v(out, head_pos[2])
+
+
+__all__ = ["NAME", "TimecodeMixin", "GRID_HZ"]
