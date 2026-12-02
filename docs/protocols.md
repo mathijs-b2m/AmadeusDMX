@@ -73,8 +73,8 @@ picture or words). Frames point into this list.
 | `limit` | only while the brightness limiter is on: its ceiling, 0.05..1 (the lights get at most this; `fx` shows the show unlimited) |
 
 **The show arc** (`amadeus/show/arc.py`, live mode): the night as a whole. `arc` in every frame holds the
-night's `length` and `elapsed` seconds (null until the music first plays), the `event` type (`club`,
-`wedding`, `party`, `latin`) and the `stages` named for it, the `stage` the music is in and whether the
+night's `length` and `elapsed` seconds (null until the operator starts the night; `running` says whether it
+runs), the `event` type (`festival`, `club`, `wedding`, `party`, `latin`) and the `stages` named for it, the `stage` the music is in and whether the
 operator `locked` it, the music's `heat` (0..1) and `trend`, the tempo (`bpm`, `base_bpm`: tonight's warm-up
 tempo), every knob's value in `values` (0..1; in play: `groups`, `specials`, `screen`, `smoke`; character:
 `movement`, `changes`, `colour`; reaction: `response`, `drops`, `flashes`; level: `intensity`), the knobs the
@@ -83,21 +83,25 @@ plans are played in (`movement_level` 0 calm / 1 moderate / 2 as directed, `hold
 how many `hazers` the set has, and the operator's haze push (`haze`: `{level, seconds, every?, mode, left}`,
 `mode` `push` for `left` seconds more, then `hold`; null when the show hazes by itself), and whether the
 operator's `lightshow` is on (every track played by the lightshow program), and the operator's intensity
-`level` (1 … `levels`; 2: the show as designed).
+`level` (1 … `levels`; 2: the show as designed, 3 the default).
 The LED wall is drawn by the visualisers: they dim it by `values.screen`, below 0.5 show only calm colour, at 0
 nothing. Before the first track there is no `hello`, but lite status frames with `arc` still
 come (so the night can be set up before the music).
 
 **Client → engine.** Clients may send JSON on the same socket. `{"type": "arc", …}` with any of: `knob`
 (`{name: value}`: the operator takes the knob over), `auto` (a knob's name, or `"all"`: back to the arc),
-`stage` (force a stage), `lock` (bool), `length_s`, `event`, `reset` (`true`: a new night), `enabled` and
+`stage` (force a stage; before the night starts: the stage the arc stands by in), `lock` (bool), `length_s`,
+`event`, `start` (`true`: start the night: its first stage, the clock runs, the music decides the stages from
+there), `reset` (`true`: end the night, stand by again), `enabled` and
 `haze` (`{level: 0..1, seconds, every}`: the hazers at `level` for `seconds`, then a burst at that level every
 `every` seconds, on the beat, to keep the room hazy; `"auto"`: back to the show's own haze) and `lightshow`
 (bool: every track played as a show piece, rebuilt in the background; the hello's `program` says `lightshow`
 once a track plays it) and `level` (1..5: how hard the show plays; 2 as designed, 1 gentler, 5 a lot of
 strobing and very fast waves; the tracks are re-planned in the background).
+The night does not start by itself: until `start` the arc stands by (`running` false, `elapsed` null) in one
+stage, a festival's headliner at level 3 by default, without a clock or stage detection.
 The engine remembers it in `config/show-arc.json`; a night continues over an engine restart unless the
-music has been silent for two hours.
+music has been silent for two hours (then the arc stands by again).
 
 **Lite clients** connect to `ws://…/lite` and get a `frame` with `"lite": true` and only the small fields
 (`t`, `phrase`, `bp`, `decks`, `link`, `guard`), 5 times a second. The Mac app uses this in Perform mode.

@@ -42,6 +42,46 @@ public class ShowLogicTests
     }
 
     [Fact]
+    public void TheNightStandsByUntilItIsStarted()
+    {
+        // an older engine (no `running`): its night starts with the music, the button is New Night
+        var older = Arc(ArcJson) with { Elapsed = null };
+        Assert.Equal("starts with the music · 5:00", Night.Clock(older));
+        Assert.Equal("The music decides the stage", Night.StageNote(older));
+        Assert.Equal("Held: the arc stays in this stage", Night.StageNote(older with { Locked = true }));
+        Assert.StartsWith("The stage the night is in.", Night.StageHelp(older));
+        Assert.Equal("New Night", Night.NightButton(older));
+        Assert.StartsWith("Start again:", Night.NightButtonHelp(older));
+        Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(Night.NightButtonMessage(older)));
+
+        // standing by: no clock, the stage stays, Start Night
+        var waiting = older with { Running = false };
+        Assert.Equal("night not started · 5:00", Night.Clock(waiting));
+        Assert.Null(Night.Countdown(waiting));
+        Assert.Equal("The show stays in this stage until you start the night", Night.StageNote(waiting));
+        Assert.StartsWith("The stage the show plays in until you start the night.", Night.StageHelp(waiting));
+        Assert.Equal("Warm-up", Night.FirstStage(waiting));
+        Assert.Equal("Start the night: the show goes to Warm-up and the clock starts. From there the music decides the stage", Night.StartHelp(waiting));
+        Assert.StartsWith("Start the night: the show goes to its first stage", Night.StartHelp(waiting with { Stages = [] }));
+        Assert.Equal("Start Night", Night.NightButton(waiting));
+        Assert.StartsWith("Start the night:", Night.NightButtonHelp(waiting));
+        Assert.Equal("""{"type":"arc","start":true}""", ArcMessage.Json(Night.NightButtonMessage(waiting)));
+
+        // running: the clock, End Night
+        var started = waiting with { Running = true, Elapsed = 60, Stage = "warmup" };
+        Assert.Equal("0:01 of 5:00", Night.Clock(started));
+        Assert.Equal("End Night", Night.NightButton(started));
+        Assert.StartsWith("End the night:", Night.NightButtonHelp(started));
+        Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(Night.NightButtonMessage(started)));
+
+        // the notice: only when the night goes from standing by to running
+        Assert.Equal("The night has started: the show is in Warm-up now. The music decides the stage from here.", Night.StartedNotice(true, started));
+        Assert.Null(Night.StartedNotice(false, started));
+        Assert.Null(Night.StartedNotice(true, waiting));
+        Assert.Null(Night.StartedNotice(true, older));  // an older engine never stood by
+    }
+
+    [Fact]
     public void ARealNightBeforeTheMusic()
     {
         // the arc of `amadeus live` before the first track (a lite frame's "arc", captured from the engine)
@@ -105,6 +145,7 @@ public class ShowLogicTests
         Assert.Equal("""{"type":"arc","event":"wedding"}""", ArcMessage.Json(ArcMessage.Event("wedding")));
         Assert.Equal("""{"type":"arc","enabled":false}""", ArcMessage.Json(ArcMessage.Enabled(false)));
         Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(ArcMessage.Reset()));
+        Assert.Equal("""{"type":"arc","start":true}""", ArcMessage.Json(ArcMessage.Start()));
         Assert.Equal("""{"type":"arc","haze":{"level":0.5,"seconds":60,"every":20}}""", ArcMessage.Json(ArcMessage.Haze(0.5, 60, 20)));
         Assert.Equal("""{"type":"arc","haze":"auto"}""", ArcMessage.Json(ArcMessage.HazeAuto()));
         Assert.Equal("""{"type":"arc","lightshow":true}""", ArcMessage.Json(ArcMessage.Lightshow(true)));

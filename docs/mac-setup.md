@@ -219,16 +219,19 @@ picture in a window, to try it without a second display or to capture it.
 
 ## 9. Run the night: the show arc
 
-Start a live show and open the **night card** at the top of the stage. The **show arc** reads your night from
+Start a live show and open the **night card** at the top of the stage. Until you start the night the show
+plays in full, in one stage (a festival's Headliner, unless you pick another). Click **Start Night** and the
+**show arc** takes over: it goes to the first stage, the clock starts, and from there it reads your night from
 the music: warm-up, building the floor, peak, deep middle, grand finale, outro, in whatever order you play
 them. The big effects stay in the box until the moments that earn them.
 
 <img src="screenshots/guide/night-card.png" alt="The night card: the stages, the music's heat, and the knobs (light groups, special effects, LED wall, smoke, movement, look changes, colour variety, beat response, drops, flashes, intensity), the event type and the length" width="100%">
 
-- Set the **Event** (DJ set / club night, wedding, party, Latin night) and the night's **Length**. One hour or
+- Set the **Event** (festival, DJ set / club night, wedding, party, Latin night) and the night's **Length**. One hour or
   ten, it scales.
 - Every knob is on **Auto**. Drag one to take it over, and click **Auto** to give it back to the arc.
-- Click a stage to force it, or **Hold** to stay in it. **New Night** starts the arc over.
+- Click a stage to force it, or **Hold** to stay in it. **End Night** stops the clock: the show stays in
+  one stage until you start a night again.
 
 That's it: press play and enjoy the show. Something not working, or looking wrong on your lights? Please
 [send a beta report](https://github.com/mathijs-b2m/AmadeusDMX/issues/new?template=beta-report.yml). That's

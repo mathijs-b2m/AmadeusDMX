@@ -79,7 +79,48 @@ public static class Night
 
     /// Under the stage's name: how far the night is.
     public static string Clock(ArcStatus arc) =>
-        arc.Elapsed is { } e ? L("{0} of {1}", Hm(e), Hm(arc.Length)) : L("starts with the music · {0}", Hm(arc.Length));
+        arc.Elapsed is { } e ? L("{0} of {1}", Hm(e), Hm(arc.Length))
+        : arc.StandingBy ? L("night not started · {0}", Hm(arc.Length)) : L("starts with the music · {0}", Hm(arc.Length));
+
+    /// The stage a started night begins in.
+    public static string FirstStage(ArcStatus arc) =>
+        arc.Stages.Count > 0 && arc.Stages[0].Count > 0 ? arc.Stages[0][^1] : L("its first stage");
+
+    /// The stage picker's help: until the night is started the show stays in the stage picked there.
+    public static string StageHelp(ArcStatus arc) =>
+        arc.StandingBy ? L("The stage the show plays in until you start the night. Pick another to play in that one")
+        : L("The stage the night is in. Pick another to go there now (the arc carries on from there)");
+
+    /// Under the stage row in the open card.
+    public static string StageNote(ArcStatus arc) =>
+        arc.StandingBy ? L("The show stays in this stage until you start the night")
+        : arc.Locked ? L("Held: the arc stays in this stage") : L("The music decides the stage");
+
+    /// The Start Night button beside the stage (it stands where Hold does until the night is started).
+    public static string StartHelp(ArcStatus arc) =>
+        L("Start the night: the show goes to {0} and the clock starts. From there the music decides the stage", FirstStage(arc));
+
+    /// The night settings' button: Start Night while the arc stands by, End Night while the night runs, New Night
+    /// on an older engine (whose night starts with the music).
+    public static string NightButton(ArcStatus arc) =>
+        arc.StandingBy ? L("Start Night") : arc.Running == true ? L("End Night") : L("New Night");
+
+    public static string NightButtonHelp(ArcStatus arc) =>
+        arc.StandingBy ? L("Start the night: the show goes to its first stage and the clock starts. From there the music decides the stage")
+        : arc.Running == true ? L("End the night: the clock stops and the show stays in one stage until you start a night again")
+        : L("Start again: the clock waits for the music, the night begins with the warm-up");
+
+    /// What that button sends.
+    public static Dictionary<string, object> NightButtonMessage(ArcStatus arc) => arc.StandingBy ? ArcMessage.Start() : ArcMessage.Reset();
+
+    /// Said for a few seconds when the night starts (here or from another screen): the stage it went to.
+    /// Null when this change isn't the night starting.
+    public static string? StartedNotice(bool wasStandingBy, ArcStatus now) =>
+        wasStandingBy && !now.StandingBy && now.Running == true
+            ? L("The night has started: the show is in {0} now. The music decides the stage from here.", now.StageName) : null;
+
+    /// How long that notice stays.
+    public const double NoticeSeconds = 8;
 
     /// The countdown (nil before the night started); over the length: "+0:05:00".
     public static string? Countdown(ArcStatus arc) => arc.Remaining is { } left ? (left >= 0 ? Hms(left) : "+" + Hms(-left)) : null;
@@ -169,6 +210,9 @@ public static class ArcMessage
     public static Dictionary<string, object> Length(double seconds) => Make("length_s", seconds);
     public static Dictionary<string, object> Event(string key) => Make("event", key);
     public static Dictionary<string, object> Enabled(bool on) => Make("enabled", on);
+    /// Start the night: its first stage, the clock runs, the music decides the stages from there.
+    public static Dictionary<string, object> Start() => Make("start", true);
+    /// End the night: the arc stands by again (an older engine: a new night).
     public static Dictionary<string, object> Reset() => Make("reset", true);
     /// The Lightshow on or off: every track played as a show piece.
     public static Dictionary<string, object> Lightshow(bool on) => Make("lightshow", on);
