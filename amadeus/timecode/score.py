@@ -161,6 +161,8 @@ def build(a) -> Score:
     ht, hs = a.onsets.get("hat", (np.zeros(0), np.zeros(0)))
     lanes["hat"] = _lane("hat", ht, np.full(len(ht), 0.05), np.zeros(len(ht)), hs, "mix")
     path = a.path if a.path and Path(a.path).exists() else None
+    if path and not notelib.available():
+        path = None  # no note model to hear it with: the analysis' melody onsets below
     other = stems.cached_part(path, "other") if path else None
     if other is not None:
         poly = _strong(notelib.load_or_transcribe(path, "other", other, stems.STEM_SR))

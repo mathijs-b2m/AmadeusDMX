@@ -37,6 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
+from amadeus.audio import notes as notelib
 from amadeus.audio import stems as stemlib
 from amadeus.director.lightshow import ranks
 from amadeus.dmx import flashlimit
@@ -179,6 +180,7 @@ class TimecodeMixin(LightshowMixin):
             str(self.a.path),
             # (a track played from a DJ deck is written first from the whole mix, again once it is separated)
             bool(self.a.path and Path(self.a.path).exists() and stemlib.separated(self.a.path)),
+            notelib.available(),  # written without the note model: again once it is there
             [round(d.start, 2) for d in self.plan],
             [d.section for d in self.plan],
             [d.palette for d in self.plan],

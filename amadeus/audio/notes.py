@@ -64,6 +64,15 @@ class Notes:
 _session = None
 
 
+def available() -> bool:
+    """Whether notes can be transcribed here (onnxruntime installed: the apps ship it, a bare engine may not)."""
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _model():
     global _session
     if _session is None:

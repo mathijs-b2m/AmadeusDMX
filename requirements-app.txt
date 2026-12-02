@@ -16,3 +16,6 @@ aalink==0.2.3
 # ENTTEC Open DMX USB through FTDI's D2XX driver (Windows installs the driver with the adapter; elsewhere the
 # serial port is used)
 ftd2xx==1.3.8; sys_platform == "win32"
+# Timecode shows: the note model (amadeus/audio/models/basic_pitch_nmp.onnx) transcribes a track's notes; the same
+# pin as the instrument pack (amadeus/cli/packs.py, requirements-ml.txt)
+onnxruntime==1.31.0

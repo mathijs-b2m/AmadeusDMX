@@ -48,6 +48,20 @@ def test_notes_come_out_where_they_were_played():
         assert abs(gd - d) < 0.1
 
 
+def test_without_the_note_model_the_score_falls_back_to_the_analysis(tmp_path, monkeypatch):
+    """An engine without onnxruntime (the apps ship it; a bare install may not) still writes a timecode show: the
+    melody from the analysis' onsets instead of a crash."""
+    import soundfile as sf
+
+    a = tune()
+    a.path = str(tmp_path / "track.wav")
+    sf.write(a.path, tones([(0.5, 0.4, 60)], 2), SR)
+    monkeypatch.setattr(notelib, "available", lambda: False)
+    monkeypatch.setattr(notelib, "_model", lambda: pytest.fail("the note model was asked for"))
+    s = scorelib.build(a)
+    assert s.lanes["lead"].source == "onsets" and len(s.lanes["lead"])
+
+
 def tune(seed=3):
     """The synthetic track with a riff: the same four notes every bar, louder in the drops; and a pause before
     the big drop."""
