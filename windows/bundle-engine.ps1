@@ -72,6 +72,8 @@ if ($env:FFMPEG_EXE) {
 & $Python -m compileall -q -f -j 0 --invalidation-mode unchecked-hash $Lib (Join-Path $Engine 'amadeus') | Out-Null
 
 & $Python -c 'import numpy, scipy, soundfile, sounddevice, websockets, openai, serial, aalink, comtypes, zeroconf'
+# the Open DMX's D2XX wrapper: there, not imported (that loads FTDI's driver, which this computer may not have)
+& $Python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('ftd2xx') is None)"
 # djay's UI Automation wrapper, generated now: at first use comtypes would write it into %APPDATA%
 & $Python -c "import comtypes.client; comtypes.client.GetModule('UIAutomationCore.dll')"
 $size = { param($p) '{0:N0} MB' -f ((Get-ChildItem $p -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
