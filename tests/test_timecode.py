@@ -37,6 +37,7 @@ def tones(seq, length):
 
 
 def test_notes_come_out_where_they_were_played():
+    pytest.importorskip("onnxruntime")  # the note model (requirements-ml.txt), not installed in CI
     seq = [(0.5, 0.4, 60), (1.2, 0.25, 64), (1.9, 1.0, 67), (3.3, 0.3, 72), (4.1, 0.6, 55)]
     seq += [(t + 6.0, d, m) for t, d, m in seq]  # past the model's first window
     got = notelib.transcribe(tones(seq, 13))

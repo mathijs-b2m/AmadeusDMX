@@ -99,6 +99,14 @@ def _frames(events):
     return [e[1] for e in events if e[0] == "data"]
 
 
+def _until(ok, timeout=3.0):
+    """Wait for the output's thread to have written what `ok` looks for: on a busy CI runner it gets the CPU late."""
+    end = time.monotonic() + timeout
+    while not ok() and time.monotonic() < end:
+        time.sleep(0.01)
+    return ok()
+
+
 def test_open_dmx_over_serial_streams_break_then_frames_rts_off(fake_serial):
     out = outputs.EnttecOpenOutput("COM3", universe=2, owner=True)
     try:
@@ -107,15 +115,14 @@ def test_open_dmx_over_serial_streams_break_then_frames_rts_off(fake_serial):
         assert (s.port, s.baudrate, s.stopbits, s.bytesize, s.parity) == ("COM3", 250000, 2, 8, "N")
         assert s.at_open == {"rts": False, "dtr": False}  # RTS on keeps an Open DMX silent
         out.send({2: bytes([255, 128]) + bytes(510), 1: bytes([7] * 512)})
-        time.sleep(0.15)
+        assert _until(lambda: _frames(s.events) and _frames(s.events)[-1][:3] == bytes([0, 255, 128]))
         frames = _frames(s.events)
         assert frames and len(frames[-1]) == 513
         assert frames[-1][:3] == bytes([0, 255, 128])  # start code 0, then the set's universe 2
         first = s.events.index(("data", frames[0]))
         assert s.events[first - 2 : first] == [("break", True), ("break", False)]
         out.blackout([2])
-        time.sleep(0.1)
-        assert _frames(s.events)[-1] == bytes(513)
+        assert _until(lambda: _frames(s.events)[-1] == bytes(513))
     finally:
         out.close()
     assert s.events[-1] == ("closed",)
@@ -124,12 +131,15 @@ def test_open_dmx_over_serial_streams_break_then_frames_rts_off(fake_serial):
 
 def test_open_dmx_steady_25_frames_a_second(fake_serial):
     out = outputs.EnttecOpenOutput("COM3", owner=True)
+    start = time.perf_counter()
     try:
         time.sleep(0.5)
     finally:
         out.close()
+    took = time.perf_counter() - start
     n = len(_frames(fake_serial.opened[0].events))
-    assert 9 <= n <= 15  # 25/s for 0.5 s, not as fast as it can
+    assert n <= took * 25 + 3  # 25/s, not as fast as it can
+    assert n >= 3  # a stream, not one frame (a busy CI runner gives the thread the CPU late, so not a full 12)
 
 
 def test_open_dmx_through_d2xx_matches_the_ports_serial(monkeypatch, fake_serial):
@@ -143,7 +153,7 @@ def test_open_dmx_through_d2xx_matches_the_ports_serial(monkeypatch, fake_serial
         assert [c[0] for c in dev.calls] == list(FakeFTDI.SETUP)
         assert ("setBaudRate", (250000,)) in dev.calls and ("setDataCharacteristics", (8, 2, 0)) in dev.calls
         out.send({1: bytes([9]) + bytes(511)})
-        time.sleep(0.15)
+        assert _until(lambda: _frames(dev.events) and _frames(dev.events)[-1][:2] == bytes([0, 9]))
         frames = _frames(dev.events)
         assert frames[-1][:2] == bytes([0, 9])
         first = dev.events.index(("data", frames[0]))

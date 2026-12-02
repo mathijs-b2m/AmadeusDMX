@@ -4,6 +4,7 @@ by hand and plays; mapping a fixture that already plays, without changing anythi
 import json
 import shutil
 import socket
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -40,9 +41,9 @@ def library(monkeypatch, tmp_path):
     (tmp_path / "test" / "effect.json").write_text(json.dumps(EFFECT), encoding="utf-8")
     monkeypatch.setattr(fxlib, "LIB_DIR", tmp_path)
     monkeypatch.setattr(fxlib, "USER_DIR", None)
-    fxlib.library.cache_clear()
+    # a cache of its own: a thread an earlier test left loading the real library can't fill this one after the clear
+    monkeypatch.setattr(fxlib, "library", cache(fxlib.library.__wrapped__))
     yield tmp_path
-    fxlib.library.cache_clear()
 
 
 def _as_shown(key: str, mode: str) -> list[dict]:
