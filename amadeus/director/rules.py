@@ -16,14 +16,15 @@ RULE_LOOKS = {
     "intro": [
         ("dim", "sparkle", "accents", "breathe", "sweep", "mirror", "sky", "base", "steady"),
         ("fade", "none", "bars", "steady", "nod", "sync", "sky", "base", "steady"),
+        ("dim", "none", "bars", "steady", "bed", "mirror", "crowd", "base", "steady"),
         ("dim", "sparkle", "accents", "accents", "sweep", "mirror", "sky", "white", "steady"),
         ("dim", "none", "bars", "breathe", "pendulum", "mirror", "sky", "base", "steady"),
-        ("dim", "none", "bars", "steady", "bed", "mirror", "crowd", "base", "steady"),
     ],
     "groove": [
         ("dim", "pulse", "kick", "steady", "figure8", "mirror", "crowd", "wave", "steady"),
         ("full", "color_pop", "kick", "steady", "step_on_beat", "sync", "crowd", "white", "steady"),
         ("off", "chase", "hats", "steady", "circle", "focus", "crowd", "base", "steady"),
+        ("off", "pulse", "kick", "steady", "bed", "fan", "crowd", "wave_accent", "steady"),
         ("dim", "alternate", "backbeat", "pulse", "sweep", "wave", "stage", "sides", "steady"),
         ("full", "none", "kick", "pulse", "step_on_beat", "fan", "crowd", "cycle", "steady"),
         ("dim", "color_pop", "backbeat", "steady", "sweep", "cross", "crowd", "white", "steady"),
@@ -39,7 +40,6 @@ RULE_LOOKS = {
         ("full", "none", "kick", "flick", "zigzag", "mirror", "crowd", "white", "steady"),
         ("dim", "alternate", "backbeat", "steady", "pendulum", "mirror", "crowd", "sides", "steady"),
         ("off", "pulse", "synth", "pulse", "rose", "fan", "crowd", "white", "steady"),
-        ("off", "pulse", "kick", "steady", "bed", "fan", "crowd", "wave_accent", "steady"),
     ],
     "buildup": [
         ("dim", "pulse", "roll", "pulse", "nod", "fan", "sky", "white", "rise"),
@@ -64,11 +64,11 @@ RULE_LOOKS = {
     "breakdown": [
         ("dim", "none", "accents", "breathe", "circle", "wave", "sky", "base", "steady"),
         ("fade", "sparkle", "accents", "accents", "sweep", "wave", "sky", "white", "steady"),
+        ("dim", "none", "accents", "steady", "bed", "sync", "crowd", "wave", "steady"),
         ("dim", "none", "bars", "steady", "circle", "focus", "stage", "base", "steady"),
         ("dim", "none", "accents", "breathe", "spiral", "sync", "sky", "base", "steady"),
         ("fade", "sparkle", "accents", "steady", "rose", "fan", "sky", "white", "steady"),
         ("dim", "none", "bars", "breathe", "pendulum", "mirror", "sky", "accent", "steady"),
-        ("dim", "none", "accents", "steady", "bed", "sync", "crowd", "wave", "steady"),
     ],
     "outro": [("fade", "none", "bars", "steady", "sweep", "mirror", "sky", "base", "steady")],
     # a song: the verse lights the band and leaves room, the chorus opens everything up, the bridge turns the page
