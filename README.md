@@ -77,6 +77,39 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 
 ---
 
+## New in 2.0
+
+The biggest release yet. Highlights:
+
+- 🎧 **djay Pro 6 support.** The live show follows **djay Pro 6** on the Mac just as it did djay Pro 5: which
+  deck plays, where in the track, how fast, with its new per-deck *Time* clock read whether it shows elapsed or
+  remaining time. djay Pro 5 keeps working.
+- 🎼 **Timecode shows replace the Lightshow.** A show written ahead of time for one song on your set and rig,
+  every part you can hear (kick, snare, bass, the riff, the voice) with lights of its own, saved so it plays
+  the same to the frame every time. The washes fade with the song, the full-band hits hit the whole rig, and a
+  violin or a voice plays as slow swells. Switch it on for a track, or in a live show for every track on the
+  DJ software's decks: the app shows it being written step by step, and that it's saved for next time.
+- 📺 **LED Wall Output over HDMI.** Put the LED wall's picture on any display, up to 4K, on Mac and Windows.
+  The wall strobes with the lights (through a VJ's overlay layer too) and has new scenes: lines and ridges for
+  techno, wolves, claws and spikes for the hard styles.
+- ⚡ **Strobes like an operator.** Lights strobe on their own strobe channel in short stretches, a build-up
+  climbs from 1/4 to 1/32, and the base layer keeps the kick going underneath. The flash limit is now yours to
+  set (Settings › General, or per set) for venues that need it.
+- 🎶 **More music heard right:** dubstep by its sound (the main heads play the growl), half-time tracks at half
+  the tempo, tempo ramps that speed up or slow down off the grid, a big-room kick no longer mistaken for a
+  breakdown, and bands no longer played at two thirds of their tempo.
+- 💡 **New ways to play the rig:** the *bed*, moving heads swept like lasers in one sheet of beams over the
+  crowd; a row of moving bars playing as one with tilt figures and the kick as a line of light; waves and
+  twisters stepping head by head along each row; RGBW white emitters playing the white looks.
+- 🌙 **Start the night when you're ready.** In Headliner the show arc stands by until you press **Start
+  Night**, and the night card's stage and intensity are right there without opening it.
+- 🛠️ **For the crew:** a spare fixture can *play as* the model it stands in for, beams stop on the DJ booth
+  instead of shining through it, calibrating one head no longer overwrites its differently calibrated
+  siblings, the ENTTEC Open DMX USB plays (through FTDI's own driver on Windows), and **Trace DMX** shows every
+  value that goes out, with its time, fixture and channel.
+
+---
+
 ## Why DJs love it
 
 <table>
@@ -97,7 +130,7 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 </td>
 <td valign="top">
 <h3>🎶 It hears the music, not just the beat</h3>
-<p>Every genre gets its own house style: techno in ice and fire, reggaeton's boom-tac, cumbia dancing on the beat and its "and" in all the fiesta's colours, a mirror ball for disco, hardstyle hammering its climaxes and isolating one twister of beams in the break, happy hardcore's rave colours and piano breaks, rock lit like a drum kit with the guitar's strums, film scores played hit by hit like an orchestra. Pop songs get verses and choruses, not fake EDM drops.</p>
+<p>Every genre gets its own house style: techno in ice and fire, reggaeton's boom-tac, cumbia dancing on the beat and its "and" in all the fiesta's colours, a mirror ball for disco, hardstyle hammering its climaxes and isolating one twister of beams in the break, happy hardcore's rave colours and piano breaks, dubstep's growl on the main heads, rock lit like a drum kit with the guitar's strums, film scores played hit by hit like an orchestra. Pop songs get verses and choruses, not fake EDM drops.</p>
 </td>
 </tr>
 <tr>
@@ -113,7 +146,7 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 <tr>
 <td valign="top">
 <h3>🎧 Plays along with your DJ software</h3>
-<p>Follows your mix live in <b>VirtualDJ</b>, <b>djay Pro</b> and <b>Mixxx</b>: which deck plays, the crossfades, the drops. Even <b>Spotify</b> tracks in djay Pro and VirtualDJ can light up (opt-in). A track loaded at the last second plays a groove on its tempo until its own show is ready.</p>
+<p>Follows your mix live in <b>VirtualDJ</b>, <b>djay Pro</b> (5 and 6) and <b>Mixxx</b>: which deck plays, the crossfades, the drops. Switch on <b>Timecode Show</b> and every track on the decks gets a show written for it, saved for the next time you play it. Even <b>Spotify</b> tracks in djay Pro and VirtualDJ can light up (opt-in). A track loaded at the last second plays a groove on its tempo until its own show is ready.</p>
 </td>
 <td valign="top">
 <h3>💻 A lighting laptop, if you want one</h3>
@@ -127,7 +160,7 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 </td>
 <td valign="top">
 <h3>🛡️ Safe by default</h3>
-<p>Flashes are capped at 4 Hz, the moving heads strobe only on the beat grid, and laser zones, keep-out zones and eye-safety rules keep beams where they belong. While you set up, a brightness limiter caps every light (and tells you it's on).</p>
+<p>Strobes come in short stretches on the beat grid, never the whole rig, and a flash limit (for example 3 Hz) caps every flash where a venue asks for one. Laser zones, keep-out zones and eye-safety rules keep beams where they belong. While you set up, a brightness limiter caps every light (and tells you it's on).</p>
 </td>
 </tr>
 <tr>

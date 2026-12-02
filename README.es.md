@@ -87,6 +87,41 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 
 ---
 
+## Novedades en 2.0
+
+La versión más grande hasta ahora. Lo más destacado:
+
+- 🎧 **Soporte para djay Pro 6.** El show en vivo sigue a **djay Pro 6** en la Mac igual que a djay Pro 5: qué
+  deck suena, en qué punto de la pista y a qué velocidad, leyendo su nuevo reloj *Time* de cada deck, muestre el
+  tiempo transcurrido o el restante. djay Pro 5 sigue funcionando.
+- 🎼 **Los shows con timecode reemplazan al Lightshow.** Un show escrito de antemano para una canción en tu set y
+  tu rig: cada parte que se oye (bombo, caja, bajo, el riff, la voz) con sus propias luces, guardado para que
+  suene igual, cuadro por cuadro, cada vez. Los washes acompañan la canción con fundidos, los golpes de toda la
+  banda pegan en todo el rig, y un violín o una voz suenan como olas lentas de luz. Actívalo para una pista, o en
+  un show en vivo para cada pista en los decks del software de DJ: la app muestra cómo se escribe paso a paso, y
+  que queda guardado para la próxima vez.
+- 📺 **Salida a pantalla LED por HDMI.** La imagen de la pantalla LED en cualquier monitor, hasta 4K, en Mac y
+  Windows. La pantalla hace strobe con las luces (también a través de la capa superpuesta de un VJ) y tiene
+  escenas nuevas: líneas y crestas para el techno, lobos, garras y púas para los estilos duros.
+- ⚡ **Strobes como los haría un operador.** Las luces hacen strobe en su propio canal de strobe, en tramos
+  cortos, un build-up sube de 1/4 a 1/32, y la capa base mantiene el bombo por debajo. El límite de flashes ahora
+  lo pones tú (Ajustes › General, o por set) para los lugares que lo piden.
+- 🎶 **Más música bien escuchada:** el dubstep por su sonido (los heads principales tocan el growl), las pistas en
+  half time a la mitad del tempo, los cambios de tempo que aceleran o frenan fuera de la grilla, un bombo de big
+  room que ya no se confunde con un breakdown, y las bandas que ya no se tocan a dos tercios de su tempo.
+- 💡 **Nuevas formas de tocar el rig:** la *cama*, moving heads barridos como láseres en una sola lámina de beams
+  sobre el público; una fila de barras móviles que toca como una sola, con figuras de tilt y el bombo como una
+  línea de luz; olas y twisters que avanzan head por head a lo largo de cada fila; los emisores blancos de los
+  RGBW tocando los looks blancos.
+- 🌙 **Empieza la noche cuando estés listo.** En Headliner el arco del show espera hasta que pulsas **Empezar
+  noche**, y el escenario y la intensidad de la tarjeta de la noche están a la vista sin abrirla.
+- 🛠️ **Para el equipo técnico:** un fixture de repuesto puede *tocar como* el modelo que reemplaza, los beams se
+  detienen en la cabina del DJ en vez de atravesarla, calibrar un head ya no sobrescribe a sus hermanos
+  calibrados de otra forma, el ENTTEC Open DMX USB funciona (con el propio driver de FTDI en Windows), y
+  **Trazar DMX** muestra cada valor que sale, con su hora, fixture y canal.
+
+---
+
 ## Por qué les encanta a los DJs
 
 <table>
@@ -107,7 +142,7 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 </td>
 <td valign="top">
 <h3>🎶 Escucha la música, no solo el beat</h3>
-<p>Cada género tiene su propio estilo: techno en hielo y fuego, el boom-tac del reggaetón, la cumbia bailando en el beat y en su "y" con todos los colores de la fiesta, una bola de espejos para el disco, el hardstyle martillando sus clímax y aislando un twister de beams en el break, los colores rave y los breaks de piano del happy hardcore, el rock iluminado como una batería con los rasgueos de la guitarra, las bandas sonoras tocadas golpe a golpe como una orquesta. Las canciones pop tienen estrofas y coros, no drops falsos de EDM.</p>
+<p>Cada género tiene su propio estilo: techno en hielo y fuego, el boom-tac del reggaetón, la cumbia bailando en el beat y en su "y" con todos los colores de la fiesta, una bola de espejos para el disco, el hardstyle martillando sus clímax y aislando un twister de beams en el break, los colores rave y los breaks de piano del happy hardcore, el growl del dubstep en los heads principales, el rock iluminado como una batería con los rasgueos de la guitarra, las bandas sonoras tocadas golpe a golpe como una orquesta. Las canciones pop tienen estrofas y coros, no drops falsos de EDM.</p>
 </td>
 </tr>
 <tr>
@@ -123,7 +158,7 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 <tr>
 <td valign="top">
 <h3>🎧 Toca junto con tu software de DJ</h3>
-<p>Sigue tu mezcla en vivo en <b>VirtualDJ</b>, <b>djay Pro</b> y <b>Mixxx</b>: qué deck suena, los crossfades, los drops. Hasta las pistas de <b>Spotify</b> en djay Pro y VirtualDJ pueden iluminarse (si lo activas). Una pista cargada en el último segundo toca un groove a su tempo hasta que su propio show esté listo.</p>
+<p>Sigue tu mezcla en vivo en <b>VirtualDJ</b>, <b>djay Pro</b> (5 y 6) y <b>Mixxx</b>: qué deck suena, los crossfades, los drops. Activa <b>Show con timecode</b> y cada pista en los decks recibe un show escrito para ella, guardado para la próxima vez que la toques. Hasta las pistas de <b>Spotify</b> en djay Pro y VirtualDJ pueden iluminarse (si lo activas). Una pista cargada en el último segundo toca un groove a su tempo hasta que su propio show esté listo.</p>
 </td>
 <td valign="top">
 <h3>💻 Una laptop de iluminación, si quieres</h3>
@@ -137,7 +172,7 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 </td>
 <td valign="top">
 <h3>🛡️ Seguro desde el inicio</h3>
-<p>Los flashes tienen un tope de 4 Hz, los moving heads solo hacen strobe sobre la cuadrícula del beat, y las zonas de láser, las zonas prohibidas y las reglas de seguridad ocular mantienen los beams donde deben estar. Mientras configuras, un limitador de brillo pone un tope a cada luz (y te avisa que está activo).</p>
+<p>Los strobes llegan en tramos cortos sobre la cuadrícula del beat, nunca en todo el rig, y un límite de flashes (por ejemplo 3 Hz) pone un tope a cada flash donde un lugar lo pide. Las zonas de láser, las zonas prohibidas y las reglas de seguridad ocular mantienen los beams donde deben estar. Mientras configuras, un limitador de brillo pone un tope a cada luz (y te avisa que está activo).</p>
 </td>
 </tr>
 <tr>
