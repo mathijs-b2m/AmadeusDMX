@@ -76,9 +76,11 @@ def _u7(v, n):
     return [(int(v) >> (7 * i)) & 127 for i in reversed(range(n))]
 
 
-def test_an_existing_midi_port_is_used_as_it_is(tmp_path):
+def test_an_existing_midi_port_is_used_as_it_is(tmp_path, monkeypatch):
     """Like the IAC bus: a port that is already there (here: a stand-in made by the test) is opened, not created."""
     rtmidi = pytest.importorskip("rtmidi")
+    monkeypatch.setattr(mixxx, "SETTINGS", [tmp_path / "Mixxx"])  # (never this computer's own Mixxx)
+    (tmp_path / "Mixxx").mkdir()
     import os
     import time
 
