@@ -245,6 +245,16 @@ MOVEMENTS = [  # the path; how heads relate to each other is the formation
         "grooves and drops, with the light steady or pulsing at random; not for calm parts.",
     ),
     (
+        "bed",
+        "Moving heads like lasers: the beams of the whole rig lie side by side in one flat fan just over the "
+        "crowd, a sheet of light, and a slow wave rolls through it while the sheet rises over the crowd and sinks "
+        "onto it, like the surface of water seen from below. Very gentle; the beams stay on, thin and open, and "
+        "every head plays along. Sync: one wave across; mirror: from the middle out; wave: two waves at once; fan: "
+        "wide; cross: the beams woven through each other. Now and then heads with a pinhole or small-dots gobo put "
+        "it in by themselves: bundles of needles, even more like lasers. Magic in haze: for intros, breakdowns, "
+        "verses and melodic grooves, aimed at the crowd; not for drops.",
+    ),
+    (
         "pendulum",
         "One side to the other per bar: the beam hangs at the end, swings through and lands on the one, dipping "
         "through the middle like a bob. Mirror: two pendulums swinging against each other. Unhurried, for grooves, "

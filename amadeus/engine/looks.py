@@ -292,7 +292,7 @@ class LooksMixin:
     def _layer(self, d: Decision, j: int) -> str | None:
         """Layering: 'base' (holds a soft glow) or 'accent' (plays the hits); None when not layered."""
         split = getattr(d, "layer_split", "none") if self.multi else "none"
-        if split == "none":
+        if split == "none" or d.movement == "bed":  # (the bed is one sheet of light: every head plays it)
             return None
         hg = self.hgroup[j]
         k, m = hg["k"], hg["m"]
@@ -307,9 +307,19 @@ class LooksMixin:
             return "accent" if self._featured(d, j) else "base"
         return None
 
+    def _bed_needles(self, d: Decision, j: int) -> list[int]:
+        """The gobos head j may put in its beam for this bed (1-based; none: an open beam). Every other pair of
+        times the bed comes back, a head whose wheel has a gobo that looks like a laser (a pinhole, a handful of
+        small dots: gobos.needles) plays it: its shaft becomes a bundle of needles. The other heads stay open."""
+        if (self._path_var(d, "bed") // 2) % 2 == 0:
+            return []
+        return self.gobo_needles[j]
+
     def _grouping(self, d: Decision) -> str:
         """How the heads' groups act in this look. A rig with one group of heads acts as one, but it can still play
         a solo: one mirrored pair lit, the rest dark (it needs two pairs at least)."""
+        if d.movement == "bed":  # one sheet of light over the whole rig
+            return "unison"
         if self.multi:
             return d.grouping
         return "solo" if d.grouping == "solo" and len(self.head_pairs) >= 2 else "unison"
@@ -697,6 +707,8 @@ class LooksMixin:
             v = stab_env(self.stab_t, self.stab_s, t)
         col = (1.0, 1.0, 1.0) if d.section == "drop" and d.intensity >= 3 else accent
         dark = self._dark_heads(d)  # heads the look keeps dark stay dark on the stabs too
+        if d.movement == "bed":  # the bed's beams stay on: a head flashing on the stabs would tear a hole in it
+            dark = dark | {e["id"] for e in self.heads}
         for eid in players or lights:
             if eid in dark:
                 continue
@@ -709,6 +721,8 @@ class LooksMixin:
 
     def _dark_heads(self, d: Decision) -> set[str]:
         """The heads this look keeps dark: all of them while the pars carry the look alone, the others in a solo."""
+        if d.movement == "bed":  # (its beams are always on)
+            return set()
         if d.head_light == "off" and self.pars:
             return {e["id"] for e in self.heads}
         if self._grouping(d) == "solo":
@@ -1063,6 +1077,9 @@ class LooksMixin:
             else:
                 col = {"base": base, "accent": accent, "white": (1.0, 1.0, 1.0), "cycle": cycle, "sides": side}[hc]
             hl = d.head_light
+            bed = role["movement"] == "bed"
+            if bed and hl != "breathe":  # the bed is a sheet of steady beams (or one breathing with the music)
+                hl = "steady"
             if hl == "off" and not self.pars:  # nothing else to carry the look: the heads keep a pulse
                 hl = "pulse"
             rest = False  # the hammer's last strobe slot before its punches: dark (else a flash just before the kick)
@@ -1150,11 +1167,16 @@ class LooksMixin:
                 )  # (a pour waits dark at the floor)
                 if run is not None and f["id"] in run[0]:  # a kick run: only the group on its kick flashes
                     st.white *= run[0][f["id"]]
-            st.fx = d.beam_fx
+            st.fx = "open" if bed else d.beam_fx  # (plain shafts of light, like a laser's)
+            needles = self._bed_needles(d, j) if bed else None
+            if needles:
+                st.fx = "gobo"
             featured = self._featured(d, j) if grouping in ("split", "solo") else None
             st.zoom = self._head_zoom(d, f["id"], role, layer, featured, progress)
             group = self.gobo_groups[j].get(d.gobo_style) or self.gobo_all[j]
             st.gobo = group[(d.phrase + bar // 4) % len(group)] - 1  # next gobo of the style every four bars
+            if needles:  # one for the whole phrase: a wheel turning would tear the sheet
+                st.gobo = needles[(self._path_var(d, "bed") // 4) % len(needles)] - 1
             st.fx_speed = 0.3 + 0.2 * max(0, min(3, d.intensity))  # calm: slow rotation, drops: fast
             st.fx_reverse = role["formation"] == "mirror" and role["side"] > 0  # mirrored heads turn opposite ways
             out[f["id"]] = st

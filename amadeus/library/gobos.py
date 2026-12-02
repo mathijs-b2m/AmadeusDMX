@@ -206,6 +206,112 @@ def encode_png(a: np.ndarray) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
+def decode_png(data: bytes) -> np.ndarray:
+    """A catalogue PNG back as light let through, 0..1 (H × W): grey or a palette, 1 to 8 bits, not interlaced
+    (what tools/build_gobos.py and encode_png write), without an imaging library."""
+    pos, chunks, idat = 8, {}, b""
+    while pos < len(data):
+        (size,), kind = struct.unpack(">I", data[pos : pos + 4]), data[pos + 4 : pos + 8]
+        body = data[pos + 8 : pos + 8 + size]
+        if kind == b"IDAT":
+            idat += body
+        else:
+            chunks[kind] = body
+        pos += 12 + size
+    w, h, bits, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
+    if colour not in (0, 3) or bits > 8 or interlace:
+        raise ValueError("not a gobo picture")
+    stride = (w * bits + 7) // 8
+    raw = np.frombuffer(zlib.decompress(idat), np.uint8).reshape(h, stride + 1)
+    rows = np.zeros((h + 1, stride + 1), np.int32)  # (a row of zeros above and a zero to the left)
+    for k in range(h):
+        kind, line = int(raw[k, 0]), raw[k, 1:].astype(np.int32)
+        up = rows[k, 1:]
+        if kind == 0:
+            out = line
+        elif kind == 2:
+            out = (line + up) & 255
+        else:  # the filters that look at the byte to the left: byte by byte
+            out = np.zeros(stride, np.int32)
+            left = corner = 0
+            for i in range(stride):
+                b = int(up[i])
+                if kind == 1:
+                    guess = left
+                elif kind == 3:
+                    guess = (left + b) // 2
+                else:
+                    pa, pb, pc = abs(b - corner), abs(left - corner), abs(left + b - 2 * corner)
+                    guess = left if pa <= pb and pa <= pc else (b if pb <= pc else corner)
+                left = out[i] = (int(line[i]) + guess) & 255
+                corner = b
+        rows[k + 1, 1:] = out
+    packed = rows[1:, 1:].astype(np.uint8)
+    px = np.unpackbits(packed, axis=1)[:, : w * bits].reshape(h, w, bits)
+    values = px @ (1 << np.arange(bits - 1, -1, -1))
+    if colour == 3:
+        table = np.frombuffer(chunks[b"PLTE"], np.uint8).reshape(-1, 3).mean(axis=1) / 255
+        return table[np.minimum(values, len(table) - 1)].astype(np.float32)
+    return (values / ((1 << bits) - 1)).astype(np.float32)
+
+
+# ---------------------------------------------------------------- needles: gobos that look like lasers
+
+NEEDLE_NAMES = r"pin ?hole|pin ?spot|needle|laser|reducer|aperture|sieve|micro|small (dot|hole|circle)|dots?\b|stars\b"
+NEEDLE_OPEN = 0.15  # at most this much of the gobo lets light through: mostly metal
+NEEDLE_HOLE = 0.02  # …through holes no bigger than this share of it each (a single hole: NEEDLE_ONE)
+NEEDLE_ONE = 0.06
+NEEDLE_ROUND = 0.5  # …and round, nearly all of them: a slit or a thin ring is a sheet, not a needle
+NEEDLE_CRISP = 0.85  # …that carry this much of the light: a grey picture or a texture glows all over
+NEEDLE_MOST = 60  # more holes than this blur into a texture
+
+
+@cache
+def needle(key: str) -> bool:
+    """Whether a gobo turns the beam into needles of light, like a laser's: one small round hole (a beam reducer)
+    or a handful of pinholes in a plate that is otherwise metal. From the picture; from the name where there is
+    none. A glass gobo never is."""
+    entry = catalog().get(key)
+    if entry is None:
+        name = key.removeprefix("name/").replace("-", " ").replace("_", " ")
+        return bool(re.search(NEEDLE_NAMES, name))
+    if entry.get("color"):
+        return False
+    from scipy import ndimage
+
+    try:
+        t = decode_png(base64.b64decode(entry["img"]))
+    except (ValueError, KeyError, struct.error, zlib.error):
+        return False
+    n = t.shape[0]
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    disc = np.hypot(x, y) < 0.94
+    lit = (t > 0.5) & disc
+    if not lit.any() or lit.sum() / disc.sum() > NEEDLE_OPEN:
+        return False
+    if t[lit].sum() < NEEDLE_CRISP * t[disc].sum():
+        return False
+    holes, count = ndimage.label(lit)
+    if count > NEEDLE_MOST:
+        return False
+    areas, rounds = [], []
+    for k, sl in enumerate(ndimage.find_objects(holes)):
+        m = holes[sl] == k + 1
+        hy, hx = y[sl][m], x[sl][m]
+        reach = np.hypot(hy - hy.mean(), hx - hx.mean()).max() + 1 / n
+        areas.append(m.sum() / disc.sum())
+        rounds.append(m.sum() * (2 / n) ** 2 / (np.pi * reach**2))
+    biggest = NEEDLE_ONE if count == 1 else NEEDLE_HOLE
+    return max(areas) <= biggest and float(np.quantile(rounds, 0.2)) >= NEEDLE_ROUND
+
+
+def needles(defn: dict) -> list[int]:
+    """The gobos of the "gobo" effect that look like lasers (1-based, like `groups`): `needle`."""
+    if fxlib.bee_eye(defn):
+        return []
+    return [i + 1 for i, key in enumerate(wheel(defn, "gobo")) if needle(key)]
+
+
 # ---------------------------------------------------------------- what a picture shows (tools/build_gobos.py)
 
 
