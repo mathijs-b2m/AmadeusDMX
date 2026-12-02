@@ -215,46 +215,57 @@ class EnttecProOutput(Output):
 
 class EnttecOpenOutput(Output):
     """ENTTEC Open DMX USB and its clones: an FTDI chip without a processor, so the computer makes the DMX signal:
-    a break, then the start code and 512 slots at 250 kbaud (8N2), over and over, from a thread of its own (the
-    fixtures expect a steady stream, not a frame now and then). One universe per interface."""
+    a break, the mark after it, then the start code and 512 slots at 250 kbaud (8N2), 25 times a second, from a
+    thread of its own (the fixtures expect a steady stream, not a frame now and then). One universe per interface.
 
-    FRAME_S = 513 * 11 / 250000  # a full frame on the wire: 22.6 ms
+    The chip is driven through FTDI's own D2XX driver when it is there (Windows installs it with the COM port
+    driver; the `ftd2xx` package), as ENTTEC's own example does, else through the serial port. Either way RTS is
+    off: with it on (pyserial's default) an Open DMX stays silent. The D2XX way came from a user's working
+    adapter (mathijs-b2m/AmadeusDMX#1)."""
+
+    FRAME_PERIOD = 0.04  # 25 frames/s: the 22.6 ms frame is out well before the next break
+    BREAK_S = 0.001  # at least 88 µs; up to 1 s is allowed
+    MAB_S = 0.0002  # the mark after the break: at least 8 µs
 
     def __init__(self, port: str = "auto", universe: int = 1, **kw):
         kw.setdefault("universes", [universe])
         super().__init__(**kw)
-        import serial  # pyserial: only needed for USB interfaces
-
         self.universe = universe
         self.port = find_enttec() if port in (None, "", "auto") else port
-        if not self.port:
-            raise SystemExit(
-                "No USB DMX interface found. Plug it in, or give its port "
-                + ("(COM3, …: Device Manager → Ports)." if sys.platform == "win32" else "(ls /dev/cu.usbserial-*).")
-            )
-        self.serial = serial.Serial(self.port, 250000, bytesize=8, parity="N", stopbits=2, timeout=0, write_timeout=0.2)
+        self.via = "D2XX"
+        self.chip = _open_d2xx(self.port)
+        if self.chip is None:
+            if not self.port:
+                raise SystemExit(
+                    "No USB DMX interface found. Plug it in, or give its port "
+                    + ("(COM3, …: Device Manager → Ports)." if sys.platform == "win32" else "(ls /dev/cu.usbserial-*).")
+                )
+            self.via, self.chip = "serial", _SerialChip(self.port)
         self._frame = bytes(513)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="open-dmx", daemon=True)
         self._thread.start()
 
     def _run(self):
+        next_frame = time.perf_counter()
         while not self._stop.is_set():
             frame = self._frame
             try:
-                self.serial.break_condition = True
-                time.sleep(0.0001)  # a break of at least 88 µs (the OS sleeps longer: fine, up to 1 s is allowed)
-                self.serial.break_condition = False
-                t0 = time.perf_counter()  # the mark after the break: the time the write takes to start
-                self.serial.write(frame)
-                self.serial.flush()
+                self.chip.brk(True)
+                time.sleep(self.BREAK_S)
+                self.chip.brk(False)
+                time.sleep(self.MAB_S)
+                self.chip.write(frame)
             except Exception:  # noqa: BLE001 - unplugged or busy: wait, keep the show running
                 self._stop.wait(0.5)
+                next_frame = time.perf_counter()
                 continue
-            # the chip still sends what it was given: the next break only after the frame is out
-            rest = self.FRAME_S + 0.002 - (time.perf_counter() - t0)
-            if rest > 0:
-                time.sleep(rest)
+            next_frame += self.FRAME_PERIOD
+            delay = next_frame - time.perf_counter()
+            if delay > 0:
+                self._stop.wait(delay)
+            else:  # fell behind (a busy computer): carry on from now, no catching up in bursts
+                next_frame = time.perf_counter()
 
     def _send(self, universes):
         data = universes.get(self.universe)
@@ -263,14 +274,108 @@ class EnttecOpenOutput(Output):
 
     def close(self):
         self._stop.set()
-        self._thread.join(timeout=0.5)
+        self._thread.join(timeout=1.0)
         try:
-            self.serial.close()
+            self.chip.close()
         except Exception:  # noqa: BLE001
             pass
 
     def describe(self):
-        return f"Open DMX USB → {self.port} (universe {self.universe})"
+        return f"Open DMX USB → {self.port or 'first one found'} via {self.via} (universe {self.universe})"
+
+
+class _SerialChip:
+    """The Open DMX through its serial port (pyserial), RTS and DTR off."""
+
+    def __init__(self, port: str):
+        import serial  # pyserial: only needed for USB interfaces
+
+        s = serial.Serial()
+        s.port, s.baudrate, s.bytesize, s.parity, s.stopbits = port, 250000, 8, "N", 2
+        s.timeout, s.write_timeout = 0, 0.2
+        s.rts = s.dtr = False  # applied as the port opens
+        s.open()
+        self.serial = s
+
+    def brk(self, on: bool):
+        self.serial.break_condition = on
+
+    def write(self, frame: bytes):
+        self.serial.write(frame)
+
+    def close(self):
+        self.serial.close()
+
+
+class _D2XXChip:
+    """The Open DMX through FTDI's D2XX driver (the `ftd2xx` package), set up as ENTTEC's example sets it up."""
+
+    def __init__(self, dev):
+        self.dev = dev
+        dev.resetDevice()
+        dev.setBaudRate(250000)
+        dev.setDataCharacteristics(8, 2, 0)  # 8 data bits, 2 stop bits, no parity
+        dev.setFlowControl(0, 0, 0)
+        dev.clrRts()
+        dev.purge()
+
+    def brk(self, on: bool):
+        if on:
+            self.dev.setBreakOn()
+        else:
+            self.dev.setBreakOff()
+
+    def write(self, frame: bytes):
+        self.dev.write(frame)
+
+    def close(self):
+        self.dev.close()
+
+
+def _open_d2xx(port: str | None):
+    """The Open DMX on `port` (or the only FTDI device, without one) through D2XX; None when the driver or the
+    package isn't there or the device can't be told apart, so the serial port is used instead."""
+    try:
+        import ftd2xx  # loads FTDI's driver library: fails where it isn't installed
+    except Exception:  # noqa: BLE001 - no package, no driver (macOS, Linux, a computer without FTDI's driver)
+        return None
+    dev = None
+    try:
+        serials = [bytes(x) for x in (ftd2xx.listDevices() or [])]
+        if not serials:
+            return None
+        wanted = _port_serial(port) if port else None
+        match = [x for x in serials if wanted and _same_serial(x, wanted)]
+        if match:
+            dev = ftd2xx.openEx(match[0])
+        elif len(serials) == 1:
+            dev = ftd2xx.open(0)  # the only FTDI device (its COM port's serial may be written differently)
+        else:
+            return None  # several FTDI devices and none matches the port: don't guess, use the port
+        return _D2XXChip(dev)
+    except Exception:  # noqa: BLE001 - busy, or the driver refused: the serial port instead
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return None
+
+
+def _port_serial(port: str) -> str | None:
+    try:
+        from serial.tools import list_ports
+
+        return next((p.serial_number for p in list_ports.comports() if p.device == port), None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _same_serial(d2xx: bytes, port_serial: str) -> bool:
+    """A D2XX serial and a COM port's: Windows writes the FTDI serial with the channel letter after it (A6008ISPA)."""
+    a = d2xx.decode(errors="ignore").strip().upper()
+    b = port_serial.strip().upper()
+    return bool(a) and (a == b or b == a + "A")
 
 
 def usb_output(s: dict, **common) -> Output:
