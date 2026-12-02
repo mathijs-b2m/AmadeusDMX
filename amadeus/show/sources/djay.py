@@ -16,6 +16,9 @@ position is the least late (the same idea as the Amadeus Link clock sync), which
 within some 10 ms. A tick that lands outside its window means the DJ jumped (seek, loop, nudge): we start
 over from there, half a second uncertain until the next tick.
 
+djay 6 has one clock per deck ('Time'), elapsed or, after a click on it, remaining: a remaining clock ticks
+when the playhead crosses the track's length minus a whole second, so with the exact length it does as well.
+
 The track's file comes from djay's own library (MediaLibrary.db in Music/djay, read only), by title and artist.
 djay only records a newly added file there once it plays; until then the file is looked up by its title in the folders
 djay's known tracks are in (and the music folders), so a track is analysed as soon as it is loaded.
@@ -53,9 +56,10 @@ BUNDLE = "com.algoriddim.djay"
 # djay's labels for its deck controls: VoiceOver's on macOS, Narrator's (UI Automation names) on Windows
 DECKS = "Decks"  # the group they are in
 ELAPSED, REMAINING, PLAY, TITLE, ARTIST = "Elapsed time", "Remaining time", "Play / Pause", "Title", "Artist"
+TIME, DURATION = "Time", "Duration"  # djay 6: one clock, elapsed or (a click on it) remaining, and the length
 VOLUME, TEMPO, SYNC, CROSSFADER = "Line volume", "Tempo", "Sync", "Crossfader"
 ACTIVE = "Active"  # a pressed play or sync button
-ELAPSED_RE = re.compile(r"Elapsed time, Deck (\d+)")
+ELAPSED_RE = re.compile(r"(?:Elapsed time|Time), Deck (\d+)")
 
 
 def label(control: str, deck: int) -> str:
@@ -92,6 +96,23 @@ def clock(text: str) -> int | None:
     return int(h or 0) * 3600 + int(mm) * 60 + int(ss)
 
 
+def position(text: str | None, length: float = 0.0, duration: str | None = None) -> float | None:
+    """A deck's clock as the second the playhead last crossed. djay 5 shows the elapsed time ('01:07' → 67.0);
+    djay 6 shows one clock that is elapsed or, after a click on it, remaining ('-02:28'). Both drop the
+    fraction, so the remaining clock turns from -02:29 to -02:28 when the playhead crosses length - 149 s:
+    from the track's exact length that is as exact as the elapsed clock. Without it, djay's whole-second
+    Duration is used, half a second added (up to half a second off then)."""
+    secs = clock(text or "")
+    if secs is None or not (text or "").strip().startswith("-"):
+        return None if secs is None else float(secs)
+    if length <= 0:
+        whole = clock(duration or "")
+        if whole is None:
+            return None
+        length = whole + 0.5
+    return max(0.0, length - secs - 1)
+
+
 def percent(text) -> float | None:
     try:
         return float(str(text).strip().rstrip("%")) / 100
@@ -105,7 +126,7 @@ class Playhead:
     def __init__(self):
         self.ticks: deque[tuple[float, float]] = deque(maxlen=KEEP)  # (seen at, position then)
         self.coarse: tuple[float, float] | None = None  # after a jump: (when, position ± 0.5 s)
-        self.label: int | None = None
+        self.label: float | None = None
         self.speed = 1.0
         self.play = False
         self.frozen = 0.0  # where it stopped (while paused)
@@ -141,13 +162,13 @@ class Playhead:
             self.rebase(t)
             self.speed = speed
 
-    def seen(self, label: int, t: float) -> str:
+    def seen(self, label: float, t: float) -> str:
         """A new label value. → "tick" (a sync point), "jump" (seek, loop) or "" (the first one)."""
         old, self.label = self.label, label
         if old is None:
             self.coarse, self.frozen = (t, label + 0.5), label + 0.5
             return ""
-        if label == old + 1:  # the playhead crossed a whole second: exact, at most LATE_S ago
+        if abs(label - old - 1) < 1e-6:  # the playhead crossed a whole second: exact, at most LATE_S ago
             if self.ticks and not -0.05 <= self.at(t) - label <= LATE_S + 0.05:
                 self.ticks.clear()  # it doesn't fit the earlier ticks: the DJ nudged or jumped meanwhile
             self.ticks.append((t, float(label)))
@@ -216,7 +237,7 @@ class Controls:
 
 
 def decks_in(labels) -> list[int]:
-    """The decks there are: those with an elapsed-time label."""
+    """The decks there are: those with a clock ('Elapsed time', djay 6: 'Time')."""
     return sorted({int(m.group(1)) for k in labels if (m := ELAPSED_RE.fullmatch(k))})
 
 
@@ -381,8 +402,8 @@ class UiaWindow(Controls):
                 print(f"  ⚠ djay: its window can't be read ({e})", flush=True)
                 self.said = True
         if not controls and not self.said:
-            print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro for Windows 5 and later "
-                  "label them for Narrator)", flush=True)  # fmt: skip
+            print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro 6 for Windows doesn't "
+                  "name its decks for Narrator: it can't be followed on Windows yet)", flush=True)  # fmt: skip
             self.said = True
         self.controls = controls
         return bool(controls)
@@ -468,7 +489,7 @@ class Djay(Source):
             for n in self.window.decks():  # what must be on time: the playhead
                 head = self.heads.setdefault(n, Playhead())
                 head.set_play(self.window.value(label(PLAY, n)) == ACTIVE, now)
-                secs = clock(self.window.value(label(ELAPSED, n)))
+                secs = self._clock(n)
                 if secs is not None and secs != head.label:
                     head.seen(secs, time.monotonic())
             if now - sent >= 0.02:  # 50 readings a second
@@ -511,17 +532,31 @@ class Djay(Source):
             info["sync"] = w.value(label(SYNC, n)) == ACTIVE
             self.heads.setdefault(n, Playhead()).set_speed(1.0 + tempo, now)
 
+    def _clock(self, n: int) -> float | None:
+        """Deck n's playhead as its clock says: djay 5's elapsed time, or djay 6's clock (either way round)."""
+        w = self.window
+        text = w.value(label(ELAPSED, n))
+        if text is None:
+            text = w.value(label(TIME, n))
+        return position(text, self.info.get(n, {}).get("length") or 0.0, w.value(label(DURATION, n)))
+
     def _guess(self, n: int, title: str, artist: str):
-        """The deck's track as far as its window tells: title, artist and its length (elapsed + remaining)."""
-        elapsed = clock(self.window.value(label(ELAPSED, n)))
-        remaining = self.window.value(label(REMAINING, n)) or ""
-        left = clock(remaining) if remaining.strip().startswith("-") else None
-        if elapsed is None or not left:
+        """The deck's track as far as its window tells: title, artist and its length (djay 6: its Duration;
+        djay 5: elapsed + remaining)."""
+        length = clock(self.window.value(label(DURATION, n)) or "")
+        if length is None:
+            elapsed = clock(self.window.value(label(ELAPSED, n)) or "")
+            remaining = self.window.value(label(REMAINING, n)) or ""
+            left = clock(remaining) if remaining.strip().startswith("-") else None
+            if elapsed is None or not left:
+                return None
+            length = elapsed + left
+        if not length:
             return None
         old = self.info.get(n, {}).get("stream")
         if old is not None and old.guess and (old.title, old.artist) == (title, artist):
             return old  # the same guess: its length as first read
-        return guessed(title, artist, float(elapsed + left))
+        return guessed(title, artist, float(length))
 
     def _reading(self, now: float):
         readings = []

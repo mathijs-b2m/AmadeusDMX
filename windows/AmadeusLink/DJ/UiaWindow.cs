@@ -112,7 +112,7 @@ sealed unsafe partial class UiaWindow : IDjayWindow<ComRef>
         }
         lock (_lock)
             _note = controls.Count == 0
-                ? "djay Pro's window shows no deck controls Amadeus Link knows (djay Pro for Windows 5 and later label them for Narrator)."
+                ? "djay Pro's window shows no deck controls Amadeus Link knows (djay Pro 6 for Windows doesn't name its decks for Narrator: it can't be followed on Windows yet)."
                 : "";
         return controls;
     }

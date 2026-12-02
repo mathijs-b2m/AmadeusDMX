@@ -28,7 +28,7 @@ async function load() {
   $("width").value = rig.stage.width_m ?? 6; $("ceiling").value = rig.stage.ceiling_m ?? 4.5; $("depth").value = rig.stage.room_depth_m ?? 6;
   $("outdoor").checked = !!rig.stage.outdoor;
   $("master").value = rig.safety.master ?? 1; $("masterVal").textContent = Math.round($("master").value * 100) + "%";
-  $("strobe").checked = !!rig.safety.allow_fast_strobe;
+  $("strobe").checked = !!rig.safety.limit_flashes;
   $("strobeFree").checked = !!rig.safety.strobe_free;
   render(); msg("");
   } catch (e) {
@@ -134,7 +134,7 @@ function showOutput() {
   $("outNote").textContent = {
     artnet: "Art-Net: the node's IP (or a broadcast like 2.255.255.255). Universe 1 = the node's first port.",
     sacn: "sACN: leave the IP empty for multicast (most nodes), or give one node's IP. Set the node's input protocol to sACN (Showtec NET-2: in its menu or web page).",
-    enttec_pro: "USB: ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces. One universe per interface.",
+    enttec_pro: "USB: ENTTEC DMX USB Pro / Pro Mk2, DMXking ultraDMX, Eurolite USB-DMX512-PRO and other Pro-compatible interfaces, or an ENTTEC Open DMX USB. One universe per interface.",
   }[t];
 }
 $("outType").onchange = showOutput;
@@ -163,7 +163,9 @@ function collect() {
     rig.output = { type: "enttec_pro", port: $("usbPort").value, universe: +$("usbUni").value || 1 };
   }
   rig.stage = { ...rig.stage, width_m: +$("width").value, ceiling_m: +$("ceiling").value, room_depth_m: +$("depth").value, outdoor: $("outdoor").checked };
-  rig.safety = { ...rig.safety, master: +$("master").value, allow_fast_strobe: $("strobe").checked, strobe_free: $("strobeFree").checked };
+  const { allow_fast_strobe, limit_flashes, ...safety } = rig.safety;  // (unticked: the apps' setting decides)
+  rig.safety = { ...safety, master: +$("master").value, strobe_free: $("strobeFree").checked,
+                 ...($("strobe").checked ? { limit_flashes: true, max_flash_hz: 4 } : {}) };
 }
 $("save").onclick = async () => {
   collect();

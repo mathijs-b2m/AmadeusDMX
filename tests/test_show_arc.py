@@ -25,7 +25,7 @@ NIGHT = [
 def run_night(arc: ShowArc, hours: float, night=NIGHT, step: float = 10.0) -> list[tuple[float, str]]:
     """Play a night of this length through the arc; (share, stage) every time the stage changes."""
     length = hours * 3600
-    arc.control({"length_s": length}, now=0.0)
+    arc.control({"event": "club", "level": 2, "length_s": length, "start": True}, now=0.0)
     seen, t = [], 0.0
     while t < length:
         share = t / length
@@ -70,7 +70,7 @@ def test_a_picked_stage_stays_outside_its_part_of_the_night(tmp_path):
     """The operator picks the finale early in the night (its place is late): it is played, not undone at once;
     the music moves on from it in its own time, and the night's own detection takes over from there."""
     arc = ShowArc(load_rig(RIG), tmp_path / "arc.json", now=0.0)
-    arc.control({"length_s": 4 * 3600}, now=0.0)
+    arc.control({"event": "club", "length_s": 4 * 3600, "start": True}, now=0.0)
     playing = SimpleNamespace(intensity=2, section="groove")
     for t in range(0, 9000, 10):  # 2.5 h in: building the floor
         arc.observe(float(t), playing, 126)
@@ -109,6 +109,7 @@ def test_half_and_double_time_are_not_hotter():
 
 def test_operator_takes_over_and_gives_back(tmp_path):
     arc = ShowArc(load_rig(RIG), tmp_path / "arc.json", now=0.0)
+    arc.control({"start": True}, now=0.0)
     arc.observe(0.0, SimpleNamespace(intensity=1, section="groove"), 120)
     arc.control({"knob": {"intensity": 0.2}, "stage": "peak", "lock": True}, now=1.0)
     assert arc.values["intensity"] == 0.2 and STAGE_KEYS[arc.stage] == "peak" and arc.locked
@@ -316,7 +317,7 @@ def test_surprises_stay_in_the_box_until_a_moment(tmp_path):
 def test_a_stage_you_pick_applies_at_once_and_small_drops_reveal_nothing(tmp_path):
     rig = load_rig(RIG)
     arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
-    arc.control({"event": "wedding", "stage": "peak"}, now=0.0)
+    arc.control({"event": "wedding", "level": 2, "start": True, "stage": "peak"}, now=0.0)
     arc.control({"stage": "warmup"}, now=1.0)
     assert arc.values == pytest.approx(arc._targets(arc.heat(), 1.0))  # no minutes-long crossfade from the peak
     n = len(arc.groups)
@@ -355,7 +356,8 @@ def test_a_festival_plays_harder_than_a_club(tmp_path):
     from amadeus.show.arc import EVENTS, KNOBS
 
     club, fest = (ShowArc(load_rig(RIG), tmp_path / f"{e}.json", now=0.0) for e in ("club", "festival"))
-    fest.control({"event": "festival"}, now=0.0)
+    club.control({"event": "club", "start": True}, now=0.0)
+    fest.control({"event": "festival", "start": True}, now=0.0)
     for stage in STAGE_KEYS:
         for arc in (club, fest):
             arc.control({"stage": stage, "lock": True}, now=1.0)
@@ -561,3 +563,52 @@ def test_a_strobing_head_is_never_smoothed_and_holds_steady_without_flashes(tmp_
     states = {head: State(dimmer=1.0, strobe_hz=4.0, gate=0.0)}
     arc.apply(states, None, 0.0, 0.025)
     assert states[head].lit > 0 and states[head].strobe_hz == 0  # flashes down: a steady beam instead of the strobe
+
+
+def test_the_night_waits_for_the_operator_to_start_it(tmp_path, capsys):
+    """Switched on, the arc stands by: a festival's headliner at level 3, no clock, and the music moves it
+    nowhere. Start Night puts it in the first stage with the clock running; from there the music decides."""
+    rig = load_rig(RIG)
+    arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
+    snap = arc.snapshot(0.0)
+    assert (snap["event"], snap["stage"], snap["level"]) == ("festival", "finale", 3)
+    assert dict(snap["stages"])["finale"] == "Headliner"
+    assert not snap["running"] and snap["elapsed"] is None
+    quiet = SimpleNamespace(intensity=0, section="intro")
+    for t in range(0, 3 * 3600, 10):  # hours of the calmest music: still the headliner, still no clock
+        arc.observe(float(t), quiet, 118)
+    assert STAGE_KEYS[arc.stage] == "finale" and arc.started is None
+    assert arc.values["groups"] == 1.0 and arc.values["movement"] == 1.0  # the show in full
+
+    arc.control({"stage": "peak", "lock": True}, now=11000.0)  # another stage to stand by in: no night starts
+    assert STAGE_KEYS[arc.stage] == "peak" and arc.started is None and not arc.locked and not arc.picked
+    arc.save(11000.0)
+    again = ShowArc(rig, tmp_path / "arc.json", now=11001.0)  # (an engine restart stands by in it too)
+    assert STAGE_KEYS[again.stage] == "peak" and again.started is None
+
+    capsys.readouterr()
+    arc.control({"start": True}, now=12000.0)
+    snap = arc.snapshot(12060.0)
+    assert snap["running"] and snap["stage"] == "warmup" and snap["elapsed"] == 60.0
+    assert "starts in Gates Open" in capsys.readouterr().out  # (said in the engine's log)
+    arc.control({"start": True}, now=12500.0)  # (a second Start is not a new night)
+    assert arc.started == 12000.0
+    hot = SimpleNamespace(intensity=3, section="drop")
+    for t in range(12000, 12000 + 3600, 10):
+        arc.observe(float(t), hot, 130)
+    assert STAGE_KEYS[arc.stage] != "warmup"  # the music decides again
+
+    arc.control({"reset": True}, now=16000.0)  # the night ended: standing by in the headliner again
+    snap = arc.snapshot(16000.0)
+    assert not snap["running"] and snap["stage"] == "finale" and snap["elapsed"] is None
+
+
+def test_last_nights_night_is_over(tmp_path):
+    """A started night the music left hours ago is not carried on: the arc stands by again."""
+    rig = load_rig(RIG)
+    arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
+    arc.control({"start": True}, now=0.0)
+    playing = SimpleNamespace(intensity=2, section="groove")
+    arc.observe(10.0, playing, 126)
+    arc.observe(10.0 + 3 * 3600, playing, 126)
+    assert arc.started is None and STAGE_KEYS[arc.stage] == "finale"

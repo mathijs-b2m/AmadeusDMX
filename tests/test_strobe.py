@@ -92,7 +92,7 @@ def test_the_strobe_channel_flashes_and_the_dimmer_stays_open(monkeypatch):
 FX1 = _defn({"attr": "dimmer"}, {"attr": "strobe", "default": 0, "strobe_range": [11, 255]})
 
 
-@pytest.mark.parametrize("hz", [2.0, 3.0, 4.0, 8.5, 10.0])
+@pytest.mark.parametrize("hz", [2.0, 3.0, 4.0, 5.0, 6.0])
 def test_a_beat_flash_plays_on_the_dimmer_and_the_strobe_channel_stays_closed(monkeypatch, hz):
     on = _patch(monkeypatch, FX1, {"h": State(dimmer=0.8, strobe_hz=hz, gate=1.0)})
     off = _patch(monkeypatch, FX1, {"h": State(dimmer=0.8, strobe_hz=hz, gate=0.0)})
@@ -105,15 +105,16 @@ def test_a_real_fast_strobe_uses_the_strobe_channel(monkeypatch):
     assert buf[DIM] == round(0.8 * 255) and 11 <= buf[SHUTTER] <= 255
 
 
-def test_every_flash_the_shows_play_is_slow_enough_for_the_dimmer():
-    from amadeus.engine import looks
-
-    assert looks.FAST_STROBE_HZ <= strobe.DIMMER_FLASH_HZ
+@pytest.mark.parametrize("bpm", [90, 128, 150, 174])
+def test_sixteenths_and_thirty_seconds_strobe_on_the_channel_eighths_on_the_dimmer(bpm):
+    beat = 60 / bpm
+    assert not strobe.on_channel(2 / beat) and strobe.on_channel(4 / beat + 0.01) and strobe.on_channel(8 / beat)
+    assert strobe.dimmer_div(8, beat) / beat <= strobe.DIMMER_MAX_HZ  # (a dimmer plays them slower)
 
 
 def test_a_drops_head_strobe_gates_the_dimmer_exactly_on_the_beat(track, monkeypatch):
     rig = load_rig(SETS[0])
-    rig["safety"].update(max_flash_hz=4.0, allow_fast_strobe=False, strobe_free=False)
+    rig["safety"].update(max_flash_hz=4.0, limit_flashes=True, strobe_free=False)
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     drop = next(d for d in plan if d.section == "drop")
     plan = [replace(d, head_light="strobe", grouping="unison", layer_split="none") if d is drop else d for d in plan]
@@ -210,7 +211,7 @@ def _strobing_show(track, path, **safety):
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
 def test_every_strobe_channel_plays_within_the_flash_limit(track, path):
     e, rig, drop = _strobing_show(track, path)
-    limit = e._head_strobe_hz()  # (allow_fast_strobe: faster)
+    limit = 8 / e._beat_s()  # (no flash limit: up to 1/32 notes, on the strobe channel)
     rate = e.head_strobe_rate(drop)
     assert 0 < rate <= limit
     for t in np.arange(drop.start + 1.0, min(drop.end - 1.0, drop.start + 3.0), 1 / 40):

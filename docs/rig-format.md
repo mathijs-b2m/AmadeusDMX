@@ -32,7 +32,7 @@ every fixture hangs.
   "description": "My gear",
   "artnet": {"ip": "2.0.0.10", "port": 6454, "fps": 40},
   "output": {"type": "sacn"},
-  "safety": {"max_flash_hz": 4, "master": 1.0, "allow_fast_strobe": false},
+  "safety": {"max_flash_hz": 4, "master": 1.0},
   "director": "openai",
   "fixtures": [
     {"id": "fuze1", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 1,
@@ -43,9 +43,10 @@ every fixture hangs.
 
 Per fixture: `id`, `fixture` (the library key, `fixtures/<brand>/<model>.json`), `mode`, `universe`, `address`,
 and calibration (`pan_invert`, `tilt_invert`, `pan_home_deg`, `tilt_home_deg`, …). `output` is optional (absent:
-Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. `safety.allow_fast_strobe` lets snare rolls and fills flash on
-every hit, faster than `max_flash_hz` (each light at most 10 Hz, the lights taking turns); `safety.strobe_free` leaves out every
-flash (`amadeus/engine/rolls.py`). `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
+Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. There is no flash limit unless one is switched on: in the apps' Settings ›
+General for every set (`config/flash-limit.json`), or by a set itself with `safety.limit_flashes: true` (then no light flashes
+faster than its `max_flash_hz`; see [safety.md](safety.md)). `safety.strobe_free` leaves out every flash
+(`amadeus/engine/rolls.py`). (`allow_fast_strobe`, from before, is no longer read.) `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
 machines make the room ([fixture-catalog.md](fixture-catalog.md)).
 
 ## The rig file
@@ -168,6 +169,13 @@ other plays wherever the director aims. The rig editor sets it per truss (Lights
 
 Coordinates are metres: `x` across the stage (a fixture's `x` is a fraction of `stage.width_m`, a truss's `x_m`
 is metres), `y` towards the audience (0 = the stage's front edge, the back is negative), `z` height.
+
+**Rows of tilting bars.** Tilting bars (one tilt motor for the whole bar) of one model, side by side across the
+room at one depth and height, are one row: a group of heads of its own, played as one line of cells with tilt
+figures bar by bar. None of a row of three or more (or of a row that reaches away from the side walls) is a wall
+uplighter. A standing row points low over the floor into the room or up over the stage: `"bar_aim": "audience"` or
+`"up"` on a bar (the row takes its first bar's). Without it the row's place decides: in front of a DJ on the floor
+(`dj_floor`) it plays into the room, else up.
 
 A placement's fields: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (turned counter-clockwise
 seen from above), `aim` (`[azimuth°, elevation°]`, fixtures without motors), and on a truss `truss`,

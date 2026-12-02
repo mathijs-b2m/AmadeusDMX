@@ -1,6 +1,7 @@
 // The show arc's status as the engine sends it (a frame from amadeus/show/arc.py) decodes in full.
 import Foundation
 import Testing
+import simd
 
 @testable import AmadeusKit
 
@@ -68,4 +69,29 @@ import Testing
     #expect(f.bee.count == 2 && f.bee[0] == BeeState(turns: -0.25, lit: [1, 0, 1]) && f.bee[1] == nil)
     let hello = #"{"id": "big1", "kind": "head", "pos": [1, 2, 4], "lenses": 19}"#
     #expect(try JSONDecoder().decode(FixtureInfo.self, from: Data(hello.utf8)).lenses == 19)
+}
+
+@Test func aBeamStopsOnTheBooth() throws {
+    let st = try JSONDecoder().decode(Stage.self, from: Data(#"{"width_m": 6}"#.utf8))
+    var room = Room(stage: st, fixtures: [])
+    room.solids = [([2.2, -0.8, 0], [3.8, -0.2, 0.85])]
+    // a head behind the booth aiming at the floor just in front of it: it lights the booth top, not the floor
+    let d = simd_normalize(SIMD3<Float>(0, 0.9, -2.7))
+    let hit = room.hit([3, -1.0, 2.7], d)
+    #expect(hit.surface == Room.Surface.solid(SIMD3<Float>(0, 0, 1)))
+    #expect(abs(hit.t - (2.7 - 0.85) / 2.7 * simd_length(SIMD3<Float>(0, 0.9, -2.7))) < 1e-3)
+    // past the booth's side it still reaches the floor
+    #expect(room.hit([1, -1.0, 2.7], d).surface == .floor)
+    // a fixture inside the box (on its front) is not stopped by it
+    #expect(room.hit([3, -0.5, 0.5], [0, 1, 0]).surface == .front)
+}
+
+@Test func theNightWaitsUntilItIsStarted() throws {
+    let base = #"{"on": true, "length": 14400, "stage": "finale", "stages": [["finale", "Headliner"]], "event": "festival", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2"#
+    let older = try JSONDecoder().decode(ArcStatus.self, from: Data((base + "}").utf8))
+    #expect(older.running == nil && !older.standingBy)  // an older engine: its night starts with the music
+    let waiting = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": false, "elapsed": null}"#).utf8))
+    #expect(waiting.standingBy && waiting.remaining == nil && waiting.stageName == "Headliner")
+    let started = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": true, "elapsed": 60}"#).utf8))
+    #expect(!started.standingBy && started.remaining == 14340)
 }

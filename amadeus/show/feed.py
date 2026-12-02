@@ -19,9 +19,10 @@ import numpy as np
 
 from amadeus.audio.model import Analysis
 from amadeus.director import Decision
-from amadeus.dmx import limiter
+from amadeus.dmx import flashlimit, limiter
 from amadeus.engine.engine import program_of
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.rig import geometry
 from amadeus.rig.trusses import screen_pixels
 
@@ -92,7 +93,7 @@ def hello(
             "trusses": rig.get("trusses", []),
             "zones": [z for z in rig.get("zones", []) if z.get("enabled", True)],
             "plan": [asdict(d) for d in plan],
-            "max_flash_hz": rig["safety"]["max_flash_hz"],
+            "max_flash_hz": flashlimit.limit(rig["safety"]) or strobe.DIMMER_MAX_HZ,
             "energy": energy_curve(a),
             "screen": bool(rig.get("screen")),
             "screen_px": list(px) if (px := screen_pixels(rig)) else None,  # the wall's pixels: its shape

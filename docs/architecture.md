@@ -46,9 +46,11 @@ plan, the rig and the engine's code.
 
 ## Safety layers
 
-1. **Flashes:** one rate-limited timeline (`safety.max_flash_hz`); a snare roll's flashes keep to the same limit
-   unless `safety.allow_fast_strobe` (then every hit, at most 10 Hz per light);
-   `safety.strobe_free` leaves them all out. Flashes on the beat grid (up to 10 Hz, every rate the shows play) gate the dimmer, exactly on the beat; only a faster, real strobe plays on the fixture's own strobe channel (`library/strobe.py`).
+1. **Flashes:** no limit unless the flash limit is on (`dmx/flashlimit.py`: the apps' Settings › General, or a set's
+   `safety.limit_flashes` with its `max_flash_hz`); then a snare roll, the strobes and every light's flashes keep to it.
+   `safety.strobe_free` leaves them all out. Flashes on the beat grid up to 6 Hz (the kick, 1/4 and 1/8 notes) gate the
+   dimmer, exactly on the beat; a faster, real strobe (1/16 and 1/32 notes, the gentle strobe: `engine/strobing.py`) plays
+   on the fixture's own strobe channel (`library/strobe.py`), a light without one at most 10 Hz on its dimmer.
 2. **Zones:** keep-out zones stop the head motors before a beam reaches them.
 3. **Laser guard** (`engine/lasers.py`), last in every frame: raises or shrinks a pattern, or blanks the
    laser, so no modelled beam enters a laser zone; with real lights and no laser zone, lasers stay dark.

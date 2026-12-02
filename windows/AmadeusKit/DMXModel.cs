@@ -200,6 +200,12 @@ public sealed class DMXModel : Observable
     /// Saves your devices, then the set's mapping. True when both were saved (the sets should be read again).
     public async Task<bool> Save(SetupAPI api, bool showRunning)
     {
+        // the set was never read (the engine wasn't answering): saving would send a set without its fixtures
+        if (!_layout.ContainsKey("fixtures"))
+        {
+            Message = L("The set isn't loaded yet: wait for the engine to start, then save again.");
+            return false;
+        }
         Saving = true;
         try
         {

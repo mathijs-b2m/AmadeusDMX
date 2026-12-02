@@ -177,6 +177,21 @@ function camera(W, H) {
   };
 }
 
+// what stands in the room and stops a beam (the DJ booth, its riser): [lo, hi] boxes, set as the scenery is drawn
+let solids = [];
+
+// where a ray enters the box lo..hi: [t, "floor" for its top, else "wall"], or null (misses, or starts inside)
+function enterBox(lo, hi, pos, d) {
+  let tIn = -Infinity, tOut = Infinity, axis = -1;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(d[i]) < 1e-6) { if (pos[i] < lo[i] || pos[i] > hi[i]) return null; continue; }
+    const a = (lo[i] - pos[i]) / d[i], b = (hi[i] - pos[i]) / d[i];
+    if (Math.min(a, b) > tIn) { tIn = Math.min(a, b); axis = i; }
+    tOut = Math.min(tOut, Math.max(a, b));
+  }
+  return tIn > 0 && tIn <= tOut ? [tIn, axis === 2 && d[2] < 0 ? "floor" : "wall"] : null;
+}
+
 function beamEnd(pos, d, st, nearCam = 4) {
   // the room: floor, ceiling, far wall (audience side), back wall and side walls: beams stop where they would
   const W = st.width_m, depth = st.room_depth_m || 6, side = Math.max(0, ((st.room_width_m || W + 4) - W) / 2);
@@ -189,6 +204,7 @@ function beamEnd(pos, d, st, nearCam = 4) {
   if (d[1] < -1e-3) hits.push([(Math.min(-2.5, show.ext?.back ?? -2.5) - pos[1]) / d[1], "wall"]);
   if (d[0] > 1e-3) hits.push([(W + side - pos[0]) / d[0], "wall"]);
   if (d[0] < -1e-3) hits.push([(-side - pos[0]) / d[0], "wall"]);
+  for (const [lo, hi] of solids) { const h = enterBox(lo, hi, pos, d); if (h) hits.push(h); }
   const [t, surf] = hits.reduce((a, b) => (b[0] < a[0] ? b : a), [12, "air"]);
   return { p: [pos[0] + d[0] * t, pos[1] + d[1] * t, pos[2] + d[2] * t], t, surf };
 }
@@ -327,6 +343,7 @@ function drawScenery(P, st) {
   // deck or riser and a lower, narrower console; bh the console's height
   const onFloor = !!st.dj_floor;
   let by = st.dj_y_m ?? -1.3, bz = 0;
+  solids = [];
   if (big) {
     const back = Math.min(-3, (show.ext?.back ?? -6) + 1.0);
     const ry = st.dj_y_m != null ? st.dj_y_m + 0.4 : Math.max(back + 0.5, -4.5), rd = 2.2, rw = Math.min(5, st.width_m * 0.3);
@@ -334,6 +351,7 @@ function drawScenery(P, st) {
     if (!onFloor) {
       box(-0.5, st.width_m + 0.5, back, -0.2, 0, 0.15, "#0c0d12", "#101219", "#1d2029");       // stage deck
       box(cx - rw / 2, cx + rw / 2, ry - rd, ry, 0.15, 0.95, "#11131a", "#161922", "#262a35");  // DJ riser
+      solids.push([[cx - rw / 2, ry - rd, 0.15], [cx + rw / 2, ry, 0.95]]);
       bz = 0.95;
     }
   }
@@ -345,6 +363,7 @@ function drawScenery(P, st) {
   if (hp) { ctx.fillStyle = "#07080b"; ctx.beginPath(); ctx.arc(hp[0], hp[1], 0.12 * hp[3], 0, 7); ctx.fill(); }
   // the booth: a table with a front panel, decks on top with a few lit controls
   box(cx - bw / 2, cx + bw / 2, by - 0.7, by, bz, bz + bh, "#14161e", "#1b1e28", "#2a2e3a");
+  solids.push([[cx - bw / 2, by - 0.7, bz], [cx + bw / 2, by, bz + bh]]);  // beams stop on it, not the floor past it
   for (const off of [-0.55, 0, 0.55]) {
     const w = off === 0 ? 0.35 : 0.42;
     box(cx + off * (bw / 2.4) - w / 2, cx + off * (bw / 2.4) + w / 2, by - 0.55, by - 0.12, bz + bh, bz + bh + 0.05,

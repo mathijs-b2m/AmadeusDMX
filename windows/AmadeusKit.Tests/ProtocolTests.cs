@@ -35,6 +35,20 @@ public class ProtocolTests
         Assert.True(f.Lite && f.Fx.Length == 0);
     }
 
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void TheNightWaitsUntilItIsStarted()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "finale", "stages": [["finale", "Headliner"]], "event": "festival", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        var older = Arc(head + "}");
+        Assert.True(older.Running is null && !older.StandingBy);  // an older engine: its night starts with the music
+        var waiting = Arc(head + """, "running": false, "elapsed": null}""");
+        Assert.True(waiting.Running == false && waiting.StandingBy && waiting.Remaining is null && waiting.StageName == "Headliner");
+        var started = Arc(head + """, "running": true, "elapsed": 60}""");
+        Assert.True(started.Running == true && !started.StandingBy && started.Remaining == 14340);
+    }
+
     [Fact]
     public void OutdoorStageRoundTrips()
     {

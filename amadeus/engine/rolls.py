@@ -5,13 +5,15 @@ blackout as long as the music's own pause, and everything hits on the downbeat.
 
 The analysis finds the roll, its hits and its steps (amadeus/audio/rolls.py: quarters, eighths, sixteenths,
 thirty-seconds, or a fill's own rhythm). The flashes land on those hits, never a free-running strobe, and stay
-within the set's flash limit:
+within the flash limit when it is on:
 
-- `safety.max_flash_hz` (4 Hz): the whole rig flashes together at most this often, so a fast roll is played
-  on the hits of the finest beat subdivision that fits (at 128 BPM: the quarter notes) and builds with lights
-  and brightness.
-- `safety.allow_fast_strobe`: every hit flashes. Each light flashes at most FAST_FLASH_HZ, so on the fastest
-  hits the lights take turns: the rig shows the roll's speed without one light chopping faster than that.
+- No flash limit (the default): every hit flashes. Each light flashes at most FAST_FLASH_HZ on its dimmer, so on
+  the fastest hits the lights take turns: the rig shows the roll's speed without one light chopping faster than
+  that. On the roll's 1/16 and 1/32 steps a light with a strobe channel strobes on it instead, at the roll's speed,
+  its dimmer open (engine/strobing.py): a real strobe at the top of the build.
+- The flash limit on (dmx/flashlimit.py, e.g. 4 Hz): the whole rig flashes together at most this often, so a fast
+  roll is played on the hits of the finest beat subdivision that fits (at 128 BPM: the quarter notes) and builds
+  with lights and brightness.
 - `safety.strobe_free`: no flashing at all. A roll is played as steps: each faster step lifts more lights to a
   steady, brighter white (a fill is left to the look). (The strobe fixtures stay dark and the flashes on the
   big hits are left out.)
@@ -26,6 +28,7 @@ import numpy as np
 
 from amadeus.engine.state import State
 from amadeus.engine.timing import _release
+from amadeus.library import strobe
 from amadeus.rig import sections
 
 STEP = {1: 0, 2: 1, 4: 2, 8: 3}  # hits per beat → the roll's step
@@ -35,7 +38,8 @@ DUTY = (0.2, 0.3, 0.4, 0.5)  # …and how much of the time to a light's next fla
 FLASH_S = (0.025, 0.12)  # a flash lasts at least / at most this long
 STEADY = 0.6  # strobe-free: a step's lights hold this share of its level
 UNDER = 0.5  # the lights not flashing yet keep their look at this share, so the flashes read
-FAST_FLASH_HZ = 10.0  # allow_fast_strobe: the most one light flashes per second
+FAST_FLASH_HZ = 10.0  # no flash limit: the most one light flashes per second on its dimmer
+CHANNEL_STEP = 2  # from this step (1/16 notes) a light with a strobe channel strobes on it
 EVERY = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0)  # flash spacings in beats: subdivisions of the beat, or every 2 or 4
 ON_SLOT_S = 0.04  # within the flash limit: a hit within this of a slot of the spacing that fits
 FILL_DROP_BEATS = 8  # a roll that ends at most this long before a drop the plan plays as one is its roll
@@ -80,8 +84,8 @@ class RollsMixin:
             if near:
                 self.pause_before[near[0]] = float(start)
         self.strobe_free = bool(safety.get("strobe_free", False))
-        self.fast_strobe = bool(safety.get("allow_fast_strobe", False)) and not self.strobe_free
-        self.roll_hz = float(safety.get("max_flash_hz", 4.0))
+        self.fast_strobe = strobe.fast(safety)
+        self.roll_hz = strobe.flash_hz(safety) or 1.0
         # who flashes first: the strobes (made for it), then the rest spread over the rig, mirrored pairs as one
         strobes = [e["id"] for e in rig["elements"] if e["kind"] == "strobe"]
         pairs = sections.parts(self.sections, math.inf, [e["id"] for e in self.pars + self.heads])
@@ -126,7 +130,7 @@ class RollsMixin:
         master = float(self.rig["safety"]["master"])
         if self.fast_strobe:
             played = times
-        else:  # the rig together within max_flash_hz: the hits on the finest spacing that fits, at least 1/hz apart
+        else:  # the rig together within the flash limit: the hits on the finest spacing that fits, at least 1/hz apart
             played, prev = [], -1e9
             for x in times:
                 j, phase, period = self.beat_info(float(x))
@@ -194,12 +198,25 @@ class RollsMixin:
         flashes = self.roll_flashes(t)
         if flashes is None:
             return
+        step, r = self._step_at(t), self._roll_at(t)
+        channel = None  # the roll's 1/16 and 1/32 steps: a real strobe on the strobe channels, at the roll's speed
+        if self.fast_strobe and step >= CHANNEL_STEP and t >= r.start:
+            j = min(self.beat_info(t + 0.03)[0], len(self.roll_div) - 1)
+            channel = int(self.roll_div[j]) / self._beat_s()
+        level = LEVEL[step] * float(self.rig["safety"]["master"])
+        reach = getattr(self, "strobe_reach", {})
+        joined = set(self._roll_players(step)) if channel else set()
+        base = getattr(self, "strobe_base", set()) if channel else set()
         for eid, s in states.items():
-            if eid in skip:
+            if eid in skip or eid in base:  # (the real strobe: the base layer keeps the kick under it)
                 continue
-            if eid in flashes:
-                s.dimmer, s.white = flashes[eid], flashes[eid]
+            if eid in flashes or (eid in joined and eid in reach):
                 s.r, s.g, s.b = 1.0, 1.0, 1.0
+                if channel and eid in reach:
+                    s.dimmer = s.white = level  # open, the channel strobing; its hits, should the channel not
+                    s.strobe_hz, s.gate = channel, (flashes.get(eid, 0.0) / level if level > 0 else 0.0)
+                    continue
+                s.dimmer, s.white = flashes[eid], flashes[eid]
                 s.strobe_hz, s.gate = 0.0, 1.0  # the hits of the roll, one by one: on the dimmer, exactly on them
             elif eid in self.roll_strobes:
                 s.dimmer, s.white = 0.0, 0.0

@@ -136,7 +136,7 @@ def _ons(ts, x, threshold=0.2):
 
 def test_the_roll_flashes_on_its_hits_within_the_flash_limit(rolled):
     a, first, drop = rolled
-    e, rig = _engine(a, allow_fast_strobe=False)
+    e, rig = _engine(a, limit_flashes=True)
     ts = np.arange(a.beats[first] - 0.2, drop - 60 / 128, 1 / FPS)
     tr = _flashes(e, ts)
     max_hz = rig["safety"]["max_flash_hz"]
@@ -151,7 +151,7 @@ def test_the_roll_flashes_on_its_hits_within_the_flash_limit(rolled):
 
 def test_more_lights_flash_brighter_as_the_roll_speeds_up(rolled):
     a, first, drop = rolled
-    e, rig = _engine(a, path=next(p for p in SETS if p.stem == "concert60"))
+    e, rig = _engine(a, path=next(p for p in SETS if p.stem == "concert60"), limit_flashes=True)
     period = 60 / 128
     ts = np.array([a.beats[first + k] + 0.01 for k in (0, 16, 24, 28)])  # each step, just after a hit
     lit = [row[row > 0] for row in _flashes(e, ts)]
@@ -165,7 +165,7 @@ def test_more_lights_flash_brighter_as_the_roll_speeds_up(rolled):
 
 def test_with_fast_strobe_the_lights_take_turns_on_the_fast_hits(rolled):
     a, first, drop = rolled
-    e, rig = _engine(a, path=next(p for p in SETS if p.stem == "concert60"), allow_fast_strobe=True)
+    e, rig = _engine(a, path=next(p for p in SETS if p.stem == "concert60"), limit_flashes=False)
     t0 = float(a.beats[first + 28])  # the thirty-seconds (until the heads move in black to the drop's picture)
     ts = np.arange(t0 - 0.01, drop - 2 * 60 / 128 - 0.01, 1 / FPS)
     tr = _flashes(e, ts)
@@ -188,7 +188,7 @@ def test_with_fast_strobe_every_hit_flashes_where_it_is_heard(rolled):
             if a.roll[j] <= 4
         ]
     )
-    e, rig = _engine(replace(a, roll_hits=np.c_[hits, np.ones(len(hits))]), allow_fast_strobe=True)
+    e, rig = _engine(replace(a, roll_hits=np.c_[hits, np.ones(len(hits))]), limit_flashes=False)
     ts = np.arange(a.beats[first] - 0.1, drop - 2 * 60 / 128 - 0.01, 1 / FPS)  # (before the heads move in black)
     tr = _flashes(e, ts)
     rig_on = _ons(ts, tr.max(axis=1), threshold=0.05)
@@ -207,7 +207,7 @@ def test_a_fill_flashes_on_its_hits(rolled):
     roll[j : j + 2] = 4
     hits = np.array([a.beats[j] + x * 60 / 128 for x in (0.0, 0.31, 0.5, 1.0, 1.32, 1.5, 1.79)])
     b = replace(a, roll=roll, roll_hits=np.c_[hits, np.ones(len(hits))], pauses=None)
-    e, rig = _engine(b, allow_fast_strobe=True)
+    e, rig = _engine(b, limit_flashes=False)
     assert len(e.rolls) == 1 and e.rolls[0].drop is None
     ts = np.arange(hits[0] - 0.1, a.beats[j + 2], 1 / FPS)
     rig_on = _ons(ts, _flashes(e, ts).max(axis=1), threshold=0.05)

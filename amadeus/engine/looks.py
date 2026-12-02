@@ -9,6 +9,7 @@ import numpy as np
 
 from amadeus.director import Decision
 from amadeus.director.vocabulary import PALETTES
+from amadeus.engine import strobing
 from amadeus.engine.state import State
 from amadeus.engine.timing import (
     BREAK_FROM,
@@ -27,6 +28,7 @@ from amadeus.engine.timing import (
     stab_env,
 )
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.rig import sections
 
 XFADE = 0.6  # seconds of crossfade between scenes at phrase boundaries
@@ -78,13 +80,15 @@ BLOCK_BARS = 4  # in energetic parts the group's kick pattern and the accent rol
 CAMERA_UNITS = 4  # the heads playing the camera go by sections if the rig has this many, else by mirrored pairs
 MIN_STABS = 3  # a phrase needs this many stabs before lights are given to them
 
-# The heads' strobe (head light "strobe"): white flashes on the beat grid, as fine as the section asks (notes per
-# beat) and the set's flash limit allows (max_flash_hz; allow_fast_strobe: up to FAST_STROBE_HZ; strobe_free: the
-# heads pulse on the kick instead). These flashes are on the beat: every head plays them on its dimmer, gated on the
-# grid, also one with a strobe channel (only a strobe faster than library/strobe.py DIMMER_FLASH_HZ goes there).
-HEAD_STROBE_DIV = {"drop": 4, "groove": 2, "chorus": 2, "buildup": 2}  # elsewhere: on the beat
+# The heads' strobe (head light "strobe"): white flashes on the beat, on the dimmer exactly on the grid, and a short
+# real strobe now and then: the last bar of every HEAD_BURST_BARS in 1/16 notes, on the head's strobe channel when it
+# has one (library/strobe.py CHANNEL_FROM_HZ). A build-up climbs the ladder instead (engine/strobing.py). Within the
+# flash limit when it is on (dmx/flashlimit.py); strobe_free: the heads pulse on the kick instead. A real strobe
+# plays in short stretches: a whole drop of it is too much.
+HEAD_BURST_BARS = 8  # a burst in the last bar of every this many (counted from the phrase's start)
+HEAD_BURST_NOTES = 4  # 1/16 notes
+HEAD_BURST_SECTIONS = ("drop", "chorus", "groove")
 HEAD_STROBE_ON_S = 0.05  # a flash: two DMX frames
-FAST_STROBE_HZ = 10.0
 HAMMER_BARS = 4  # the hammer (head light): this many bars of beams punching on the kick, then as many strobing. A
 # strobe is dark most of the time: alone it would chop a moving shape into dots, and a long climax needs its turns
 
@@ -183,9 +187,9 @@ class LooksMixin:
         self._blinders(t, out)
 
     def _strobe_states(self, d: Decision, t: float, out: dict, acc_env: float, base=None, accent=None):
-        """Strobes: white flashes, never a steady white light. Dark by default. A build-up into a drop flashes on
-        the beat over its last quarter, twice per beat over its last bar (never faster than the set's
-        max_flash_hz); in a drop (intensity 2+) they flash on the big hits, on the kick. The drop moment itself
+        """Strobes: white flashes, never a steady white light. Dark by default. A build-up into a drop climbs the
+        ladder (engine/strobing.py: 1/4, 1/8 on the beat, 1/16 and 1/32 on the strobe channel; within the flash
+        limit when it is on); in a drop (intensity 2+) they flash on the big hits, on the kick. The drop moment itself
         flashes everything anyway. An LED strobe with colour (an Atomic 3000 LED) also washes: while the pars
         glow it holds their base colour a little under them, the flashes white on top."""
         strobes = getattr(self, "_strobes", None)
@@ -194,23 +198,13 @@ class LooksMixin:
             self._strobe_rgb = {e["id"] for e in strobes if self._has_colour(e)}
         if not strobes:
             return
-        beat, phase, period = self.beat_info(t)
-        i = d.phrase  # this look's own phrase (during a crossfade the previous look is rendered too)
-        nxt = self.plan[i + 1] if i + 1 < len(self.plan) else None
-        max_hz = float(self.rig["safety"].get("max_flash_hz", 4.0))
         dim, gate, hz = 0.0, 1.0, 0.0
+        notes = self.build_notes(d, t) if not self.rig["safety"].get("strobe_free") else 0
         if self.rig["safety"].get("strobe_free"):
             pass  # strobe-free: the strobes stay dark
-        elif nxt is not None and nxt.section == "drop" and d.section != "drop":
-            left = d.end - t
-            span = d.end - d.start
-            if 0 < left < max(span * 0.25, 4 * period):
-                every = 0.5 if left < 4 * period else 1.0  # beats between flashes
-                while every * period < 1.0 / max_hz:  # photosensitivity: the set's flash limit
-                    every *= 2
-                since = ((beat + phase) % every) * period
-                dim = 0.6 + 0.4 * (1 - left / max(span * 0.25, 4 * period))
-                gate, hz = math.exp(-since / 0.06), min(1.0 / (every * self._beat_s()), max_hz)
+        elif notes:  # the build's ladder: 1/4, 1/8 on the beat, 1/16 and 1/32 on the strobe channel
+            gate, hz = self.grid_flash(t, notes)
+            dim = 0.6 + 0.4 * (strobing.LADDER.index(notes) / (len(strobing.LADDER) - 1))
         elif d.section == "drop" and d.intensity >= 2:  # the big hits, on the kick (the flash timeline)
             dim = _decay(self.flash_t, self.flash_s, t, 0.06)
         wash = self._strobe_wash(d, t) if base is not None and hz == 0.0 else 0.0
@@ -252,30 +246,34 @@ class LooksMixin:
         return self._median_beat
 
     def _head_strobe_hz(self) -> float:
-        """How often a head may flash (0: strobe-free)."""
-        safety = self.rig["safety"]
-        if safety.get("strobe_free"):
-            return 0.0
-        return FAST_STROBE_HZ if safety.get("allow_fast_strobe") else float(safety.get("max_flash_hz", 4.0))
+        """How often a head may flash on its dimmer (0: strobe-free): the flash limit when it is on."""
+        return strobe.flash_hz(self.rig["safety"])
 
     def head_strobe(self, d: Decision, t: float) -> float | None:
         """The heads' strobe at t: 1 while a flash is on, 0 between (None: strobe-free). Flashes on the beat grid,
-        1/16 notes in a drop, 1/8 in a groove or a build, else on the beat, halved until the flash limit is kept."""
-        hz = self._head_strobe_hz()
-        if hz <= 0:
+        1/16 notes in a drop, 1/8 in a groove, a build climbing the ladder, else on the beat (strobing.grid_flash:
+        within the flash limit when it is on; the dimmer at most strobe.DIMMER_MAX_HZ)."""
+        if self._head_strobe_hz() <= 0:
             return None
-        beat, phase, period = self.beat_info(t)
-        div = self._strobe_notes(d, period, hz)
         # the flash opens half a frame before the grid line: the frame nearest the beat is the first one lit (from
         # the line on, the first lit frame came up to a whole frame after the beat, the strobe sounded late)
-        half = 0.5 / float(self.rig["artnet"].get("fps", 40))
-        since = ((beat + phase + half / period) * div % 1.0) / div * period
-        return 1.0 if since < HEAD_STROBE_ON_S else 0.0
+        return self.grid_flash(t, self._head_notes(d, t), HEAD_STROBE_ON_S)[0]
 
-    @staticmethod
-    def _strobe_notes(d: Decision, period: float, hz: float) -> float:
-        """Flashes per beat: what the section asks, halved until the flash limit is kept."""
-        div = float(HEAD_STROBE_DIV.get(d.section, 1))
+    def _head_notes(self, d: Decision, t: float) -> float:
+        """Notes per beat the heads strobe: the build's ladder, else on the beat with a burst of 1/16 notes in the
+        last bar of every HEAD_BURST_BARS (where the phrase lasts that long)."""
+        if ladder := self.build_notes(d, t):
+            return float(ladder)
+        bar = 4 * self._beat_s()
+        k = int((t - d.start) / bar)
+        whole = int((d.end - d.start) / bar + 0.25)
+        if d.section in HEAD_BURST_SECTIONS and k % HEAD_BURST_BARS == HEAD_BURST_BARS - 1 and k < whole:
+            return float(HEAD_BURST_NOTES)
+        return 1.0
+
+    def _strobe_notes(self, d: Decision, period: float, hz: float, t: float | None = None) -> float:
+        """Flashes per beat on the dimmer: what the section asks, halved until `hz` is kept."""
+        div = self._head_notes(d, d.start if t is None else t)
         while div > 0.25 and div / max(period, 1e-3) > hz + 1e-6:
             div /= 2
         return div
@@ -284,10 +282,12 @@ class LooksMixin:
         """Is the hammer in its strobing bars at t? Counted from the start of the phrase."""
         return int((t - d.start) / (4 * self._beat_s())) // HAMMER_BARS % 2 == 1
 
-    def head_strobe_rate(self, d: Decision) -> float:
-        """How fast the heads strobe in this look, flashes a second (0: strobe-free)."""
-        hz = self._head_strobe_hz()
-        return self._strobe_notes(d, self._beat_s(), hz) / self._beat_s() if hz > 0 else 0.0
+    def head_strobe_rate(self, d: Decision, t: float | None = None) -> float:
+        """How fast the heads strobe in this look at t (its start when not given), flashes a second (0: strobe-free).
+        A strobe channel plays this rate; a dimmer at most strobe.DIMMER_MAX_HZ."""
+        if self._head_strobe_hz() <= 0:
+            return 0.0
+        return self.grid_flash(d.start if t is None else t, self._head_notes(d, d.start if t is None else t))[1]
 
     def _layer(self, d: Decision, j: int) -> str | None:
         """Layering: 'base' (holds a soft glow) or 'accent' (plays the hits); None when not layered."""
@@ -323,20 +323,29 @@ class LooksMixin:
     def _role(self, d: Decision, j: int) -> dict:
         """What head j does in this decision: its movement/formation and the scope its formation is
         measured in (the whole rig, or its own group)."""
-        n = len(self.heads)
         grouping = self._grouping(d)
         mv, f = d.movement, d.formation
         if grouping == "split" and not self._featured(d, j):
             mv, f = d.movement2, d.formation2
         elif grouping == "solo" and not self._featured(d, j):
             mv, f = "still", "sync"
+        hg = self.hgroup[j]
+        k, m = hg["k"], hg["m"]
+        own = (k / max(m - 1, 1)) * 2 - 1 if m > 1 else 0.0
         if grouping == "unison" or not self.multi:
-            side = (j / max(n - 1, 1)) * 2 - 1 if n > 1 else 0.0
+            # One shape over the whole rig: left/right by where the head hangs, its step through a wave or a
+            # twister by its place in its own row. Counted over every head of the rig, the floor's bar cells fell
+            # between the truss heads: some truss neighbours a sliver apart, others a whole stretch, and the close
+            # ones moved as pairs.
+            if (xr := getattr(self, "_head_x_range", None)) is None:
+                xs = [p[0] for p in self.head_pos] or [0.0]
+                xr = self._head_x_range = (min(xs), max(xs) - min(xs))
+            side = 2 * (self.head_pos[j][0] - xr[0]) / xr[1] - 1 if xr[1] > 1e-6 else 0.0
             return {
                 "movement": mv,
                 "formation": f,
-                "idx": j,
-                "count": n,
+                "idx": k,
+                "count": m,
                 "side": side,
                 "vside": 0.0,
                 "centre": None,
@@ -344,9 +353,6 @@ class LooksMixin:
                 "phase": 0.0,
                 "seed": None,
             }
-        hg = self.hgroup[j]
-        k, m = hg["k"], hg["m"]
-        own = (k / max(m - 1, 1)) * 2 - 1 if m > 1 else 0.0
         if hg["kind"] == "column":  # a tower: left/right comes from the tower, the stack spreads in height
             side, vside = (1.0 if hg["gside"] > 0 else -1.0), own
         else:
@@ -420,6 +426,14 @@ class LooksMixin:
                 return 0.6, -1
         return env, hit
 
+    def _note_times(self, name: str) -> tuple[np.ndarray, np.ndarray]:
+        """The hits a trigger's notes are played on (as _note: fast triggers play the kick)."""
+        return self._trigger("kick" if name in KICK_LED or name in TWO_VOICES else name)
+
+    def _kick_on(self, pattern: str, eid: str, rank: int, n: int, hit: int) -> bool:
+        """Is hit number `hit` this light's to play in the phrase's kick pattern?"""
+        return kick_turn(pattern, *self._turn(pattern, eid, rank, n), hit)
+
     def _hit_shape(self) -> tuple[float, float]:
         """How long a hit holds and lets go at most: short shots in a hard style, else notes."""
         return (SHORT_HOLD_S, SHORT_RELEASE_S) if getattr(self, "short_hits", False) else (0.6, 0.8)
@@ -477,7 +491,7 @@ class LooksMixin:
             nxt = self.plan[d.phrase + 1] if d.phrase + 1 < len(self.plan) else None
             if nxt is not None and nxt.section == "drop" and d.end - t < period:
                 return 0.0  # the beat before a drop is dark: then the bang (a shot there would be a blink)
-            hz = self._head_strobe_hz() or float(self.rig["safety"].get("max_flash_hz", 4.0))
+            hz = self._head_strobe_hz() or 4.0
             hz = min(hz, 1.0 / MIN_GAP_S)  # a light flashes once a lap: never faster than this
 
             def notes(div: int) -> int:  # halved until each light keeps the limit
@@ -1051,8 +1065,12 @@ class LooksMixin:
             hl = d.head_light
             if hl == "off" and not self.pars:  # nothing else to carry the look: the heads keep a pulse
                 hl = "pulse"
+            rest = False  # the hammer's last strobe slot before its punches: dark (else a flash just before the kick)
             if hl == "hammer":
+                rest = self._hammering(d, t) and not self._hammering(d, t + 0.25 * self._beat_s())
                 hl = "strobe" if self._hammering(d, t) else "pulse"
+            if hl == "strobe" and f["id"] in self.strobe_base:  # (a heads-only rig: every other pair keeps the kick)
+                hl = "pulse"
             on = kick_turn(head_pattern, *self._turn(head_pattern, f["id"], rank[f["id"]], nh), hit)
             mine = env if on else 0.0  # this head's kick
             gate = None  # strobing: the flash, applied last (the beam's level is worked out first)
@@ -1060,6 +1078,8 @@ class LooksMixin:
                 dim = self.pour_light(d, t, j, role)
             elif hl == "strobe":  # white flashes on the beat grid; strobe-free: a pulse on the kick
                 gate = self.head_strobe(d, t)
+                if gate is not None and rest:
+                    gate = 0.0
                 dim, col = (1.0, (1.0, 1.0, 1.0)) if gate is not None else (0.25 + 0.75 * mine, col)
             elif hl == "flick":  # on around the beat, when the head arrives and turns; dark while travelling
                 dim = 1.0 if (phase < 0.22 or phase > 0.85) else 0.0
@@ -1083,6 +1103,11 @@ class LooksMixin:
                     "stutter": 0.25 + 0.75 * mine,  # (older plans: a kick pulse now)
                     "off": 0.0,
                 }.get(hl, 1.0)
+            lined = False  # playing its row's line: the line is the kick's light, no flash on the kick itself
+            if j in self.row_cell and role["movement"] != "pour":  # a row of bars: the kick as a line of light
+                trig = d.trigger if head_trig == "same" else head_trig
+                line = self._row_light(d, t, j, hl, trig, hit, head_pattern, rank[f["id"]])
+                dim, lined = (dim, False) if line is None else (line, True)
             layer = self._layer(d, j)
             if layer == "base":  # a soft carpet of light in the base colour, under the accents
                 glow = getattr(d, "base_glow", "low")
@@ -1118,9 +1143,11 @@ class LooksMixin:
             strobing = gate is not None and layer != "base" and not voice
             st = State(dimmer=dim, r=col[0], g=col[1], b=col[2])
             if strobing:
-                st.strobe_hz, st.gate = self.head_strobe_rate(d), gate
+                st.strobe_hz, st.gate = self.head_strobe_rate(d, t), gate
             if d.dynamics == "impact" and d.head_light != "off" and voice not in ("tac", "growl") and not strobing:
-                st.white = flash * (dim if role["movement"] == "pour" else 1.0)  # (a pour waits dark at the floor)
+                st.white = (
+                    0.0 if lined else flash * (dim if role["movement"] == "pour" else 1.0)
+                )  # (a pour waits dark at the floor)
                 if run is not None and f["id"] in run[0]:  # a kick run: only the group on its kick flashes
                     st.white *= run[0][f["id"]]
             st.fx = d.beam_fx

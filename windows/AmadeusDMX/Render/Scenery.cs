@@ -119,6 +119,7 @@ public sealed class Scenery
             if (!stage.DjFloor)
             {
                 Box(cx - rw / 2, cx + rw / 2, ry - rd, ry, boothZ, boothZ + 0.8f, V(0.07f, 0.074f, 0.09f));
+                Room.Solids.Add((new Vector3(cx - rw / 2, ry - rd, boothZ), new Vector3(cx + rw / 2, ry, boothZ + 0.8f)));
                 boothZ += 0.8f;
             }
         }
@@ -126,6 +127,8 @@ public sealed class Scenery
         Box(cx - bw / 2, cx + bw / 2, boothY - 0.55f, boothY, boothZ, boothZ + bh, V(0.08f, 0.085f, 0.10f));
         Box(cx - bw / 2 - 0.05f, cx + bw / 2 + 0.05f, boothY - 0.6f, boothY + 0.05f, boothZ + bh, boothZ + bh + 0.05f,
             V(0.12f, 0.13f, 0.16f));
+        // beams stop on the booth (and its riser) instead of shining through it onto the floor
+        Room.Solids.Add((new Vector3(cx - bw / 2 - 0.05f, boothY - 0.6f, boothZ), new Vector3(cx + bw / 2 + 0.05f, boothY + 0.05f, boothZ + bh + 0.05f)));
         // decks: two faintly lit platters
         foreach (var ddx in new[] { -0.45f, 0.45f })
             Box(cx + ddx - 0.18f, cx + ddx + 0.18f, boothY - 0.45f, boothY - 0.1f, boothZ + bh + 0.05f, boothZ + bh + 0.08f,

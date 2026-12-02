@@ -295,6 +295,8 @@ public sealed class MultiFixtureInspector(RigEditorModel editor, IRigEditorHost 
         }
         var heads = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.IsMoving == true).Select(f => f.Id).ToList();
         if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, heads));
+        var bars = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.Kind == "moving_bar").Select(f => f.Id).ToList();
+        if (bars.Count > 0) s.Children.Add(BarRowSection.Build(editor, bars));
         s.Children.Add(EditorUI.Section(null,
             UI.Button(L("Auto-Mount These"), () => _ = editor.AutoMount(host, ids.ToList()), "wand.and.stars"),
             UI.Button(L("Rotate 90°"), () => editor.RotateSelection(90), "rotate.right"),
@@ -359,6 +361,36 @@ public static class HeadGroupSection
         Follow();
         return EditorUI.Section(L("Head Group"), [rows],
             L("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor."));
+    }
+}
+
+/// Where the row of the selected tilting bars points (amadeus/engine/barrow.py). The show plays the bars standing
+/// side by side as one row, so the choice goes to the whole row.
+public static class BarRowSection
+{
+    public static FrameworkElement Build(RigEditorModel editor, IReadOnlyCollection<string> ids)
+    {
+        string Current()  // what the row's bars share ("" automatic); "mixed" when they differ
+        {
+            var aims = editor.Doc.BarRow(ids).Select(i => editor.Doc.BarAim(i) ?? "").Distinct().ToList();
+            return aims.Count == 1 ? aims[0] : "mixed";
+        }
+        var picker = (ComboBox)UI.Picker(new[] { "", "audience", "up" }, Current(), a => a switch
+        {
+            "" => L("Automatic"),
+            "audience" => L("Into the room"),
+            _ => L("Up over the stage"),
+        }, a => editor.SetBarAim(ids, a))
+            .Tooltip(L("Where this row of bars plays. Automatic: into the room when the DJ stands on the floor behind it, else up"));
+        var count = UI.Text("", Font.Caption).Secondary();
+        var rows = UI.VStack(10, UI.Row(L("Points"), picker), count).Bind(editor, [nameof(RigEditorModel.Version)], _ =>
+        {
+            var now = Current();
+            if (now != "mixed") picker.Select(now);
+            count.Text = L("{0} bars in the row", editor.Doc.BarRow(ids).Count);
+        });
+        return EditorUI.Section(L("Row of Bars"), [rows],
+            L("Tilting bars side by side are one row to the show: tilt figures bar by bar, and the kick as one line of light along all their cells. Into the room: low over the floor towards the audience, where haze shows every beam. Up over the stage: atmosphere above and towards the performers."));
     }
 }
 
@@ -648,6 +680,7 @@ public sealed class FixtureInspector(AppModel model, RigEditorModel editor, IRig
         }
         s.Children.Add(EditorUI.Section(L("Orientation"), orientation));
         if (def?.IsMoving == true && !fixture.Waiting) s.Children.Add(HeadGroupSection.Build(editor, [id]));
+        if (def?.Kind == "moving_bar" && !fixture.Waiting) s.Children.Add(BarRowSection.Build(editor, [id]));
 
         s.Children.Add(EditorUI.Section(null, [
             fixture.Waiting

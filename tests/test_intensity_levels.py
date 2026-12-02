@@ -9,9 +9,10 @@ import pytest
 
 from amadeus.director import RuleDirector, direct
 from amadeus.engine import Engine
+from amadeus.library import strobe
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
-from amadeus.show.arc import DEFAULT_LEVEL, HOT_LIGHT, ShowArc, push_plan, shape_plan
+from amadeus.show.arc import DEFAULT_LEVEL, HOT_LIGHT, PLAIN_LEVEL, ShowArc, push_plan, shape_plan
 from tests.synthetic import synthetic_analysis
 
 SETS = sorted((Path(__file__).parent / "sets").glob("*.json"))
@@ -39,7 +40,9 @@ def test_level_two_is_the_show_as_designed(tmp_path, track):
     rig = load_rig(RIG)
     plan = _plan(track, rig)
     arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
-    assert arc.level == DEFAULT_LEVEL == 2 and arc.snapshot(0.0)["level"] == 2
+    assert arc.level == DEFAULT_LEVEL == 3 and PLAIN_LEVEL == 2
+    arc.control({"level": 2}, now=0.0)
+    assert arc.snapshot(0.0)["level"] == 2
     assert push_plan(plan, 2) is plan
     e = Engine(track, shape_plan(plan, arc.plan_shape()), rig)
     assert all(not arc.wave_starts(e, float(t)) for t in np.arange(0.5, track.duration, 0.25))
@@ -50,7 +53,7 @@ def test_the_operator_dials_the_level_and_it_stays(tmp_path):
     arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
     for bad in (0, 6, "x", None):
         arc.control({"level": bad}, now=0.0)
-        assert arc.level == 2
+        assert arc.level == DEFAULT_LEVEL
     arc.control({"level": 5}, now=0.0)
     assert arc.plan_shape()[4] == 5 and arc.snapshot(0.0)["level"] == 5
     arc.save(0.0)
@@ -138,7 +141,7 @@ def test_a_wave_runs_through_the_rig_in_sequence(tmp_path, track):
 def test_no_light_flashes_faster_than_the_set_allows(tmp_path, track, path):
     """Level 5, waves and all: a light is never hit again sooner than the set's flash limit allows."""
     rig = load_rig(path)
-    hz = 10.0 if rig["safety"].get("allow_fast_strobe") else float(rig["safety"].get("max_flash_hz", 4.0))
+    hz = strobe.flash_hz(rig["safety"])
     arc = _arc(tmp_path, rig, 5)
     e = Engine(track, shape_plan(_plan(track, rig), arc.plan_shape()), rig)
     ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]

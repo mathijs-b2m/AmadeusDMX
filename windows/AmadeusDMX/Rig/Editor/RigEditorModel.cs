@@ -664,6 +664,10 @@ public sealed class RigEditorModel : Observable, IStageEditing
         if (f.Truss is { } tid && d.Trusses.FirstOrDefault(t => t.Id == tid) is { } t) Place(f, t, f.TrussPos ?? 0, d.Width);
     });
 
+    /// Where the row of these tilting bars points (null or blank: by where it stands).
+    public void SetBarAim(IEnumerable<string> ids, string? aim) =>
+        Change(L("Change Where the Row Points"), d => d.SetBarAim(ids, aim));
+
     /// Heads into one group the show plays as a line (null or blank: grouped by where they stand).
     public void SetGroup(IEnumerable<string> ids, string? name)
     {

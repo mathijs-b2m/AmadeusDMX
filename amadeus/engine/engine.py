@@ -4,7 +4,7 @@ The engine is stateless with respect to time: `render(t)` only reads
 precomputed arrays, so seeking and real-time playback behave identically
 (but for the colour wheels, whose plan is made a few seconds ahead: `wheels`).
 All white flashes and strobe hits go through one precomputed, rate-limited
-flash timeline (see `safety.max_flash_hz`).
+flash timeline (see dmx/flashlimit.py).
 
 The work is split by concern: `timing` (beats, bars, phrases), `looks` (colours,
 levels, hits), `motion` (where heads point and how their motors get there) and
@@ -23,6 +23,7 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director import Decision
 from amadeus.director.style import style_for
 from amadeus.engine import zones
+from amadeus.engine.barrow import BarRowMixin
 from amadeus.engine.blinders import BlindersMixin
 from amadeus.engine.cinematic import CinematicMixin
 from amadeus.engine.fog import FogMixin
@@ -33,13 +34,14 @@ from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_he
 from amadeus.engine.rings import RingsMixin
 from amadeus.engine.rolls import RollsMixin
 from amadeus.engine.state import State
+from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.timecode import TimecodeMixin
 from amadeus.engine.timing import TimingMixin, _ease, note_env, pick_stabs
 from amadeus.engine.uplights import UplightsMixin
 from amadeus.engine.wheels import WheelsMixin
 from amadeus.engine.zoom import ZoomMixin
 from amadeus.library import fixtures as fxlib
-from amadeus.library import gobos
+from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
 
 PICKUP_LEAD = 0.65  # a section that leads in early: how far its look has come in by the downbeat (which lands it)
@@ -61,6 +63,7 @@ def program_of(analysis: Analysis, plan: list[Decision]) -> str:
 class Engine(
     TimingMixin,
     LooksMixin,
+    StrobingMixin,
     GrowlMixin,
     BlindersMixin,
     MotionMixin,
@@ -73,6 +76,7 @@ class Engine(
     ZoomMixin,
     WheelsMixin,
     UplightsMixin,
+    BarRowMixin,
 ):
     def __init__(
         self, analysis: Analysis, plan: list[Decision], rig: dict, real_output: bool = False, fog_carry: bool = False
@@ -167,7 +171,7 @@ class Engine(
         self.kick_breaks = self._kick_breaks()  # where the kick drops out: hold, build, hit on its return
         self.low = np.maximum(analysis.band_norm("sub"), analysis.band_norm("bass"))
         self.level = analysis.band_norm("mid") * 0.5 + self.low * 0.5
-        self.flash_t, self.flash_s = self._flash_timeline(rig["safety"]["max_flash_hz"])
+        self.flash_t, self.flash_s = self._flash_timeline(strobe.flash_hz(rig["safety"]) or 1.0)
         if rig["safety"].get("strobe_free"):  # no flashes on the big hits either
             self.flash_t, self.flash_s = np.zeros(0), np.zeros(0)
         self.stage = geometry.stage(rig)
@@ -183,6 +187,7 @@ class Engine(
         self._init_truss_aims(rig, fixtures)
         self._init_rings(rig, fixtures)
         self._init_groups(rig)
+        self._init_barrows(rig, fixtures)  # rows of tilting bars: one line of light, tilt figures (barrow.py)
         self._init_lasers(rig, fixtures)
         self._init_fog(rig, fixtures)
         self._init_zoom(rig, fixtures)  # (before the cinematic program: it plays the washes' zoom too)
@@ -205,6 +210,7 @@ class Engine(
         self.fill_t = np.sort(np.concatenate([on["snare"][0], on["accent"][0]])) if on else np.zeros(0)  # fill hits
         self.drops = [plan[i].start for i in sorted(self.drop_idx)]
         self._init_rolls(rig)  # the snare roll into a drop, and the pause before it
+        self._init_strobing(rig, fixtures)  # the build's strobe ladder, the gentle strobe
         self.goals: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self._reach_uv = (1.0, 1.0)
         self.move_beats: dict[int, tuple[int, int]] = {}
@@ -284,10 +290,18 @@ class Engine(
         if i > 0 and t - d.start < XFADE and i not in self.drop_idx and not self._led_in(i) and not runs:
             prev = self._scene(self.plan[i - 1], t)
             k = _ease((t - d.start) / XFADE)
-            states = self._wheel_colours({fid: prev[fid].blend(s, k) for fid, s in states.items()}, states)
+            lines = self._row_lines_cut(self.plan[i - 1], d)  # (as a run: two lines blended are two rhythms)
+            mixed = {  # (a strobe cuts: blended, its last flashes would land just before the new look's first hit)
+                fid: s if s.strobe_hz > 0 or prev[fid].strobe_hz > 0 or fid in lines else prev[fid].blend(s, k)
+                for fid, s in states.items()
+            }
+            states = self._wheel_colours(mixed, states)
         up = {eid: dataclasses.replace(states[eid]) for eid in self.uplight_ids}
         dark = self._dark_heads(d)  # heads the look keeps dark wait for their moment through rolls and returns
-        self._roll(t, states, skip={e["id"] for e in self.heads} if ahead is not None else dark)
+        moving = {e["id"] for e in self.heads} if ahead is not None else dark
+        self._shimmer(d, t, states, skip=dark | set(self.uplight_ids))
+        self._build_top(d, t, states, skip=moving)
+        self._roll(t, states, skip=moving)
         self._kick_return(t, states, skip=dark)
         self._drop_moment(t, states)
         states.update(up)  # the wall uplighters keep to their run: no roll, kick return or drop flash lights them
