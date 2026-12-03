@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 11  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 12  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -101,7 +101,14 @@ CALM_MOODS = (  # calm music's moods, cold to warm (a section takes one by how b
     ((0.8, 0.06, 0.0), (1.0, 0.7, 0.3), None),  # ember: deep red, gold
 )
 CALM_MOOD_S = 30.0  # calm music: a mood holds at least this long (whole sections)
-CALM_GOBO_SPEED = 0.12  # calm music: the gobos turn this slowly
+CALM_GOBO_SPEED = 0.12
+# the feel (0 tranquil … 1 epic): a film score that drives (Pirates, a live Lion King) plays the same moods bigger.
+# The constants above are the tranquil end; these the epic end, the feel goes between them
+CALM_EPIC = {"up": 1.5, "down": 3.0, "turn": 4.0, "join": (0.25, 0.5, 0.75), "bed": (0.35, 0.65), "sway_s": 7.0,
+             "sway": (22.0, 40.0), "lift": 14.0, "mood": 20.0}  # fmt: skip
+CALM_HIT_FEEL = 0.5  # from this feel the orchestra's big hits lift the lit groups to full, and let go slowly
+FEEL_GAP_DB = (9.0, 4.0)  # auto feel: how far the song's middle stays under its loud parts (tranquil, epic)…
+FEEL_KICKS = (1.1, 1.6)  # …and how many low hits a second it has (tranquil, epic)  # calm music: the gobos turn this slowly
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
 CALM_SWAY_DEG = (16.0, 28.0)  # …and waver this far across (the quietest, the loudest; the room squeezes it)…
@@ -213,6 +220,7 @@ class TimecodeMixin(LightshowMixin):
             bool(self.a.path and Path(self.a.path).exists() and stemlib.separated(self.a.path)),
             notelib.available(),  # written without the note model: again once it is there
             self.tc_calm,
+            self.tc_feel if self.tc_calm else None,
             [round(d.start, 2) for d in self.plan],
             [d.section for d in self.plan],
             [d.palette for d in self.plan],
@@ -354,7 +362,8 @@ class TimecodeMixin(LightshowMixin):
         cues, stats, swells = self._tc_cues(sc, roles, bars, stabs)
         if self.tc_calm:  # (calm: no quick swells on the melody, the slow waves carry it)
             swells = []
-        fades += swells + self._tc_waves(roles, bars)
+        hits = self._tc_stabs(loud) if self.tc_calm and self.tc_feel >= CALM_HIT_FEEL else []
+        fades += swells + self._tc_waves(roles, bars, hits)
         moves = self._tc_moves(sc, sections, bars)
         keep = ("start", "end", "rank", "kind", "level", "levels", "base", "chase", "wave", "melody", "soft", "kick",
                 "snare", "riser", "hit_start", "tutti")  # fmt: skip
@@ -376,6 +385,7 @@ class TimecodeMixin(LightshowMixin):
             "heads": [e["id"] for e in self.heads],
             "stats": stats,
             "calm": self.tc_calm,
+            "feel": self.tc_feel,
             "moods": [[round(a, 4), m] for a, m in self.tc_moods],
             "looks": self.tc_looks if self.tc_calm else [],
         }
@@ -406,17 +416,44 @@ class TimecodeMixin(LightshowMixin):
         cols = getattr(self, "tc_cols", {}).get(round(p.start, 4))
         return cols if cols else self._colours(self.decision_at(p.start + 1e-3)[1])
 
+    @property
+    def tc_feel(self) -> float:
+        """How the calm show plays, 0 tranquil … 1 epic: the song's own dial when the user set one, else heard: a
+        song that stays near its loud parts with a lot of low hits drives (an energetic film score)."""
+        dial = getattr(self, "tc_feel_dial", None)
+        if dial is not None:
+            return float(np.clip(dial, 0.0, 1.0))
+        b = self.a.bands_db
+        loud = np.maximum(b["mid"], b["bass"])
+        gap = float(np.percentile(loud, 90) - np.percentile(loud, 50))
+        on = getattr(self.a, "onsets", None) or {}
+        kicks = len(on["kick"][0]) / max(float(self.a.duration), 1.0) if "kick" in on else 0.0
+        a = (FEEL_GAP_DB[0] - gap) / (FEEL_GAP_DB[0] - FEEL_GAP_DB[1])
+        k = (kicks - FEEL_KICKS[0]) / (FEEL_KICKS[1] - FEEL_KICKS[0])
+        return round(float(np.clip((np.clip(a, 0, 1) + np.clip(k, 0, 1)) / 2, 0.0, 1.0)), 2)
+
+    def _calm(self, name: str):
+        """A calm knob at this show's feel, between the tranquil constant and CALM_EPIC's."""
+        tape = getattr(self, "tc_tape", None)
+        f = float(tape.get("feel", 0.0)) if tape else self.tc_feel
+        lo = {"up": CALM_UP_S, "down": CALM_DOWN_S, "turn": CALM_TURN_S, "join": CALM_JOIN, "bed": CALM_BED,
+              "sway_s": CALM_SWAY_S, "sway": CALM_SWAY_DEG, "lift": CALM_LIFT_DEG, "mood": CALM_MOOD_S}[name]  # fmt: skip
+        hi = CALM_EPIC[name]
+        if isinstance(lo, tuple):
+            return tuple(a + (b - a) * f for a, b in zip(lo, hi))
+        return lo + (hi - lo) * f
+
     def _tc_moods(self, bars, sections) -> list[tuple[float, int]]:
         """Calm music: the song in stretches of whole sections, each at least CALM_MOOD_S long, each with a mood
         (CALM_MOODS) by how big it is against the song's other stretches: the quietest cold, the biggest warm. As
         (start, mood) where it changes."""
         blocks: list[list[float]] = []  # [start, end]
         for a, b, _ in sections:
-            if blocks and blocks[-1][1] - blocks[-1][0] < CALM_MOOD_S:
+            if blocks and blocks[-1][1] - blocks[-1][0] < self._calm("mood"):
                 blocks[-1][1] = b
             else:
                 blocks.append([a, b])
-        if len(blocks) > 1 and blocks[-1][1] - blocks[-1][0] < CALM_MOOD_S:  # (a short ending joins the one before)
+        if len(blocks) > 1 and blocks[-1][1] - blocks[-1][0] < self._calm("mood"):  # (a short ending joins the one before)
             blocks[-2][1] = blocks.pop()[1]
         ranks = []
         for a, b in blocks:
@@ -438,7 +475,7 @@ class TimecodeMixin(LightshowMixin):
         moods = getattr(self, "tc_moods", None) or [(0.0, 0)]
         return moods[max(bisect.bisect_right([a for a, _ in moods], t) - 1, 0)][1]
 
-    def _tc_waves(self, roles, bars) -> list[dict]:
+    def _tc_waves(self, roles, bars, hits=()) -> list[dict]:
         """Calm music: every hit light glows softly in the mood's one colour (CALM_BED), and over it the groups
         (mirrored pairs) take over from each other, one leading for CALM_TURN_S, its neighbours joining as the
         music swells (all of them at its peak). Everything lights up and dims slowly (CALM_UP_S, CALM_DOWN_S).
@@ -446,6 +483,8 @@ class TimecodeMixin(LightshowMixin):
         their gobo: self.tc_looks) in the dark, and breathe in again: a lit beam never changes. As fades."""
         groups = roles.groups
         self.tc_looks = []
+        up_s, down_s, turn_s = self._calm("up"), self._calm("down"), self._calm("turn")
+        joins, beds = self._calm("join"), self._calm("bed")
         if not groups or not any(p.wave for p in bars):
             return []
         n = len(groups)
@@ -463,19 +502,19 @@ class TimecodeMixin(LightshowMixin):
                 continue
             a = bars[k].start
             run = []
-            while k < len(bars) and bars[k].wave and (not run or bars[k].end - a <= CALM_TURN_S + 1e-6):
+            while k < len(bars) and bars[k].wave and (not run or bars[k].end - a <= turn_s + 1e-6):
                 run.append(bars[k])
                 k += 1
             big = share(float(np.mean([p.rank for p in run])))
-            join = 1 + sum(big >= j for j in CALM_JOIN)
+            join = 1 + sum(big >= j for j in joins)
             lead = walk[q % len(walk)]
             lit = set(sorted(range(n), key=lambda g: (abs(g - lead), g))[: min(join, n)])
             lv = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * big
-            bed = CALM_BED[0] + (CALM_BED[1] - CALM_BED[0]) * big
+            bed = beds[0] + (beds[1] - beds[0]) * big
             turns.append((a, run[-1].end, lit, lv, bed))
             q += 1
         step = 0.25
-        end = max(t[1] for t in turns) + CALM_DOWN_S
+        end = max(t[1] for t in turns) + down_s
         ts = np.arange(0.0, end + step, step)
         changes = [a for a, _ in self.tc_moods[1:]]
         mood = np.array([self._tc_mood_at(float(t)) for t in ts])
@@ -490,15 +529,28 @@ class TimecodeMixin(LightshowMixin):
             for i in range(1, len(ts)):  # slew-limited: up over CALM_UP_S, down over CALM_DOWN_S
                 t, w = float(ts[i]), want[i]
                 nxt = next((c for c in changes if c > t - 0.5), None)
-                if nxt is not None and m != self._tc_mood_at(nxt + 1e-3) and nxt - t <= CALM_DOWN_S * env[i - 1] + step:
+                if nxt is not None and m != self._tc_mood_at(nxt + 1e-3) and nxt - t <= down_s * env[i - 1] + step:
                     w = 0.0  # (breathe out: dark right when the mood changes)
                 if int(mood[i]) != m and env[i - 1] <= 1e-6:
                     m = int(mood[i])  # (the new mood only in the dark)
                 if int(mood[i]) != m:
                     w = 0.0
                 cur[i] = m
-                env[i] = env[i - 1] + float(np.clip(w - env[i - 1], -step / CALM_DOWN_S, step / CALM_UP_S))
+                env[i] = env[i - 1] + float(np.clip(w - env[i - 1], -step / down_s, step / up_s))
             cur[0] = int(mood[0])
+            if len(hits):  # (epic: a big hit lifts a lit group to full at once, and it lets go slowly)
+                lift = np.zeros(len(ts))
+                for t0, _, strength in hits:
+                    if any(0.0 <= c - t0 < down_s + 1.0 for c in changes):
+                        continue  # (none just before a mood changes: the beam is dark by then, as it breathes)
+                    i0 = int(np.ceil(t0 / step))
+                    if i0 < len(ts):
+                        span = np.arange(len(ts) - i0)
+                        lift[i0:] = np.maximum(lift[i0:], min(1.0, 0.6 + 0.4 * strength) - span * step / down_s)
+                raw = np.where(env > 0.1, np.maximum(env, lift), env)
+                env = raw.copy()
+                for i in range(1, len(ts)):  # (and it lets go no quicker than a fade)
+                    env[i] = max(raw[i], env[i - 1] - step / down_s)
             keys: list[list[float]] = []
             looks: list[list[float]] = []
             for i, t in enumerate(ts):
@@ -871,10 +923,11 @@ class TimecodeMixin(LightshowMixin):
                 ends = list(starts[1 : len(self.tc_ranks)]) + [float(self.a.duration)]
                 mids = (starts[: len(self.tc_ranks)] + np.asarray(ends)) / 2
                 rank = np.interp(ts, mids, np.asarray(self.tc_ranks, float))
-            amp = CALM_SWAY_DEG[0] + (CALM_SWAY_DEG[1] - CALM_SWAY_DEG[0]) * rank
-            phase = 2 * np.pi * ts / CALM_SWAY_S - 1.2 * out_
+            sway = self._calm("sway")
+            amp = sway[0] + (sway[1] - sway[0]) * rank
+            phase = 2 * np.pi * ts / self._calm("sway_s") - 1.2 * out_
             az = side * (CALM_FAN_DEG * out_ + amp * np.sin(phase))
-            el = CALM_EL_DEG + CALM_LIFT_DEG * np.sin(phase * 0.5 + 0.8 * out_)
+            el = CALM_EL_DEG + self._calm("lift") * np.sin(phase * 0.5 + 0.8 * out_)
         else:
             amp = SWAY_DEG[0] + (SWAY_DEG[1] - SWAY_DEG[0]) * rank
             phase = 2 * np.pi * ts / (SWAY_BEATS * beat) - 0.9 * out_

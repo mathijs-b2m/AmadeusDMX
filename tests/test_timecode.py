@@ -440,8 +440,9 @@ def test_calm_groups_light_up_and_dim_slowly(calm):
     for f in _group_fades(e.tc_tape):
         k = np.array(f["keys"], float)
         dt, dv = np.diff(k[:, 0]), np.diff(k[:, 1])
-        assert (dv <= dt / T.CALM_UP_S + 2e-3).all()  # up from dark to full over CALM_UP_S at the quickest
-        assert (-dv <= dt / T.CALM_DOWN_S + 2e-3).all()  # down over CALM_DOWN_S
+        if e.tc_tape["feel"] < T.CALM_HIT_FEEL:  # (epic: a big hit lifts a lit group at once)
+            assert (dv <= dt / e._calm("up") + 2e-3).all()  # up from dark to full over this at the quickest
+        assert (-dv <= dt / e._calm("down") + 2e-3).all()  # down over this
 
 
 def test_calm_groups_take_over_and_change_colour_only_in_the_dark(calm):
@@ -478,6 +479,26 @@ def test_calm_lights_share_one_colour_and_a_gobo_in_the_quiet(calm):
         t = quiet[0] + 12.0
         fx = {s.fx for eid, s in e._cinematic_scene(t).items() if eid in e.tc_look_of}
         assert "gobo_rotate" in fx
+
+
+def test_the_feel_goes_from_tranquil_to_epic(calm):
+    _, _, e = calm
+    assert 0.0 <= e.tc_tape["feel"] <= 1.0
+    tape = e.tc_tape
+    try:
+        e.tc_tape = {**tape, "feel": 0.0}
+        calm_ = (e._calm("up"), e._calm("turn"), e._calm("sway_s"))
+        e.tc_tape = {**tape, "feel": 1.0}
+        epic = (e._calm("up"), e._calm("turn"), e._calm("sway_s"))
+    finally:
+        e.tc_tape = tape
+    assert calm_ == (T.CALM_UP_S, T.CALM_TURN_S, T.CALM_SWAY_S)
+    assert all(b < a for a, b in zip(calm_, epic))  # epic: quicker swells, quicker takeovers, quicker waves
+    e.tc_feel_dial = 0.8  # the song's own dial wins over what was heard
+    try:
+        assert e.tc_feel == 0.8
+    finally:
+        del e.tc_feel_dial
 
 
 def test_calm_music_has_no_blinder_slam(calm):
