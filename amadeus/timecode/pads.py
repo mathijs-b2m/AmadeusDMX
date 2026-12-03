@@ -43,6 +43,7 @@ CYCLES = (1, 2, 4, 8)  # a pattern is this many bars long: the shortest that hol
 COVER = 0.7  # …this share of them
 PATTERN_SHARE = 0.34  # a sixteenth tapped in this share of the trained bars belongs to the pattern
 SPAN_PAD_S = 2.0  # the trained stretch reaches this far past the first and last tap
+SPACE_COVER = 0.5  # a section without taps is space only when the user was there for this much of it
 
 
 @dataclass
@@ -235,7 +236,7 @@ def express(
     out: list[Expression | None] = []
     for a, b, name in sections:
         mine = [t for t in taps if a <= t.t < b]
-        covered = any(x < b and y > a for x, y in spans)
+        covered = sum(max(0.0, min(y, b) - max(x, a)) for x, y in spans) >= SPACE_COVER * (b - a)
         if not mine:
             out.append(Expression(a, b, kind_of(name), space=True) if covered else None)
             continue

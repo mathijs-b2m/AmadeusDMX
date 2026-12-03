@@ -194,3 +194,10 @@ def test_live_taps_are_stamped_in_the_song_and_train_at_the_next_section():
     assert pads.feel("song.wav") == 0.3 and shows.asked[-1] == "song.wav"
     p.message({"type": "pad", "forget": True}, now=104.0)
     assert pads.load("song.wav")["taps"] == [] and p.status("song.wav")["trained"] == 0
+
+
+def test_taps_stopping_at_a_section_end_leave_the_next_one_alone():
+    taps = [Tap(t, 0) for t in BEATS if 10 <= t < 15.9]  # up to the end of the first verse
+    ex = read(taps)  # the stretch reaches 2 s into the chorus
+    assert ex[0].follows or ex[0].pattern
+    assert ex[1] is None or not ex[1].space  # not left alone: the user had just stopped
