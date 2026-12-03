@@ -87,7 +87,7 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 
 ---
 
-## Novedades en 2.0
+## Novedades en 1.10
 
 La versión más grande hasta ahora. Lo más destacado:
 

@@ -77,7 +77,7 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 
 ---
 
-## New in 2.0
+## New in 1.10
 
 The biggest release yet. Highlights:
 
