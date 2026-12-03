@@ -276,6 +276,7 @@ public class ShowLogicTests
         Assert.Equal("circle.dotted", new Decks.Step("AI", null).Symbol);
         Assert.Equal(Tone.Secondary, new Decks.Step("AI", "n/a").Tone);
         Assert.Equal("quick plan", Decks.Lights("rules"));
+        Assert.Equal("cinematic show", Decks.Lights("cinematic"));
         Assert.Equal("±4 ms · 2 lost", Decks.LinkLine(new LinkStatus { Name = "DJ", Up = true, JitterMs = 3.6, Lost = 2 }));
         Assert.Equal("link down", Decks.LinkLine(new LinkStatus { Name = "DJ" }));
         // the volume moves without changing the card's shape

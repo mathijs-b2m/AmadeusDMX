@@ -329,7 +329,7 @@ public static class Decks
     public static string LinkLine(LinkStatus link) =>
         link.Up ? L("±{0:F0} ms · {1} lost", link.JitterMs, link.Lost) : L("link down");
 
-    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), _ => l };
+    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
 
     /// A preparation step: its title with progress, and its state's symbol and colour.
     public sealed record Step(string Title, string? State, string? Extra = null)
