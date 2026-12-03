@@ -201,3 +201,33 @@ def test_taps_stopping_at_a_section_end_leave_the_next_one_alone():
     ex = read(taps)  # the stretch reaches 2 s into the chorus
     assert ex[0].follows or ex[0].pattern
     assert ex[1] is None or not ex[1].space  # not left alone: the user had just stopped
+
+
+def test_tapping_a_calm_song_never_makes_it_darker():
+    """Busy taps in a calm climax add to the music's own takeovers: no group plays below where it would have."""
+    a = tune()
+    a.genre = "cinematic"
+    a.path = "busy-calm.wav"
+    pads.set_feel(a.path, 0.0)
+    r = load_rig("tests/sets/showcase.json")
+    plain = _engine(a, r)
+    sec = next(s for s in plain.tc_tape["sections"] if s["end"] - s["start"] > 8)
+    beats = [float(t) for t in a.beats if sec["start"] <= t < sec["end"]]
+    pads.add(a.path, [Tap(t, i % 4, 1.0, 0.1) for i, t in enumerate(beats)])
+    trained = _engine(a, r)
+    groups = [tuple(sorted(g)) for g in trained.tc_tape["roles"]["groups"]]
+
+    def level(tape, g, t):
+        for f in tape["fades"]:
+            if tuple(sorted(f["ids"])) == g:
+                k = np.array(f["keys"], float)
+                return float(np.interp(t, k[:, 0], k[:, 1]))
+        return 0.0
+
+    ts = np.arange(sec["start"], sec["end"], 0.25)
+    for g in groups:
+        p = np.array([level(plain.tc_tape, g, t) for t in ts])
+        q = np.array([level(trained.tc_tape, g, t) for t in ts])
+        assert (q >= p - 0.02).all(), g
+    assert sum(np.mean([level(trained.tc_tape, g, t) for t in ts]) for g in groups) > sum(
+        np.mean([level(plain.tc_tape, g, t) for t in ts]) for g in groups)

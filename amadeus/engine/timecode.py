@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 13  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 14  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -483,8 +483,9 @@ class TimecodeMixin(LightshowMixin):
         return sorted(out)
 
     def _tc_pad_turns(self, n: int, beds) -> list[tuple[float, float, set[int], float, float]]:
-        """Calm music: where the user trained, their taps lead the takeovers: each accent hands the lead to the
-        place it played (more groups join the harder they played), until the next; space leaves only the glow."""
+        """Calm music: where the user trained, their taps lead the takeovers: each accent lights the place it played
+        (more groups join, and brighter, the busier and harder they played), until the next. Added to the music's
+        own takeovers, never in their place: tapping never makes a part darker. Space adds nothing."""
         out = []
         hits = self._tc_pad_hits(n)
         for e in getattr(self, "tc_expr", None) or []:
@@ -502,7 +503,7 @@ class TimecodeMixin(LightshowMixin):
                 if len(lit) == 1 and join > 1:
                     g0 = next(iter(lit))
                     lit = set(sorted(range(n), key=lambda g: (abs(g - g0), g))[: min(join, n)])
-                level = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * float(np.clip(lv, 0.0, 1.0))
+                level = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * float(np.clip(max(lv, e.energy), 0.0, 1.0))
                 out.append((t0, t1, lit, level, bed))
         return out
 
@@ -636,9 +637,9 @@ class TimecodeMixin(LightshowMixin):
             bed = beds[0] + (beds[1] - beds[0]) * big
             turns.append((a, run[-1].end, lit, lv, bed))
             q += 1
-        turns += self._tc_pad_turns(n, beds)  # (the user's taps lead where they trained: later turns win)
+        taps = [t for t in self._tc_pad_turns(n, beds) if t[2]]  # (the user's taps: on top of the music's own)
         step = 0.25
-        end = max(t[1] for t in turns) + down_s
+        end = max(t[1] for t in turns + taps) + down_s
         ts = np.arange(0.0, end + step, step)
         changes = [a for a, _ in self.tc_moods[1:]]
         mood = np.array([self._tc_mood_at(float(t)) for t in ts])
@@ -647,6 +648,10 @@ class TimecodeMixin(LightshowMixin):
             want = np.zeros(len(ts))
             for a, b, lit, lv, bed in turns:
                 want[(ts >= a) & (ts < b)] = lv if g in lit else bed
+            played = np.zeros(len(ts))
+            for a, b, lit, lv, bed in taps:  # (a tap adds: where it played lights up, the music's own stays)
+                played[(ts >= a) & (ts < b)] = lv if g in lit else bed
+            want = np.maximum(want, played)
             env = np.zeros(len(ts))
             cur = np.zeros(len(ts), int)
             m = int(mood[0])
