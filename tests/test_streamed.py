@@ -25,10 +25,17 @@ def f32(data: bytes, value: float) -> bytes:
     return data + struct.pack("<f", value)
 
 
-def location(title, artist, uri, isrc, length) -> bytes:
+def f64(data: bytes, value: float) -> bytes:
+    """A double as djay Pro 6 for Windows writes it: 0x14, zero padding to an 8-byte boundary, the double."""
+    data += b"\x14"
+    data += b"\x00" * (-len(data) % 8)
+    return data + struct.pack("<d", value)
+
+
+def location(title, artist, uri, isrc, length, number=f32) -> bytes:
     d = b"TSAF\x03\x00\x03\x00" + s8("ADCMediaItemLocation") + s8("ab12") + s8("uuid") + b"\x05\x02"
     d += s8(title) + s8("title") + s8(artist) + s8("artist")
-    d = f32(d, length) + s8("duration")
+    d = number(d, length) + s8("duration")
     return d + s8(isrc) + s8("isrc") + s8(uri) + s8("sourceURIs")
 
 
@@ -36,6 +43,17 @@ def test_a_record():
     f = _fields(location("Toxic", "Britney Spears", "spotify:track:6I9VzX", "USJI10301102", 198.8))
     assert f["title"] == "Toxic" and f["artist"] == "Britney Spears" and f["isrc"] == "USJI10301102"
     assert abs(f["duration"] - 198.8) < 1e-3 and f["uris"] == ["spotify:track:6I9VzX"]
+
+
+def test_a_windows_record_with_doubles():
+    """djay Pro 6 for Windows writes lengths and tempos as doubles (seen: Cirez D – On Off, 547.064 s)."""
+    f = _fields(location("On Off", "Cirez D", "spotify:track:abc", "GB6CP0900022", 547.0640258789062, f64))
+    assert f["duration"] == 547.0640258789062 and f["isrc"] == "GB6CP0900022"
+    for artist in ("Cirez D", "Cirez", "A"):  # whatever the padding comes to, none included
+        assert _fields(location("On Off", artist, "spotify:track:abc", "X", 230.163, f64))["duration"] == 230.163
+    # as copied from the VM's library: 0x14 straight before the double, no padding
+    raw = s8("artist") + b"\x14" + struct.pack("<d", 205.44) + s8("duration")
+    assert _fields(raw)["duration"] == 205.44
 
 
 def test_a_missing_artist_is_not_a_key():

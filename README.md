@@ -324,6 +324,7 @@ python3 -m venv .venv
 | [Architecture](docs/architecture.md) | The code map: which package does what, and which way the dependencies go |
 | [Sets and rigs](docs/rig-format.md) | The file formats, trusses, auto-mount, importing a venue's documents, the hang sheet |
 | [Your own AI assistant](docs/ai-assistants.md) | Claude Desktop, Claude Code or Codex sets up your sets and rigs and makes missing fixtures (`amadeus mcp`) |
+| [Connect your DJ software](docs/dj-setup/README.md) | Step-by-step install guides: VirtualDJ, Mixxx, djay Pro 5 and 6, on macOS and Windows, and which are tested |
 | [DJ software](docs/dj-software.md) | Each integration: what it reads, what it needs, what it's tested on |
 | [Protocols](docs/protocols.md) | The engine's feed, the VirtualDJ plugin, Amadeus Link |
 | [Fixture catalogue](docs/fixture-catalog.md) · [Fixture sources](docs/fixture-sources.md) · [Fixture twin](docs/fixture-twin.md) | QLC+ / OFL / DDF conversion, GDTF import, gobos and zoom, the DMX mapper; which libraries we ship and why; checking head motion against the real fixture |

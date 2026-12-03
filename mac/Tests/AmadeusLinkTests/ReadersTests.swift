@@ -100,6 +100,23 @@ private func location(_ title: String, _ artist: String, _ uri: String, _ isrc: 
     #expect(DjayStreams.stream(Data(s8("file:///x.mp3") + s8("Local") + s8("title"))) == nil)  // a file: not streamed
 }
 
+private func f64(_ data: [UInt8], _ value: Double) -> [UInt8] {
+    var d = data + [0x14]
+    d += [UInt8](repeating: 0, count: (8 - d.count % 8) % 8)
+    return d + withUnsafeBytes(of: value.bitPattern.littleEndian) { Array($0) }
+}
+
+@Test func djayWindowsRecordWithDoubles() throws {
+    // djay Pro 6 for Windows writes lengths and tempos as doubles (seen: Cirez D – On Off, 547.064 s)
+    for artist in ["Cirez D", "Cirez", "A"] {  // whatever the padding comes to
+        let d = Array("TSAF".utf8) + s8("On Off") + s8("title") + s8(artist) + s8("artist")
+        let rec = f64(d, 547.064) + s8("duration") + s8("spotify:track:abc") + s8("sourceURIs")
+        #expect(try #require(DjayStreams.stream(Data(rec))).length == 547.064)
+    }
+    let raw = s8("artist") + [0x14] + withUnsafeBytes(of: (205.44).bitPattern.littleEndian) { Array($0) } + s8("duration")
+    #expect(DjayStreams.fields(Data(raw)).floats["duration"] == 205.44)  // no padding, as in the VM's library
+}
+
 @Test func djayMissingArtistIsNotAKey() {
     let f = DjayStreams.fields(Data(s8("Zebra") + s8("title") + s8("artist") + s8("spotify:track:x") + s8("sourceURIs")))
     #expect(f.text["title"] == "Zebra" && f.text["artist"] == nil && f.uris == ["spotify:track:x"])

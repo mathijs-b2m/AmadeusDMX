@@ -174,11 +174,19 @@ public class ReadersTests
         return d;
     }
 
-    static byte[] Location(string title, string artist, string uri, string isrc, float length)
+    static List<byte> F64(List<byte> d, double value)
+    {
+        d.Add(0x14);
+        d.AddRange(new byte[(8 - d.Count % 8) % 8]);
+        d.AddRange(BitConverter.GetBytes(value));
+        return d;
+    }
+
+    static byte[] Location(string title, string artist, string uri, string isrc, float length, double? windows = null)
     {
         List<byte> d = [.. "TSAF"u8, 3, 0, 3, 0, .. S8("ADCMediaItemLocation"), .. S8("ab12"), .. S8("uuid"), 5, 2];
         d.AddRange([.. S8(title), .. S8("title"), .. S8(artist), .. S8("artist")]);
-        d = F32(d, length);
+        d = windows is { } w ? F64(d, w) : F32(d, length);
         d.AddRange([.. S8("duration"), .. S8(isrc), .. S8("isrc"), .. S8(uri), .. S8("sourceURIs")]);
         return [.. d];
     }
@@ -190,6 +198,16 @@ public class ReadersTests
         Assert.True(s.Service == "spotify" && s.Id == "6I9VzX" && s.Isrc == "USJI10301102");
         Assert.True(s.Title == "Toxic" && s.Artist == "Britney Spears" && Math.Abs(s.Length - 198.8) < 1e-3);
         Assert.Null(DjayStreams.Stream([.. S8("file:///x.mp3"), .. S8("Local"), .. S8("title")]));  // a file: not streamed
+    }
+
+    [Fact]
+    public void DjayWindowsRecordWithDoubles()
+    {
+        // djay Pro 6 for Windows writes lengths and tempos as doubles (seen: Cirez D – On Off, 547.064 s)
+        foreach (var artist in new[] { "Cirez D", "Cirez", "A" })  // whatever the padding comes to
+            Assert.Equal(547.064, DjayStreams.Stream(Location("On Off", artist, "spotify:track:abc", "GB6CP0900022", 0, 547.064))!.Length);
+        byte[] raw = [.. S8("artist"), 0x14, .. BitConverter.GetBytes(205.44), .. S8("duration")];  // no padding, as in the VM's library
+        Assert.Equal(205.44, DjayStreams.Fields(raw).Floats["duration"]);
     }
 
     [Fact]
