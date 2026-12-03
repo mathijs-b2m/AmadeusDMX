@@ -132,6 +132,34 @@ class TrackShows:
                 self.pool.submit(self._build, file, False)
         return show
 
+    def retrain(self, file: str) -> bool:
+        """The song was trained on the pads or its feel dialled: its show is written again from the same plan, in
+        the background (the old one keeps playing until the new one is ready, then fades over)."""
+        with self.lock:
+            show = self.shows.get(file)
+            if show is None or file in self.pending:  # (a build on its way reads the training itself)
+                return False
+            self.pending.add(file)
+        self.pool.submit(self._retrain, file)
+        return True
+
+    def _retrain(self, file: str):
+        try:
+            with self.lock:
+                show = self.shows.get(file)
+            if show is None:
+                return
+            engine = self._engine(file, show[0], show[1], show[3])
+            with self.lock:
+                if self.shows.get(file) is show:
+                    self.shows[file] = (show[0], show[1], engine, show[3])
+            print(f"  ✓ {Path(file).name}: written again (pads, feel)", flush=True)
+        except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
+            print(f"  ⚠ could not write {Path(file).name} again: {e}")
+        finally:
+            with self.lock:
+                self.pending.discard(file)
+
     def _ask_again(self, file: str) -> bool:
         since = self.stood_in.get(file)
         return since is not None and time.monotonic() - since >= aikey.RETRY_S and aikey.may_ask()

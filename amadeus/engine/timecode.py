@@ -53,7 +53,7 @@ from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
-from amadeus.timecode import choreo, tape
+from amadeus.timecode import choreo, pads, tape
 from amadeus.timecode import score as scorelib
 
 NAME = "timecode"
@@ -108,7 +108,11 @@ CALM_EPIC = {"up": 1.5, "down": 3.0, "turn": 4.0, "join": (0.25, 0.5, 0.75), "be
              "sway": (22.0, 40.0), "lift": 14.0, "mood": 20.0}  # fmt: skip
 CALM_HIT_FEEL = 0.5  # from this feel the orchestra's big hits lift the lit groups to full, and let go slowly
 FEEL_GAP_DB = (9.0, 4.0)  # auto feel: how far the song's middle stays under its loud parts (tranquil, epic)…
-FEEL_KICKS = (1.1, 1.6)  # …and how many low hits a second it has (tranquil, epic)  # calm music: the gobos turn this slowly
+FEEL_KICKS = (1.1, 1.6)
+# expressive pads (timecode/pads.py): the user's taps, read into an expression, played with the rig there is
+PAD_ATTACK = (0.03, 0.4)  # an accent comes up this quickly (a hit, a swell)…
+PAD_RELEASE = (0.35, 1.4)  # …and lets go over this
+PAD_GRID_HZ = 40.0  # the accents are drawn on this grid before they become fades  # …and how many low hits a second it has (tranquil, epic)  # calm music: the gobos turn this slowly
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
 CALM_SWAY_DEG = (16.0, 28.0)  # …and waver this far across (the quietest, the loudest; the room squeezes it)…
@@ -221,6 +225,7 @@ class TimecodeMixin(LightshowMixin):
             notelib.available(),  # written without the note model: again once it is there
             self.tc_calm,
             self.tc_feel if self.tc_calm else None,
+            pads.key(self.a.path) if self.a.path else "",  # (trained again: written again)
             [round(d.start, 2) for d in self.plan],
             [d.section for d in self.plan],
             [d.palette for d in self.plan],
@@ -356,6 +361,8 @@ class TimecodeMixin(LightshowMixin):
         bars = choreo.parts(sc, roles, sections, edges, energy, audible, calm=self.tc_calm)
         self._tc_say(4, "writing the cues")
         self.tc_moods = self._tc_moods(bars, sections) if self.tc_calm else [(0.0, 0)]
+        self.tc_lanes = {n: np.asarray(ln.t, float) for n, ln in sc.lanes.items()}
+        self.tc_expr = self._tc_expression(sections)
         self.tc_cols = self._tc_palette(bars)
         stabs = [] if self.tc_calm else self._tc_stabs(loud)
         fades = self._tc_fades(roles, bars, stabs)
@@ -364,6 +371,8 @@ class TimecodeMixin(LightshowMixin):
             swells = []
         hits = self._tc_stabs(loud) if self.tc_calm and self.tc_feel >= CALM_HIT_FEEL else []
         fades += swells + self._tc_waves(roles, bars, hits)
+        if not self.tc_calm:  # (calm: the taps lead the takeovers, in _tc_waves)
+            fades += self._tc_accents(roles, bars)
         moves = self._tc_moves(sc, sections, bars)
         keep = ("start", "end", "rank", "kind", "level", "levels", "base", "chase", "wave", "melody", "soft", "kick",
                 "snare", "riser", "hit_start", "tutti")  # fmt: skip
@@ -388,6 +397,10 @@ class TimecodeMixin(LightshowMixin):
             "feel": self.tc_feel,
             "moods": [[round(a, 4), m] for a, m in self.tc_moods],
             "looks": self.tc_looks if self.tc_calm else [],
+            "expression": [
+                {"start": round(e.start, 3), "end": round(e.end, 3), "says": e.describe(), "borrowed": e.borrowed}
+                for e in self.tc_expr if e is not None
+            ],
         }
 
     def _tc_palette(self, bars) -> dict[float, list[tuple]]:
@@ -421,6 +434,8 @@ class TimecodeMixin(LightshowMixin):
         """How the calm show plays, 0 tranquil … 1 epic: the song's own dial when the user set one, else heard: a
         song that stays near its loud parts with a lot of low hits drives (an energetic film score)."""
         dial = getattr(self, "tc_feel_dial", None)
+        if dial is None and self.a.path:
+            dial = pads.feel(self.a.path)  # (the song's own dial, set in the app)
         if dial is not None:
             return float(np.clip(dial, 0.0, 1.0))
         b = self.a.bands_db
@@ -442,6 +457,112 @@ class TimecodeMixin(LightshowMixin):
         if isinstance(lo, tuple):
             return tuple(a + (b - a) * f for a, b in zip(lo, hi))
         return lo + (hi - lo) * f
+
+    def _tc_expression(self, sections) -> list:
+        """Per section, what the user's taps on the pads say (timecode/pads.py); None where nothing was trained."""
+        if not self.a.path:
+            return [None] * len(sections)
+        t = pads.load(self.a.path)
+        if not t["taps"]:
+            return [None] * len(sections)
+        return pads.express(t["taps"], t["spans"], sections, np.asarray(self.beats, float),
+                            self._tc_edges(), self.tc_lanes, choreo.kind_of)  # fmt: skip
+
+    def _tc_pad_hits(self, n: int) -> list[tuple[float, list[int], float, float, float]]:
+        """The expression's accents over the whole song, on this rig's n groups: (time, groups, level, hold, punch).
+        A voice is a place from the rig's outside (0) in (1); one played alone means everything together."""
+        out = []
+        for e in getattr(self, "tc_expr", None) or []:
+            if e is None:
+                continue
+            for t, v, lv, hold in pads.hits(e, self._tc_edges(), self.tc_lanes):
+                gs = list(range(n)) if v is None or n <= 1 else [int(round(v * (n - 1)))]
+                out.append((t, gs, lv, hold, e.punch))
+        return sorted(out)
+
+    def _tc_pad_turns(self, n: int, beds) -> list[tuple[float, float, set[int], float, float]]:
+        """Calm music: where the user trained, their taps lead the takeovers: each accent hands the lead to the
+        place it played (more groups join the harder they played), until the next; space leaves only the glow."""
+        out = []
+        hits = self._tc_pad_hits(n)
+        for e in getattr(self, "tc_expr", None) or []:
+            if e is None:
+                continue
+            bed = beds[0] + (beds[1] - beds[0]) * e.energy
+            if e.space:
+                out.append((e.start, e.end, set(), 0.0, 0.5 * bed))
+                continue
+            mine = [h for h in hits if e.start <= h[0] < e.end]
+            join = 1 + int(round(e.energy * max(n - 1, 0) * 0.6))
+            for k, (t0, gs, lv, _, _) in enumerate(mine):
+                t1 = mine[k + 1][0] if k + 1 < len(mine) else e.end
+                lit = set(gs)
+                if len(lit) == 1 and join > 1:
+                    g0 = next(iter(lit))
+                    lit = set(sorted(range(n), key=lambda g: (abs(g - g0), g))[: min(join, n)])
+                level = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * float(np.clip(lv, 0.0, 1.0))
+                out.append((t0, t1, lit, level, bed))
+        return out
+
+    def _tc_spaces(self) -> list[tuple[float, float]]:
+        return [(e.start, e.end) for e in getattr(self, "tc_expr", None) or [] if e is not None and e.space]
+
+    def _tc_accents(self, roles, bars) -> list[dict]:
+        """The user's expression as accents on the groups (any program but calm): hits where they hit, swells where
+        they held, in the bar's accent colour, over the show (as fades: they glow under its own hits)."""
+        groups = roles.groups
+        if not groups:
+            return []
+        hits = self._tc_pad_hits(len(groups))
+        if not hits:
+            return []
+        step = 1.0 / PAD_GRID_HZ
+        ts = np.arange(0.0, float(self.a.duration) + step, step)
+        out = []
+        starts = [p.start for p in bars]
+        for g, ids in enumerate(groups):
+            env = np.zeros(len(ts))
+            col = np.zeros((len(ts), 3))
+            for t0, gs, lv, hold, punch in hits:
+                if g not in gs:
+                    continue
+                swell = hold >= pads.HOLD_S
+                up, rel = PAD_ATTACK[swell], PAD_RELEASE[swell]
+                top = t0 + up
+                end = top + (hold if swell else 0.0)
+                i0, i1 = int(t0 / step), min(int((end + rel) / step) + 1, len(ts))
+                x = ts[i0:i1]
+                v = lv * np.where(x < top, (x - t0) / up, np.where(x < end, 1.0, 1.0 - (x - end) / rel))
+                v = np.clip(v, 0.0, 1.0)
+                p = bars[max(bisect.bisect_right(starts, t0) - 1, 0)]
+                cols = self._tc_cols(p)
+                c = np.array(cols[2 % len(cols)], float)
+                more = v > env[i0:i1]
+                env[i0:i1] = np.where(more, v, env[i0:i1])
+                col[i0:i1][more] = c
+            nz = np.flatnonzero(env > 0)
+            if not len(nz):
+                continue
+            lit = env > 0  # (dark frames take the colour of the accent next to them: no fade through black)
+            idx = np.where(lit, np.arange(len(ts)), -1)
+            idx = np.maximum.accumulate(idx)
+            first = int(nz[0])
+            idx[idx < 0] = first
+            col = col[idx]
+            keep = np.unique(np.clip(np.concatenate([nz - 1, nz, nz + 1]), 0, len(ts) - 1))
+            keys: list[list[float]] = []
+            for j in keep:
+                key = [round(float(ts[j]), 4), round(float(env[j]), 3), *(round(float(q), 3) for q in col[j])]
+                if len(keys) >= 2 and keys[-1][2:] == key[2:] == keys[-2][2:] and key[0] - keys[-1][0] < 1.5 * step:
+                    s0 = (keys[-1][1] - keys[-2][1]) / max(keys[-1][0] - keys[-2][0], 1e-6)
+                    s1 = (key[1] - keys[-1][1]) / max(key[0] - keys[-1][0], 1e-6)
+                    if abs(s0 - s1) < 1e-3:  # (a straight stretch: one key at each end)
+                        keys[-1] = key
+                        continue
+                keys.append(key)
+            if keys:
+                out.append({"ids": list(ids), "keys": keys})
+        return out
 
     def _tc_moods(self, bars, sections) -> list[tuple[float, int]]:
         """Calm music: the song in stretches of whole sections, each at least CALM_MOOD_S long, each with a mood
@@ -513,6 +634,7 @@ class TimecodeMixin(LightshowMixin):
             bed = beds[0] + (beds[1] - beds[0]) * big
             turns.append((a, run[-1].end, lit, lv, bed))
             q += 1
+        turns += self._tc_pad_turns(n, beds)  # (the user's taps lead where they trained: later turns win)
         step = 0.25
         end = max(t[1] for t in turns) + down_s
         ts = np.arange(0.0, end + step, step)
@@ -616,6 +738,7 @@ class TimecodeMixin(LightshowMixin):
         landing snaps on; the bar before it dips away; the song's last bar fades to dark)."""
         fams = self.cine_sections
         bar = self._tc_bar()
+        spaces = [] if self.tc_calm else self._tc_spaces()  # (calm: in _tc_pad_turns)
         out = []
         for j, f in enumerate(roles.wash):
             keys: list[list[float]] = []
@@ -627,6 +750,8 @@ class TimecodeMixin(LightshowMixin):
             for p in bars:
                 c = tuple(float(x) for x in self._tc_cols(p)[0])
                 target = p.levels[j] if j < len(p.levels) else 0.0
+                if any(a <= p.start < b for a, b in spaces):  # (left alone on the pads: space, half as bright)
+                    target *= 0.5
                 key(p.start, cur, was or c)
                 if p.hit_start:
                     key(p.start + 0.02, target, c)
