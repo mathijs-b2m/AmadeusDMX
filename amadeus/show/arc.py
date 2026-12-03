@@ -904,10 +904,12 @@ class ShowArc:
         Level 4: a wave on the one of every other bar in the drops and choruses; level 5: in one 2-bar passage
         in three of a phrase (bars 5-6, 11-12...; the phrase's own look in between), one on every beat of the drops
         and choruses (every other beat where that would flash a light faster than the set allows) and on the one of
-        every bar in the energetic grooves and builds. One wave passage in WAVE_SOFT_EVERY plays soft waves, one a
+        every bar in the energetic grooves and builds. Not over a timecode show. One wave passage in WAVE_SOFT_EVERY plays soft waves, one a
         bar (a strobe-free set only those). Never in the drop moment (its timing is the
         director's), never in calm parts."""
         if self.level < 4 or engine is None or not len(engine.beats) or not len(engine.downbeat_times):
+            return []
+        if getattr(engine, "program", "") == "timecode":  # (a timecode show places every light itself)
             return []
         beats, downs = engine.beats, engine.downbeat_times
         guard = 1.0 / max(self.flash_hz, 1.0)  # (a wave has the lights from this long before it: _waves)

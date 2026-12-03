@@ -326,3 +326,75 @@ def test_a_deck_track_says_how_far_its_timecode_show_is(show):
     assert steps == [0, 1, 2, 3, 4]  # (the deck's chip: Timecode 1/4 … 4/4)
     st = shows.status["deck.wav"]
     assert st["timecode"] == "done" and st["timecode_from"] == "written"
+
+
+def test_a_light_and_its_mirror_image_are_hit_together(show):
+    _, _, e = show
+    mirror = e._tc_mirror()
+    assert mirror  # (the showcase rig has pairs)
+    for c in e.tc_tape["cues"]:
+        ids = set(c["ids"])
+        for eid in ids:
+            # a mirror image that was asked for too is in the same hit
+            assert mirror.get(eid) is None or mirror[eid] in ids or all(
+                mirror[eid] not in set(g) or eid not in set(g) for g in e.tc_tape["roles"]["groups"]
+            )
+
+
+def test_the_heads_sway_mirrored(show):
+    _, _, e = show
+    xs = [float(h.get("x", 0.5)) for h in e.heads]
+    mid = (min(xs) + max(xs)) / 2
+    j = 0
+    k = int(np.argmin([abs(x - (2 * mid - xs[j])) for x in xs]))
+    assert k != j
+    ts = np.linspace(10, 30, 50)
+    a, b = e._cinematic_head_dirs(ts, j), e._cinematic_head_dirs(ts, k)
+    # their sway moves together: the change in height over time is the same on both sides
+    assert np.corrcoef(np.diff(a[:, 2]), np.diff(b[:, 2]))[0, 1] > 0.9
+
+
+@pytest.fixture(scope="module")
+def calm():
+    a = tune()
+    a.genre = "cinematic"
+    rig = load_rig("tests/sets/showcase.json")
+    return a, rig, Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+
+
+def test_calm_music_has_no_hits_and_no_strobes(calm):
+    _, _, e = calm
+    s = e.tc_tape
+    assert s["calm"]
+    assert not [c for c in s["cues"] if c["lane"] in ("impact", "snare", "kick", "riser", "chase")]
+    assert not any(b["hit_start"] or b["riser"] or b["snare"] or b["kick"] or b["chase"] for b in s["bars"])
+    assert len(s["moves"]) == 1  # one picture: the heads wave in it
+
+
+def test_calm_music_builds_gently_and_waves(calm):
+    _, _, e = calm
+    s = e.tc_tape
+    lv = [b["level"] for b in s["bars"]]
+    assert max(np.diff(lv)) <= choreo.CALM_RISE_PER_BAR + 1e-6
+    groups = [tuple(sorted(g)) for g in s["roles"]["groups"]]
+    waved = [f for f in s["fades"] if tuple(sorted(f["ids"])) in groups]
+    assert any(b["wave"] for b in s["bars"]) and waved
+
+
+def test_calm_colours_change_slowly(calm):
+    _, _, e = calm
+    base = np.array(e.tc_tape["fades"][0]["keys"], float)
+    bar = e._tc_bar()
+    for (t0, *_, r0, g0, b0), (t1, *_, r1, g1, b1) in zip(base, base[1:]):
+        if t1 - t0 > 0.05:  # (a step per bar at most 1/CALM_COLOUR_BARS)
+            assert max(abs(r1 - r0), abs(g1 - g0), abs(b1 - b0)) <= 1.0 / T.CALM_COLOUR_BARS + 1e-3 or t1 - t0 > bar
+
+
+def test_the_level_waves_leave_a_timecode_show_alone(show):
+    from amadeus.show.arc import ShowArc
+
+    _, _, e = show
+    arc = ShowArc.__new__(ShowArc)
+    arc.level = 5
+    arc.flash_hz = 4.0
+    assert arc.wave_starts(e, 60.0) == []

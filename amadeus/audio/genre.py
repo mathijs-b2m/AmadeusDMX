@@ -102,6 +102,7 @@ DISCO_BPM = (95, 136)  # disco's tempo (boogie and Chemise ~100, Chic 110, Donna
 CLEARLY_HARDCORE = 0.8  # this much, leading as much: a hard dance call is hardcore after all
 HARDCORE_KICK = 0.85  # no sound to go by: a kick on this share of the beats of the loud parts, at drum and bass's
 # tempo, is hardcore (measured: Paul Elstak 1.0; drum and bass's broken beat misses at least every other beat)
+SUNG_GROOVE_SHARE = 0.5  # (a sung track: under half of that)
 CINEMATIC_GROOVE = 0.35  # less of the track grooves than this: not music made for a pulse (cinematic
 # scores went to ~0.2, every club track tried ≥ 0.54)
 TAG_WORDS = {  # words in a file's genre tag → our word (first match wins: specific words first)
@@ -362,8 +363,11 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
     if named:
         genre, confidence = named
         sure = confidence >= (MIN_CONFIDENCE if artist else MIN_CONFIDENCE_TITLE_ONLY)
-        # a beat-less genre for a track that clearly grooves is a wrong guess (and would change the show)
-        plausible = genre not in BEATLESS or (f["groove"] < CINEMATIC_GROOVE and not f.get("song"))
+        # a beat-less genre for a track that clearly grooves is a wrong guess (and would change the show); a sung
+        # one must hardly groove at all (a film song: Gladiator's "Now We Are Free" is sung, with no beat; a
+        # pop ballad's slow beat still counts)
+        need = CINEMATIC_GROOVE * (SUNG_GROOVE_SHARE if f.get("song") else 1.0)
+        plausible = genre not in BEATLESS or f["groove"] < need
         if sure and plausible:
             return GenreCall(_kind_of(genre, f), "ai", {**f, "confidence": round(confidence, 2)})
     tagged = from_tag(meta)
