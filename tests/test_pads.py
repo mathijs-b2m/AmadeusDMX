@@ -204,7 +204,8 @@ def test_taps_stopping_at_a_section_end_leave_the_next_one_alone():
 
 
 def test_tapping_a_calm_song_never_makes_it_darker():
-    """Busy taps in a calm climax add to the music's own takeovers: no group plays below where it would have."""
+    """Busy taps in a calm climax add to the music's own takeovers: brighter over all, and no group lower than the
+    breath between the taps."""
     a = tune()
     a.genre = "cinematic"
     a.path = "busy-calm.wav"
@@ -228,6 +229,31 @@ def test_tapping_a_calm_song_never_makes_it_darker():
     for g in groups:
         p = np.array([level(plain.tc_tape, g, t) for t in ts])
         q = np.array([level(trained.tc_tape, g, t) for t in ts])
-        assert (q >= p - 0.02).all(), g
+        assert (q >= p * (1.0 - T.CALM_PULSE_DIP) - 0.02).all(), g  # (no lower than the breath between taps)
     assert sum(np.mean([level(trained.tc_tape, g, t) for t in ts]) for g in groups) > sum(
         np.mean([level(plain.tc_tape, g, t) for t in ts]) for g in groups)
+
+
+def test_taps_on_a_calm_song_pulse_gently_in_their_rhythm():
+    """Tapped pads in a calm song: the place they played breathes on each tap (a soft rise, a long fade), in the
+    mood's own colour, and never darker than the song alone would be outside the dip between taps."""
+    a = tune()
+    a.genre = "cinematic"
+    a.path = "pulse-calm.wav"
+    pads.set_feel(a.path, 0.0)
+    r = load_rig("tests/sets/showcase.json")
+    plain = _engine(a, r)
+    sec = next(s for s in plain.tc_tape["sections"] if s["end"] - s["start"] > 8)
+    beats = [float(t) for t in a.beats if sec["start"] + 2 <= t < sec["end"] - 2][::2]
+    pads.add(a.path, [Tap(t, 0, 1.0, 0.08) for t in beats])
+    tape = _engine(a, r).tc_tape
+    swings = []
+    for f in tape["fades"]:
+        k = np.array(f["keys"], float)
+        inside = k[(k[:, 0] >= beats[0]) & (k[:, 0] <= beats[-1])]
+        if len(inside) > 2 * len(beats):  # (the group that breathes on the taps)
+            lv = np.array([np.interp(t + T.CALM_PULSE[0], k[:, 0], k[:, 1]) for t in beats])
+            low = np.array([np.interp(t - 0.05, k[:, 0], k[:, 1]) for t in beats[1:]])
+            swings.append(float(np.mean(lv[1:] - low)))
+            assert len({tuple(c) for c in inside[:, 2:]}) == 1  # one colour: the mood's
+    assert swings and max(swings) > 0.1  # a visible pulse on every tap

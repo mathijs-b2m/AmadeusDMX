@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 14  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 15  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -113,6 +113,10 @@ FEEL_KICKS = (1.1, 1.6)
 # expressive pads (timecode/pads.py): the user's taps, read into an expression, played with the rig there is
 PAD_ATTACK = (0.03, 0.4)  # an accent comes up this quickly (a hit, a swell)…
 PAD_RELEASE = (0.35, 1.4)  # …and lets go over this
+CALM_PULSE = (0.15, 0.9)  # calm music: a tapped (not held) pad's pulse comes up over this and lets go over this…
+CALM_PULSE_DIP = 0.4  # …a lit group around the taps sits this much lower between them (the punchier, the deeper)…
+CALM_PULSE_TOP = 0.6  # …and a dim one comes up to this on a tap
+CALM_PULSE_STEP = 0.05
 PAD_GRID_HZ = 40.0  # the accents are drawn on this grid before they become fades  # …and how many low hits a second it has (tranquil, epic)  # calm music: the gobos turn this slowly
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
@@ -640,11 +644,15 @@ class TimecodeMixin(LightshowMixin):
         taps = [t for t in self._tc_pad_turns(n, beds) if t[2]]  # (the user's taps: on top of the music's own)
         step = 0.25
         end = max(t[1] for t in turns + taps) + down_s
+        pulses = [h for h in self._tc_pad_hits(n) if h[3] < pads.HOLD_S  # (tapped, not held: held ones swell)
+                  and not any(0.0 <= c - h[0] < down_s + 1.0 for c in [a for a, _ in self.tc_moods[1:]])]  # fmt: skip
         ts = np.arange(0.0, end + step, step)
         changes = [a for a, _ in self.tc_moods[1:]]
         mood = np.array([self._tc_mood_at(float(t)) for t in ts])
         out = []
+        grid = ts
         for g, ids in enumerate(groups):
+            ts = grid
             want = np.zeros(len(ts))
             for a, b, lit, lv, bed in turns:
                 want[(ts >= a) & (ts < b)] = lv if g in lit else bed
@@ -680,6 +688,24 @@ class TimecodeMixin(LightshowMixin):
                 env = raw.copy()
                 for i in range(1, len(ts)):  # (and it lets go no quicker than a fade)
                     env[i] = max(raw[i], env[i - 1] - step / down_s)
+            beat = [h for h in pulses if g in h[1]]
+            if beat:  # (the user's tapped rhythm: the group breathes on each tap, on a finer grid)
+                fine = np.arange(0.0, float(ts[-1]) + 1e-9, CALM_PULSE_STEP)
+                cur = cur[np.minimum((fine / step).astype(int), len(cur) - 1)]
+                env = np.interp(fine, ts, env)
+                on = np.zeros(len(fine))  # each tap's pulse: up quickly, down like a struck note
+                depth = np.zeros(len(fine))
+                for t0, _, lv, _, punch in beat:
+                    i0 = int(np.ceil(t0 / CALM_PULSE_STEP))
+                    x = fine[i0:] - t0
+                    x = x[x < CALM_PULSE[0] + CALM_PULSE[1]]
+                    v = np.where(x < CALM_PULSE[0], x / CALM_PULSE[0], 1.0 - (x - CALM_PULSE[0]) / CALM_PULSE[1])
+                    on[i0 : i0 + len(x)] = np.maximum(on[i0 : i0 + len(x)], lv * v)
+                    a, b = max(i0 - int(CALM_PULSE[1] / CALM_PULSE_STEP), 0), i0 + len(x)
+                    depth[a:b] = np.maximum(depth[a:b], CALM_PULSE_DIP * (0.5 + 0.5 * punch))
+                lit = env > 0.05  # (never into the breath to dark at a mood change)
+                env = np.where(lit, np.maximum(env * (1.0 - depth + depth * on), CALM_PULSE_TOP * on), env)
+                ts = fine
             keys: list[list[float]] = []
             looks: list[list[float]] = []
             for i, t in enumerate(ts):
