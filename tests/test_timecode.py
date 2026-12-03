@@ -428,3 +428,47 @@ def test_a_fixture_not_mounted_on_the_rig_never_plays():
     ], "stage": {"width_m": 6}})  # fmt: skip
     assert [f["id"] for f in rig["fixtures"]] == ["p1"]
     assert all(e["fixture"] != "p2" and not e["id"].startswith("p2") for e in rig["elements"])
+
+
+def _group_fades(s):
+    groups = [tuple(sorted(g)) for g in s["roles"]["groups"]]
+    return [f for f in s["fades"] if tuple(sorted(f["ids"])) in groups]
+
+
+def test_calm_groups_light_up_and_dim_slowly(calm):
+    _, _, e = calm
+    for f in _group_fades(e.tc_tape):
+        k = np.array(f["keys"], float)
+        dt, dv = np.diff(k[:, 0]), np.diff(k[:, 1])
+        assert (dv <= dt / T.CALM_UP_S + 2e-3).all()  # up from dark to full over CALM_UP_S at the quickest
+        assert (-dv <= dt / T.CALM_DOWN_S + 2e-3).all()  # down over CALM_DOWN_S
+
+
+def test_calm_groups_take_over_and_change_colour_only_in_the_dark(calm):
+    _, _, e = calm
+    fades = _group_fades(e.tc_tape)
+    assert len(fades) >= 2
+    for f in fades:
+        k = np.array(f["keys"], float)
+        for a, b in zip(k, k[1:]):
+            if (a[2:] != b[2:]).any():
+                assert a[1] < 0.03  # a lit beam never changes colour
+    # they take turns: some moment where one group is lit and another dark
+    ts = np.arange(0, e.a.duration, 0.5)
+    lv = np.array([np.interp(ts, *np.array(f["keys"], float)[:, :2].T) for f in fades])
+    assert ((lv.max(0) > 0.5) & (lv.min(0) < 0.05)).any()
+
+
+def test_calm_music_has_no_blinder_slam(calm):
+    _, _, e = calm
+    assert all(e.blinder_level(t) == 0.0 for t in np.arange(0, e.a.duration, 0.25))
+
+
+def test_calm_heads_waver_wide_and_slowly(calm):
+    _, _, e = calm
+    ts = np.arange(0, 40, 0.05)
+    for j in range(len(e.heads)):
+        d = e._cinematic_head_dirs(ts, j)
+        az = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
+        assert np.ptp(az) > 6.0  # it moves (never frozen)…
+        assert np.abs(np.diff(az)).max() < 1.0  # …and calmly (under 20°/s)

@@ -35,8 +35,8 @@ rig plays together.
 
 **Calm** music (a film score, classical, ambient: no groove to play) is lit differently: no landings, risers,
 stabs, snare or kick, no strobes. The base builds very gently (over many bars), the colours change slowly (over a
-few bars), and instead of a chase the hit lights play **slow waves**: the mirrored groups swell one after another
-from the outside in, a wave every two bars.
+few bars), and instead of a chase and the melody's accents the hit lights' mirrored groups **take over** from each
+other: one leads, lit up slowly and dimmed slowly, its neighbours joining as the music swells (all at its peak).
 """
 
 from __future__ import annotations
@@ -379,15 +379,14 @@ def parts(
         p.levels = [round(float(x), 3) for x in now]
         p.base = [f for f, x in zip(r.wash, now) if x > 0.01]
         p.level = max(now, default=0.0)
-        if k is not None:  # building into a landing: the beams' chase speeds up (the base follows the music)
+        if calm:  # calm music: whenever it plays, melody or not, the groups take over from each other slowly
+            p.wave = bool(audible[b])
+        elif k is not None:  # building into a landing: the beams' chase speeds up (the base follows the music)
             # (quiet music builds slowly: no faster than the beat, and no riser)
             p.chase = [BUILD_STEPS[k] if e[b] >= QUIET else max(BUILD_STEPS[k], 1.0)]
             p.riser = k == 1 and e[b] >= QUIET
         elif not melody[b] and audible[b]:  # music plays: the hit lights never stand still
-            if calm:
-                p.wave = True
-            else:
-                p.chase = [0.5 if e[b] >= LOUD else 1.0 if e[b] >= QUIET else 2.0]
+            p.chase = [0.5 if e[b] >= LOUD else 1.0 if e[b] >= QUIET else 2.0]
         p.melody = melody[b]
         p.soft = calm or e[b] < SOFT
         if calm:
