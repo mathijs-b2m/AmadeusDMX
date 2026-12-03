@@ -488,7 +488,8 @@ public sealed class DjayLibrary(string path)
 /// The tracks djay streams (Spotify), from its library (MediaLibrary.db, read only): which recording each is (the
 /// service's id, the ISRC, the length), by title and artist as its decks show them. A port of streamed.py's
 /// djay_streams: djay's records are a key/value archive ("TSAF"), each value followed by its key; strings as
-/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian).
+/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian); 64-bit ones (djay Pro 6 for
+/// Windows) as 0x14, zero padding to an 8-byte boundary, then 8 bytes.
 public sealed class DjayStreams(string path)
 {
     public static readonly HashSet<string> TextKeys = ["title", "artist", "isrc"];
@@ -557,7 +558,7 @@ public sealed class DjayStreams(string path)
     }
 
     /// The strings and floats of one record, by key (the first of each key: the record's own, not a nested one).
-    public static (Dictionary<string, string> Text, Dictionary<string, float> Floats, List<string> Uris) Fields(byte[] b)
+    public static (Dictionary<string, string> Text, Dictionary<string, double> Floats, List<string> Uris) Fields(byte[] b)
     {
         var strings = Scan(b, 0);  // as re.finditer(rb"\x08([^\x00]{0,1000})\x00")
         Dictionary<string, string> text = [];
@@ -566,15 +567,20 @@ public sealed class DjayStreams(string path)
             var (v, k) = (strings[i], strings[i + 1]);
             if (v.End == k.Start && TextKeys.Contains(k.Text) && !Keys.Contains(v.Text)) text.TryAdd(k.Text, v.Text);  // a value directly followed by its key
         }
-        Dictionary<string, float> floats = [];
+        Dictionary<string, double> floats = [];
         foreach (var key in new[] { "duration", "bpm" })
         {
             byte[] needle = [0x08, .. System.Text.Encoding.UTF8.GetBytes(key), 0x00];
             var at = b.AsSpan().IndexOf(needle);
             if (at < 8) continue;
-            var pad = b.AsSpan(at - 8, 4);  // the float ends where its key starts
+            // the number ends where its key starts: a double (0x14, djay Pro 6 for Windows) or a float (0x13)
+            var pad8 = at >= 16 ? b.AsSpan(at - 16, 8) : [];
+            var last8 = pad8.LastIndexOfAnyExcept((byte)0);
+            var pad = b.AsSpan(at - 8, 4);
             var last = pad.LastIndexOfAnyExcept((byte)0);
-            if (last >= 0 && pad[last] == 0x13)
+            if (last8 >= 0 && pad8[last8] == 0x14)
+                floats[key] = BitConverter.Int64BitsToDouble(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(at - 8, 8)));
+            else if (last >= 0 && pad[last] == 0x13)
                 floats[key] = BitConverter.Int32BitsToSingle(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at - 4, 4)));
         }
         var uris = strings.Select(s => s.Text).Where(u =>

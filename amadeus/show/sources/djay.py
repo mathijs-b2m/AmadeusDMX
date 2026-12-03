@@ -34,8 +34,14 @@ looked for by its artist and title, its length from the deck's clocks, so its sh
 This is off unless switched on (Settings ▸ Integrations ▸ Streamed tracks in the Mac app, or `--opt streamed=1`):
 it downloads from YouTube, which is the user's own call to make.
 
+djay Pro 6 can also send its decks itself, as OSC (a Pro feature; djay_osc.py): the exact position 50 times a
+second, the track, play state, tempo and faders, on macOS and on Windows (where its window can't be read). While
+djay sends it, it is followed through OSC alone; when it stops, through its window again. A track whose title
+djay hasn't sent yet (we started listening mid-set) takes its title from the window until djay sends it.
+
 Options: poll (readings per second, default 200), link (0: don't listen to Ableton Link), streamed (1: fetch
-copies of streamed tracks).
+copies of streamed tracks), osc (the UDP port djay sends OSC to, default 10000, djay's own; 0: don't listen),
+osc_reply (the port djay listens on for requests, if one is typed into djay: default 10001).
 """
 
 from __future__ import annotations
@@ -49,6 +55,7 @@ from pathlib import Path
 
 from amadeus import system
 from amadeus.show.sources.base import Deck, Source
+from amadeus.show.sources.djay_osc import PORT, REPLY_PORT, Osc
 from amadeus.show.sources.resolve import Resolver, length_of
 from amadeus.show.sources.streamed import DjayStreams, Fetcher, enabled, guessed
 
@@ -403,7 +410,8 @@ class UiaWindow(Controls):
                 self.said = True
         if not controls and not self.said:
             print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro 6 for Windows doesn't "
-                  "name its decks for Narrator: it can't be followed on Windows yet)", flush=True)  # fmt: skip
+                  "name its decks for Narrator). djay Pro 6 can send them itself: menu ▸ Advanced ▸ OSC, target this "
+                  "computer, Start Sending", flush=True)  # fmt: skip
             self.said = True
         self.controls = controls
         return bool(controls)
@@ -434,11 +442,30 @@ def open_window() -> Controls:
     return UiaWindow() if system.WINDOWS else MacWindow()
 
 
+class NoWindow(Controls):
+    """djay's window can't be read here (no permission, or nothing to read it with): OSC only."""
+
+    def scan(self) -> bool:
+        return False
+
+
+def gain(n: int, xfader: float) -> float:
+    """What the crossfader lets through of deck n: decks 1/3 on its left, 2/4 on its right; full up to the middle."""
+    x = xfader if n % 2 == 1 else 1.0 - xfader
+    return min(1.0, 2.0 * (1.0 - x))
+
+
 class Djay(Source):
     label = "djay Pro"
 
-    def __init__(self, poll: int = 200, link: int = 1, streamed: int = 0):
+    def __init__(self, poll: int = 200, link: int = 1, streamed: int = 0, osc: int = PORT, osc_reply: int = REPLY_PORT):
         super().__init__()
+        self.osc = None
+        if osc:
+            try:
+                self.osc = Osc(int(osc), int(osc_reply))
+            except OSError as e:
+                print(f"  ⚠ djay: can't listen for its OSC on UDP {osc} ({e}): following its window only", flush=True)
         self.link = None
         if link:
             try:
@@ -455,7 +482,14 @@ class Djay(Source):
                 self.fetcher = Fetcher()
             except ImportError:
                 print(f"  djay: streamed tracks (Spotify) stay {NO_YTDLP}", flush=True)
-        self.window = open_window()
+        try:
+            self.window = open_window()
+        except (SystemExit, ImportError) as e:
+            if self.osc is None:
+                raise
+            print(f"  djay: its window can't be read ({e}); following djay Pro 6's OSC output only", flush=True)
+            self.window = NoWindow()
+        self.via_osc = False
         self.resolver = Resolver()
         self.library = Library(found=self.resolver.add)
         self.library._read()  # now: the folders it knows are indexed before the first track is loaded
@@ -463,7 +497,8 @@ class Djay(Source):
         self.heads: dict[int, Playhead] = {}
         self.info: dict[int, dict] = {}
         self.xfader = 0.5
-        self.name = f"djay Pro (its window, via {'UI Automation' if system.WINDOWS else 'Accessibility'})"
+        self.window_name = f"djay Pro (its window, via {'UI Automation' if system.WINDOWS else 'Accessibility'})"
+        self.name = self.window_name
         self.running = True
         self.window.scan()
         threading.Thread(target=self._scan, daemon=True).start()
@@ -472,7 +507,7 @@ class Djay(Source):
     def _scan(self):  # finding the controls takes ~0.1 s: never in the way of the playhead
         self.window.attach()
         while self.running:
-            time.sleep(SCAN_S if self.window.controls else 0.5)
+            time.sleep(SCAN_S if self.window.controls else 5.0 if self._osc_on() else 0.5)
             self.window.scan()
 
     def _run(self):
@@ -480,6 +515,17 @@ class Djay(Source):
         slow, sent = 0.0, 0.0
         while self.running:
             now = time.monotonic()
+            if self._osc_on(now):  # djay sends its decks itself: nothing to read off its window
+                self._switch(True)
+                if now - slow > 0.2:
+                    slow = now
+                    self._osc_slow(now)
+                if now - sent >= 0.02:
+                    sent = now
+                    self._osc_reading(now)
+                time.sleep(0.005)
+                continue
+            self._switch(False)
             if not self.window.controls:  # djay isn't running (yet)
                 time.sleep(0.2)
                 continue
@@ -497,6 +543,81 @@ class Djay(Source):
                 self._reading(now)
             time.sleep(self.period)
 
+    def _osc_on(self, now: float | None = None) -> bool:
+        return self.osc is not None and self.osc.fresh(now)
+
+    def _switch(self, osc: bool):
+        if osc != self.via_osc:
+            self.via_osc = osc
+            self.name = f"djay Pro (its OSC output, UDP {self.osc.port})" if osc else self.window_name
+            how = "its OSC output" if osc else "its window (no OSC from djay)"
+            print(f"  djay: following {how}", flush=True)
+
+    def _track(self, n: int, title: str, artist: str, guess) -> dict:
+        """Deck n's track, by its title and artist: its file here (djay's library, the music folders), else the
+        recording it streams and our copy of it. `guess()`: a stream to look for when djay's library doesn't know
+        it yet. Looked up again while there's no file, or the stream is a guess."""
+        info = self.info.setdefault(n, {})
+        guessing = getattr(info.get("stream"), "guess", False)  # until djay's library knows it: asked again
+        if (title, artist) != (info.get("title"), info.get("artist")) or (title and not info.get("file")) or guessing:
+            known = self.library.find(title, artist) if title else ""
+            file = self.resolver.find(known, artist, title)
+            stream = self.streams.find(title, artist) if title and not file else None
+            if stream is None and title and not (known or file) and self.fetcher and self.resolver.ready.is_set():
+                stream = guess()  # loaded, not played yet: not in djay's library yet
+            if stream and self.fetcher:
+                file = self.fetcher.file(stream)  # "" while the copy is being fetched
+            if stream and stream.id != getattr(info.get("stream"), "id", None):  # said once per track
+                how = "fetching a copy to light it" if self.fetcher else NO_YTDLP if self.streamed else OFF
+                how = "lit from its copy" if file and self.fetcher else how
+                if stream.guess:
+                    why = "isn't on this computer nor in djay's library yet (streamed, not played yet?)"
+                    print(f"  deck {n}: {stream.name} {why}: looking for a copy by artist and title", flush=True)
+                else:
+                    print(f"  deck {n}: {stream.name} streams from {stream.service.title()}: {how}", flush=True)
+            length = (stream.length if stream else 0.0) or ((length_of(file) or 0.0) if file else 0.0)
+            info.update(title=title, artist=artist, file=file, length=length, stream=stream)
+        if (stream := info.get("stream")) and self.fetcher:
+            info["copy"] = self.fetcher.status(stream)
+        return info
+
+    def _osc_slow(self, now: float):
+        """The tracks djay's OSC names; one it hasn't named yet (we started mid-set): ask djay again, and take
+        its title from the window meanwhile."""
+        for n, d in sorted(self.osc.decks.items()):
+            title, artist = d.title, d.artist
+            if title is None and d.loaded is not False and (d.clock.last or 0) > 0:
+                self.osc.ask_all(now)
+                if self.window.controls:
+                    title, artist = self.window.value(label(TITLE, n)), self.window.value(label(ARTIST, n))
+            if not title or d.loaded is False:
+                continue
+            artist, exact = artist or "", d.duration
+            self._track(n, title, artist, lambda t=title, a=artist, x=exact: guessed(t, a, x) if x else None)
+            if exact and not getattr(self.info[n].get("stream"), "length", 0):
+                self.info[n]["length"] = exact  # djay's own length is exact; a stream's (its library's) is too
+
+    def _osc_reading(self, now: float):
+        readings = []
+        xfader = self.osc.crossfader if self.osc.crossfader is not None else 0.5
+        for n, d in sorted(self.osc.decks.items()):
+            info = self.info.get(n)
+            if d.loaded is False or not info or not info.get("title"):
+                continue
+            if d.title is not None and d.title != info["title"]:
+                continue  # a new track: its file is looked up first
+            play = d.play(now)
+            bpm, speed = d.bpm, d.speed
+            readings.append(
+                Deck(
+                    n, info["file"], d.pos(now), info["length"] or d.duration, play, bpm, bpm / speed if bpm else 0.0,
+                    d.line * d.external * gain(n, xfader), now, info["title"], info["artist"],
+                    rate=speed if play else 0.0,
+                    stream=info["stream"].service if info.get("stream") else "", copy=info.get("copy", ""),
+                )
+            )  # fmt: skip
+        self.received(readings, now=now)
+
     def _slow(self, now: float):
         w = self.window
         x = percent(w.value(CROSSFADER))
@@ -504,28 +625,7 @@ class Djay(Source):
             self.xfader = x
         for n in w.decks():
             title, artist = w.value(label(TITLE, n)) or "", w.value(label(ARTIST, n)) or ""
-            info = self.info.setdefault(n, {})
-            guess = getattr(info.get("stream"), "guess", False)  # until djay's library knows it: asked again
-            if (title, artist) != (info.get("title"), info.get("artist")) or (title and not info.get("file")) or guess:
-                known = self.library.find(title, artist) if title else ""
-                file = self.resolver.find(known, artist, title)
-                stream = self.streams.find(title, artist) if title and not file else None
-                if stream is None and title and not (known or file) and self.fetcher and self.resolver.ready.is_set():
-                    stream = self._guess(n, title, artist)  # loaded, not played yet: not in djay's library yet
-                if stream and self.fetcher:
-                    file = self.fetcher.file(stream)  # "" while the copy is being fetched
-                if stream and stream.id != getattr(info.get("stream"), "id", None):  # said once per track
-                    how = "fetching a copy to light it" if self.fetcher else NO_YTDLP if self.streamed else OFF
-                    how = "lit from its copy" if file and self.fetcher else how
-                    if stream.guess:
-                        why = "isn't on this computer nor in djay's library yet (streamed, not played yet?)"
-                        print(f"  deck {n}: {stream.name} {why}: looking for a copy by artist and title", flush=True)
-                    else:
-                        print(f"  deck {n}: {stream.name} streams from {stream.service.title()}: {how}", flush=True)
-                length = (stream.length if stream else 0.0) or ((length_of(file) or 0.0) if file else 0.0)
-                info.update(title=title, artist=artist, file=file, length=length, stream=stream)
-            if (stream := info.get("stream")) and self.fetcher:
-                info["copy"] = self.fetcher.status(stream)
+            info = self._track(n, title, artist, lambda n=n, title=title, artist=artist: self._guess(n, title, artist))
             info["vol"] = percent(w.value(label(VOLUME, n)))
             tempo = percent(w.value(label(TEMPO, n))) or 0.0
             info["bpm"] = w.bpm(n)
@@ -564,10 +664,7 @@ class Djay(Source):
             info = self.info.get(n)
             if not info or not info.get("title"):
                 continue
-            side = -1 if n % 2 == 1 else 1  # decks 1/3 on the left of the crossfader, 2/4 on the right
-            x = self.xfader if side < 0 else 1.0 - self.xfader
-            gain = min(1.0, 2.0 * (1.0 - x))
-            vol = (info["vol"] if info.get("vol") is not None else 1.0) * gain
+            vol = (info["vol"] if info.get("vol") is not None else 1.0) * gain(n, self.xfader)
             bpm = info.get("bpm", 0.0)
             phase = None  # on SYNC, at Link's tempo: the deck's beats are Link's beats
             if self.link and head.play and info.get("sync") and self.link.peers and abs(self.link.tempo - bpm) < 0.1:
@@ -582,7 +679,9 @@ class Djay(Source):
         self.received(readings, now=now)
 
     def alive(self) -> bool:
-        return bool(self.window.controls) and super().alive()
+        return (bool(self.window.controls) or self._osc_on()) and super().alive()
 
     def close(self):
         self.running = False
+        if self.osc is not None:
+            self.osc.close()
