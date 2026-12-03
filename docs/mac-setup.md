@@ -104,6 +104,7 @@ your Mac and are only used to analyse the track.
 
 The show follows your mix live: which deck plays, where in the track, the crossfades, the drops. Start it
 from the **▶ Start** menu in the toolbar, **Start Live Show (…)** for your DJ software.
+Each one step by step, with what to check when it doesn't connect: [Connect your DJ software](dj-setup/README.md).
 
 **VirtualDJ**
 1. **Settings › Integrations › VirtualDJ › Install Plugin** (see the screenshot above).

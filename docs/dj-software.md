@@ -16,6 +16,9 @@ reports, so the lights can only be as precise as that position. A track the DJ s
 isn't on this computer is looked up in the music folders (`AMADEUS_MUSIC`, default `~/Music`; on Windows
 the Music folder Windows knows, and `;` between folders). For Windows, see [On Windows](#on-windows).
 
+**Setting one up?** The step-by-step install guides, one per DJ software and system, are in
+[Connect your DJ software](dj-setup/README.md).
+
 ## At a glance
 
 | DJ software | How | Position (measured) | Needs | Status |
