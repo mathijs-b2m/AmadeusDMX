@@ -396,6 +396,36 @@ def test_a_plan_is_kept_under_the_rig_and_two_clicks_line_it_up(pdfs, monkeypatc
         underlay.page_bytes("../../secret.pdf")
 
 
+def test_a_fixture_one_channel_before_the_next_is_a_dimmer_channel():
+    """A venue's conventionals, each its own type ("2CEL 1", "2CEL 2", two Niethammers): the next one starts a
+    channel later, so each has one channel, never a made-up 8-channel par overlapping the rest."""
+    from amadeus.rig.importer.draft import Item
+
+    items = [Item(name="Niethammer", universe=1, address=1), Item(name="Niethammer", universe=1, address=2),
+             Item(name="2CEL 1 (Stage)", universe=1, address=3), Item(name="2CEL 2 (Stage)", universe=1, address=4),
+             Item(name="Maverick", universe=2, address=1), Item(name="Maverick", universe=2, address=34),
+             Item(name="Odd one", universe=1, address=40), Item(name="Odd one", universe=2, address=41)]  # fmt: skip
+    resolve.footprint_from_spacing(items)
+    assert [it.channels for it in items[:3]] == [1, 1, 1]
+    assert items[3].channels == 0  # the last of the run: nothing right after it says how long it is
+    assert [it.channels for it in items[4:6]] == [0, 0]  # 1→34 is no dimmer (one gap alone says nothing)
+    assert items[6].channels == 0  # 41 is in another universe
+
+
+def test_a_plan_without_the_stage_width_still_lies_under_its_fixtures(pdfs, monkeypatch):
+    """The documents give no stage width (a venue's plot scaled by its depth or symbols): the width is judged from
+    the fixtures, and the drawing still lines up with where they were placed from it."""
+    from amadeus.rig.importer import underlay
+
+    monkeypatch.setattr(underlay, "FOLDER", pdfs[0].parent / "underlays")
+    patch = dict(PATCH, stage=dict(PATCH["stage"], width_m=None, usable_width_m=None))
+    res = importer.build(list(pdfs), "venue", FakeAI(patch, [PLAN]))
+    (u,) = res.rig_doc["underlays"]
+    W = res.rig_doc["stage"]["width_m"]
+    place = res.rig_doc["placements"]["venue"]["diablo101"]
+    assert underlay.to_rig(u, 0.3, 0.5) == pytest.approx((place["x"] * W, place["y_m"]), abs=0.6)
+
+
 def test_the_corners_turn_with_the_drawing():
     from amadeus.rig.importer import underlay
 
