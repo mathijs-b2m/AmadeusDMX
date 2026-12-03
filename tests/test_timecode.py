@@ -514,3 +514,38 @@ def test_calm_heads_waver_wide_and_slowly(calm):
         az = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
         assert np.ptp(az) > 6.0  # it moves (never frozen)…
         assert np.abs(np.diff(az)).max() < 1.0  # …and calmly (under 20°/s)
+
+
+def test_a_new_section_never_blinks_the_heads(show):
+    """Between phrases the heads glide into the next picture, lit; only a landing (a drop after a build) moves in
+    the dark, and a section in the same picture doesn't move at all."""
+    _, _, e = show
+    moves = e.tc_tape["moves"]
+    landings = {round(b["start"], 4) for b in e.tc_tape["bars"] if b["hit_start"]}
+    for m in moves[1:]:
+        assert not m["dark"] or m["t"] in landings, m
+    for a, b in zip(moves, moves[1:]):
+        assert b["dark"] or a["pic"] != b["pic"]  # (no move to the picture the heads are in)
+    glide = [m for m in moves if m.get("glide")]
+    assert glide
+    j = 0
+    for m in glide:  # the heads travel smoothly into it: no step in the bars before
+        ts = np.arange(m["t"] - m["glide"] - 0.5, m["t"] + 0.5, 0.025)
+        d = e._cinematic_head_dirs(ts, j)
+        step = np.degrees(np.arccos(np.clip(np.sum(d[1:] * d[:-1], axis=1), -1, 1)))
+        assert step.max() < 3.0, (m, step.max())
+        assert not any(e._pre_move(float(t)) for t in ts if t < m["t"] - 0.01)
+
+
+def test_a_glowing_melody_line_keeps_its_colour(show):
+    """A swell that starts while the one before still glows carries on in its colour: a lit beam never runs
+    through other colours (a new colour comes in the dark)."""
+    _, _, e = show
+    groups = [tuple(sorted(g)) for g in e.tc_tape["roles"]["groups"]]
+    for f in e.tc_tape["fades"]:
+        if tuple(sorted(f["ids"])) not in groups:
+            continue
+        k = np.array(f["keys"], float)
+        for a, b in zip(k, k[1:]):
+            if (np.abs(a[2:] - b[2:]) > 1e-3).any() and b[0] - a[0] < 1.0:
+                assert min(a[1], b[1]) < 0.03, (a, b)
