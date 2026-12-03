@@ -72,7 +72,7 @@ struct DeckRow: View {
                     }
                     Spacer()
                     if let l = s.lights {
-                        Text(l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l)
+                        Text(l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l)
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
