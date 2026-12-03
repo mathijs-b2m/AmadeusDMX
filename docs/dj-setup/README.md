@@ -9,7 +9,7 @@ one guide per combination. Pick yours:
 | **VirtualDJ** | [Install guide](mac-virtualdj.md) · ✅ tested | [Install guide](windows-virtualdj.md) · ⚠️ not tested yet |
 | **Mixxx** | [Install guide](mac-mixxx.md) · ✅ tested | [Install guide](windows-mixxx.md) · ⚠️ not tested yet |
 | **djay Pro 5** | [Install guide](mac-djay-pro-5.md) · ✅ tested | [Install guide](windows-djay-pro-5.md) · ⚠️ not tested yet |
-| **djay Pro 6** | [Install guide](mac-djay-pro-6.md) · ✅ tested | [Install guide](windows-djay-pro-6.md) · ❌ does not work yet |
+| **djay Pro 6** | [Install guide](mac-djay-pro-6.md) · ✅ tested | [Install guide](windows-djay-pro-6.md) · ⚠️ not tested yet (OSC, needs djay Pro) |
 
 ## What the labels mean
 
@@ -18,9 +18,9 @@ one guide per combination. Pick yours:
   with that DJ software on that system yet. It may work first time; it may not. Try it at home before a gig,
   never for the first time at one. If it works (or doesn't), please tell us in an
   [issue](https://github.com/mathijs-b2m/AmadeusDMX/issues) with your DJ software's version and your Windows version.
-- ❌ **Does not work yet:** we tried, and it doesn't. The guide says why and what to use instead.
 
-Tested on: VirtualDJ 8.5 (live on a real rig), Mixxx 2.5.6, djay Pro 5.6.8 and djay Pro 6.0, all on macOS.
+Tested on: VirtualDJ 8.5 (live on a real rig), Mixxx 2.5.6, djay Pro 5.6.8 and djay Pro 6.0 / 6.0.1 (its OSC
+output too), all on macOS.
 
 ## Before you start (every guide)
 
@@ -47,7 +47,8 @@ connection during the show. Details: [DJ software › Streamed tracks](../dj-sof
 
 ## DJ on another computer
 
-Install **Amadeus Link** on the DJ's laptop (Mac or Windows). It reads VirtualDJ, djay Pro and Mixxx there,
+djay Pro 6 with a Pro subscription can send to the lighting computer itself (OSC): see its guide.
+For the others, install **Amadeus Link** on the DJ's laptop (Mac or Windows). It reads VirtualDJ, djay Pro and Mixxx there,
 installs the VirtualDJ plugin there itself, and shows a 4-digit code. On the lighting computer choose
 **▶ Start › Start with a DJ Laptop…** and type the code. The same tested / not tested labels apply to the DJ
 laptop's system.

@@ -3,8 +3,8 @@
 > ⚠️ **Not tested yet on Windows.** The integration reads djay's window through Windows UI Automation (what
 > Narrator reads), looking for the same deck labels djay Pro 5 shows on the Mac, where it is tested. Nobody has
 > run it with djay Pro 5 for Windows yet, and it only works if djay for Windows labels its decks the way the Mac
-> version does. **djay Pro 6 for Windows does not** ([see its guide](windows-djay-pro-6.md)), so be prepared for
-> djay 5 not to either. Try it at home before a gig, and please
+> version does. **djay Pro 6 for Windows does not** (it is followed through its OSC output instead,
+> [see its guide](windows-djay-pro-6.md)), so be prepared for djay 5 not to either. Try it at home before a gig, and please
 > [tell us](https://github.com/mathijs-b2m/AmadeusDMX/issues) what you find, with your djay and Windows versions.
 
 [All DJ software guides](README.md)

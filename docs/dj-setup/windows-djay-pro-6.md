@@ -1,32 +1,74 @@
 # djay Pro 6 on Windows
 
-> ❌ **Does not work yet.** We tested djay Pro 6.0 for Windows (Microsoft Store) on 1 December 2026: its window
-> gives Windows UI Automation almost nothing to read. There are no deck numbers, no title or artist, no clock
-> value, no play, tempo or crossfader values, only button names. So Amadeus DMX can't tell where a deck is,
-> and the lights can't follow djay Pro 6 on Windows today.
+> ⚠️ **Not tested yet on Windows.** Amadeus DMX follows djay Pro 6 through djay's own **OSC output**: djay sends
+> where each deck is, 50 times a second. That output is tested on macOS (djay Pro 6.0.1), and djay for Windows
+> has the same setting, but nobody has run it with djay Pro for Windows yet (it needs a djay Pro subscription
+> on the test PC). Try it at home before a gig, and please
+> [tell us](https://github.com/mathijs-b2m/AmadeusDMX/issues) how it went, with your djay and Windows versions.
 
-[All DJ software guides](README.md)
+[All DJ software guides](README.md) · Using djay Pro 5? [See its guide](windows-djay-pro-5.md).
 
-## What to use instead, today
+## What you need
 
-- **djay Pro 6 on a Mac**, where it is tested: [djay Pro 6 on macOS](mac-djay-pro-6.md). The DJ can play on a Mac
-  laptop with Amadeus Link while the lights run on this PC ([DJ on another computer](README.md#dj-on-another-computer)).
-- **VirtualDJ** or **Mixxx** on this PC: [VirtualDJ on Windows](windows-virtualdj.md),
-  [Mixxx on Windows](windows-mixxx.md).
+- **djay Pro 6 for Windows with a Pro subscription.** OSC output is a Pro feature. Without it djay can't be
+  followed on Windows: its window gives Windows nothing to read (see [Without OSC](#without-osc)).
+- djay on the same PC as Amadeus DMX, or on another computer in the same network (see
+  [djay on another computer](#djay-on-another-computer)).
 
-## What's coming
+## How it connects
 
-djay Pro 6 can send its decks out over **OSC** (in djay's Advanced settings; a Pro feature). We have read that
-output on the Mac: the position 50 times a second, the beat, the track's title, artist and length. An
-integration that follows djay through OSC is being built; it should work the same on Windows. When it is in a
-release, this guide will say how to set it up, and whether it has been tested on Windows.
+djay Pro 6 can send its decks out over the network as OSC (Open Sound Control): per deck the position in the
+track, bar and beat 50 times a second, and the track's title, artist, exact length, tempo, play state and the
+faders whenever they change. Amadeus DMX listens for it on UDP port **10000**, which is djay's own default
+target, so you don't type in anything. Nothing in djay is changed; Amadeus DMX only listens.
 
-## If you want to try anyway
+## Install (once)
 
-If you start **▶ Start › Start Live Show (djay Pro)** with djay Pro 6 for Windows, Amadeus DMX says djay's
-window shows no deck controls it knows, and the show waits. Nothing in djay is changed. If your djay 6 for
-Windows *does* get followed, we'd love to hear it: please
-[open an issue](https://github.com/mathijs-b2m/AmadeusDMX/issues) with your djay version and what
-`amadeus probe djay` showed.
+1. Start djay Pro.
+2. Open the menu at the **top left** and choose **Advanced** (at the bottom).
+3. Under OSC, leave the target as it is (this computer, port **10000**) and click **Start Sending**.
+   djay remembers it and starts sending again by itself every time it starts.
 
-More detail: [DJ software › djay Pro for Windows](../dj-software.md#djay-pro-for-windows-and-ui-automation).
+## Play
+
+1. In Amadeus DMX: **▶ Start › Start Live Show (djay Pro)**.
+2. Load a track in djay. The first time a track is seen it is analysed (a quick plan lights it within seconds,
+   the full show follows); after that it is instant. Loading the next track on the other deck gives Amadeus DMX
+   time to prepare it before you mix it in.
+3. Mix as usual.
+
+**Started the show in the middle of a set?** djay sends a track's title only when it changes, so a deck that was
+already playing is picked up with its next track. To pick it up straight away, type **10001** as djay's OSC
+*listen* port in the same Advanced settings: Amadeus DMX then asks djay to send everything again.
+
+## Check it works
+
+The status changes from *Waiting for djay Pro* to the track's title once a deck has a track. If it keeps
+waiting:
+
+- Does djay's Advanced menu say it is **sending**, to port **10000**?
+- Is something else using port 10000? Amadeus DMX says so when the show starts. Then set another port in djay
+  and start the show from a terminal with `--opt osc=PORT`.
+- From a terminal in the engine folder, `amadeus probe djay` shows what arrives; it should say
+  *its OSC output, UDP 10000*.
+
+What you find helps us mark this tested: please [open an issue](https://github.com/mathijs-b2m/AmadeusDMX/issues).
+
+## djay on another computer
+
+djay can send straight to the lighting PC; Amadeus Link isn't needed for this. In djay's Advanced settings type
+the lighting PC's IP address as the OSC target (port 10000). The first time, Windows Firewall may ask whether
+Amadeus DMX may receive from the network: allow it on **private** networks.
+
+## Without OSC
+
+Without a Pro subscription, or with **Start Sending** off, Amadeus DMX falls back to reading djay's window. On
+djay Pro 6 for Windows that doesn't work: we checked djay Pro 6.0 (Microsoft Store) on 1 December 2026, and its
+window gives Windows no deck numbers, titles or times to read. The show then waits. Use OSC, or
+[VirtualDJ](windows-virtualdj.md) or [Mixxx](windows-mixxx.md) on this PC.
+
+## Optional
+
+- **Spotify tracks in djay:** see [Streamed tracks](README.md#streamed-tracks-spotify). Off by default.
+
+More detail: [DJ software › djay Pro 6: its OSC output](../dj-software.md#djay-pro-6-its-osc-output-first-choice).
