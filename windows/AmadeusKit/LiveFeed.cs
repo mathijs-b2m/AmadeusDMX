@@ -26,6 +26,7 @@ public sealed class LiveFeed : Observable, IDisposable
     string? _aiKey;
     double _fps;
     ArcStatus? _arc;
+    PadStatus? _pads;
 
     public FeedState State { get => _state; private set => Set(ref _state, value); }
     public Hello? Hello { get => _hello; private set => Set(ref _hello, value); }
@@ -43,6 +44,8 @@ public sealed class LiveFeed : Observable, IDisposable
     public double Fps { get => _fps; private set => Set(ref _fps, value); }
     /// Live mode: the show arc (the night's stage and knobs), else nil.
     public ArcStatus? Arc { get => _arc; private set => Set(ref _arc, value); }
+    /// A timecode show playing live: the expressive pads and the song's feel dial, else null.
+    public PadStatus? Pads { get => _pads; private set => Set(ref _pads, value); }
 
     /// The newest frame (any thread may read it; the receiver writes it).
     readonly Lock _box = new();
@@ -209,6 +212,7 @@ public sealed class LiveFeed : Observable, IDisposable
         if (f.Link != Link) Link = f.Link;
         if (f.AiKey != AiKey) AiKey = f.AiKey;
         if (f.Arc != Arc) Arc = f.Arc;
+        if (f.Pads != Pads) Pads = f.Pads;
         Time = f.T;
         Phrase = f.Phrase;
         if (f.Decks is { } d && !d.SequenceEqual(Decks)) Decks = d;

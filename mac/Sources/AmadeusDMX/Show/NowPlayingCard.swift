@@ -31,6 +31,7 @@ struct NowPlayingCard: View {
                         }
                     }
                     if let d { IntensityPips(level: d.intensity) }
+                    PadsCard()  // a timecode show playing live: the feel dial and the expressive pads
                     if state == .playing {  // a track on its own: the timecode show here (a live show: the night card)
                         Toggle(isOn: Binding(get: { model.playingAs == .timecode },
                                              set: { model.setPlayProgram($0 ? .timecode : .looks) })) {

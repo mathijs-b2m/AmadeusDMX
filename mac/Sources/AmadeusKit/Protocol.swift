@@ -493,13 +493,15 @@ public struct Frame: Decodable, Sendable {
     public var fog: [String: Float]
     /// The show arc (live mode).
     public var arc: ArcStatus?
+    /// A timecode show playing live: the expressive pads and the song's feel dial (amadeus/show/padlive.py).
+    public var pads: PadStatus?
 
-    enum CodingKeys: String, CodingKey { case t, phrase, bp, fx, bands, strobe, beam, dirs, lz, gobo, zoom, ring, bee, decks, laserGuard = "guard", link, aiKey = "ai_key", lite, fog, arc }
+    enum CodingKeys: String, CodingKey { case t, phrase, bp, fx, bands, strobe, beam, dirs, lz, gobo, zoom, ring, bee, decks, laserGuard = "guard", link, aiKey = "ai_key", lite, fog, arc, pads }
 
     /// A still frame made in the app (the rig editor's light test): fixtures lit, heads pointed.
     public init(fx: [[Float]], dirs: [SIMD3<Float>?]) {
         t = 0; phrase = 0; bp = nil; self.fx = fx; bands = []; strobe = nil; beam = dirs.map { $0 == nil ? nil : "open" }
-        self.dirs = dirs; lz = fx.map { _ in nil }; gobo = []; zoom = []; ring = []; bee = []; decks = nil; laserGuard = nil; link = nil; aiKey = nil; lite = false; fog = [:]; arc = nil
+        self.dirs = dirs; lz = fx.map { _ in nil }; gobo = []; zoom = []; ring = []; bee = []; decks = nil; laserGuard = nil; link = nil; aiKey = nil; lite = false; fog = [:]; arc = nil; pads = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -537,6 +539,36 @@ public struct Frame: Decodable, Sendable {
         lite = try c.decodeIfPresent(Bool.self, forKey: .lite) ?? false
         fog = (try? c.decodeIfPresent([String: Float].self, forKey: .fog)) ?? [:]
         arc = try? c.decodeIfPresent(ArcStatus.self, forKey: .arc)
+        pads = try? c.decodeIfPresent(PadStatus.self, forKey: .pads)
+    }
+}
+
+/// The expressive pads of the timecode show playing live (amadeus/show/padlive.py): how many taps the song has
+/// trained, what the engine read from them in the section playing, and the song's feel dial.
+public struct PadStatus: Decodable, Sendable, Equatable {
+    /// Taps trained on this song so far.
+    public var trained: Int
+    /// Taps since the last training (trained at the next section).
+    public var fresh: Int
+    /// What the engine read from the taps here ("following the snare · every note · punchy · sweeping"), or "".
+    public var says: String
+    /// The feel dial, 0 tranquil … 1 epic (nil: Auto, heard from the song).
+    public var feel: Double?
+    /// The feel the show plays at (the dial, or what was heard); nil while it is being written.
+    public var heard: Double?
+    /// A calm show (film score, ambient): the feel shapes it.
+    public var calm: Bool
+
+    enum CodingKeys: String, CodingKey { case trained, fresh, says, feel, heard, calm }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trained = try c.decodeIfPresent(Int.self, forKey: .trained) ?? 0
+        fresh = try c.decodeIfPresent(Int.self, forKey: .fresh) ?? 0
+        says = try c.decodeIfPresent(String.self, forKey: .says) ?? ""
+        feel = try c.decodeIfPresent(Double.self, forKey: .feel)
+        heard = try c.decodeIfPresent(Double.self, forKey: .heard)
+        calm = try c.decodeIfPresent(Bool.self, forKey: .calm) ?? false
     }
 }
 
