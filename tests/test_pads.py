@@ -257,3 +257,33 @@ def test_taps_on_a_calm_song_pulse_gently_in_their_rhythm():
             swings.append(float(np.mean(lv[1:] - low)))
             assert len({tuple(c) for c in inside[:, 2:]}) == 1  # one colour: the mood's
     assert swings and max(swings) > 0.1  # a visible pulse on every tap
+
+
+def _calm_engine(a, r, level=None):
+    return Engine(a, direct(a, TimecodeDirector(), verbose=False), r, real_output=False, level=level)
+
+
+def test_epic_and_the_intensity_level_drive_a_calm_songs_big_parts():
+    """Calm music can be lifted: the feel past half, the operator's intensity level and a small set make the song's
+    big parts swing the heads on the beat; tranquil at the plain level they only waver."""
+    a = tune()
+    a.genre = "cinematic"
+    a.path = "lift.wav"
+    r = load_rig("tests/sets/showcase.json")
+    pads.set_feel(a.path, 0.0)
+    calm = _calm_engine(a, r, level=2)
+    assert calm.tc_tape["drive"] == 0.0
+    pads.set_feel(a.path, 1.0)
+    epic = _calm_engine(a, r, level=2)
+    harder = _calm_engine(a, r, level=5)
+    gentler = _calm_engine(a, r, level=1)
+    assert gentler.tc_tape["drive"] < epic.tc_tape["drive"] < harder.tc_tape["drive"]
+    assert epic.tc_tape["key"] != harder.tc_tape["key"]  # (the level writes it again)
+    # the biggest phrase: the driven heads travel much further than the wavering ones, and hold on the beat
+    k = int(np.argmax(harder.tc_ranks))
+    t0, t1 = harder.starts[k], (harder.starts[k + 1] if k + 1 < len(harder.starts) else a.duration)
+    ts = np.arange(t0 + 0.5, t1 - 0.5, 0.05)
+    def travel(e):
+        d = e._cinematic_head_dirs(ts, 0)
+        return float(np.sum(np.linalg.norm(np.diff(d, axis=0), axis=1)))
+    assert travel(harder) > 2.0 * travel(calm)

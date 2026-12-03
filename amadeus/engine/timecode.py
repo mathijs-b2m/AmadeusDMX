@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 15  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 16  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -113,6 +113,13 @@ FEEL_KICKS = (1.1, 1.6)
 # expressive pads (timecode/pads.py): the user's taps, read into an expression, played with the rig there is
 PAD_ATTACK = (0.03, 0.4)  # an accent comes up this quickly (a hit, a swell)…
 PAD_RELEASE = (0.35, 1.4)  # …and lets go over this
+CALM_DRIVE_FEEL = 0.5  # calm music: the feel past this drives the heads in the song's big parts (to Epic: +0.5)…
+CALM_DRIVE_LEVEL = {1: -0.3, 2: 0.0, 3: 0.2, 4: 0.45, 5: 0.7}  # …and the operator's intensity level…
+CALM_DRIVE_SMALL = ((4, 0.2), (8, 0.1))  # …and a small set (up to this many heads: this much more), to look as big
+CALM_DRIVE_SWING_DEG = 42.0  # driven, the heads swing this far out and back across, landing on the beat…
+CALM_DRIVE_BEATS = 2  # …every this many beats…
+CALM_DRIVE_TRAVEL = 0.6  # …travelling this share of the step, then held (the beam lands, it doesn't drift)
+CALM_DRIVE_LIFT_DEG = 10.0  # …and up this far on the way out
 CALM_PULSE = (0.15, 0.9)  # calm music: a tapped (not held) pad's pulse comes up over this and lets go over this…
 CALM_PULSE_DIP = 0.4  # …a lit group around the taps sits this much lower between them (the punchier, the deeper)…
 CALM_PULSE_TOP = 0.6  # …and a dim one comes up to this on a tap
@@ -230,6 +237,7 @@ class TimecodeMixin(LightshowMixin):
             notelib.available(),  # written without the note model: again once it is there
             self.tc_calm,
             self.tc_feel if self.tc_calm else None,
+            self.tc_drive,  # (the operator's level and the set's size, in calm music)
             pads.key(self.a.path) if self.a.path else "",  # (trained again: written again)
             [round(d.start, 2) for d in self.plan],
             [d.section for d in self.plan],
@@ -249,6 +257,17 @@ class TimecodeMixin(LightshowMixin):
             return True
         groove = (getattr(self.a, "genre_facts", None) or {}).get("groove")
         return groove is not None and float(groove) < CINEMATIC_GROOVE
+
+    @property
+    def tc_drive(self) -> float:
+        """Calm music: how hard its big parts drive the heads (0: they only waver; 1: from the song's middle up they
+        swing on the beat). From the feel past Epic's half, the operator's intensity level and how small the set is."""
+        if not self.tc_calm:
+            return 0.0
+        n = len(self.heads)
+        small = next((v for most, v in CALM_DRIVE_SMALL if n <= most), 0.0) if n else 0.0
+        level = CALM_DRIVE_LEVEL.get(getattr(self, "op_level", None) or 2, 0.0)
+        return round(float(np.clip(self.tc_feel - CALM_DRIVE_FEEL + level + small, 0.0, 1.0)), 2)
 
     def _tc_mirror(self) -> dict[str, str]:
         """Each light's mirror image: in its own family, the light standing where it would stand mirrored about the
@@ -401,6 +420,7 @@ class TimecodeMixin(LightshowMixin):
             "stats": stats,
             "calm": self.tc_calm,
             "feel": self.tc_feel,
+            "drive": self.tc_drive,
             "moods": [[round(a, 4), m] for a, m in self.tc_moods],
             "looks": self.tc_looks if self.tc_calm else [],
             "expression": [
@@ -1113,6 +1133,27 @@ class TimecodeMixin(LightshowMixin):
             phase = 2 * np.pi * ts / self._calm("sway_s") - 1.2 * out_
             az = side * (CALM_FAN_DEG * out_ + amp * np.sin(phase))
             el = CALM_EL_DEG + self._calm("lift") * np.sin(phase * 0.5 + 0.8 * out_)
+            drive = float((getattr(self, "tc_tape", None) or {}).get("drive", 0.0))
+            if drive > 0 and len(self.beats) > 3:  # the big parts: swinging out and back, landing on the beat
+                order = np.sort(np.asarray(self.tc_ranks, float))  # (how big a part is: against the song itself)
+                share = np.searchsorted(order, rank, side="right") / max(len(order), 1)
+                w = np.clip((share - (1.0 - 0.5 * drive)) / 0.15, 0.0, 1.0)
+                w = w * w * (3 - 2 * w)
+                if (w > 0).any():
+                    b = np.asarray(self.beats, float)
+                    k = np.clip(np.searchsorted(b, ts, side="right") - 1, 0, len(b) - 2)
+                    step = k // CALM_DRIVE_BEATS
+                    t0 = b[np.clip(step * CALM_DRIVE_BEATS, 0, len(b) - 1)]
+                    span = beat * CALM_DRIVE_BEATS
+                    x = np.clip((ts - t0) / (span * CALM_DRIVE_TRAVEL), 0.0, 1.0)
+                    x = x * x * (3 - 2 * x)
+                    sgn = np.where(step % 2 == 0, 1.0, -1.0)
+                    pos = sgn * (2 * x - 1)  # (-1 → +1 or back: one swing per step, held at its end)
+                    way = side if side else 1.0
+                    swing = CALM_DRIVE_SWING_DEG * (0.6 + 0.4 * drive)
+                    az_d = way * (CALM_FAN_DEG * out_ + swing * pos)
+                    el_d = CALM_EL_DEG + CALM_DRIVE_LIFT_DEG * (pos + 1) / 2
+                    az, el = az + (az_d - az) * w, el + (el_d - el) * w
         else:
             amp = SWAY_DEG[0] + (SWAY_DEG[1] - SWAY_DEG[0]) * rank
             phase = 2 * np.pi * ts / (SWAY_BEATS * beat) - 0.9 * out_

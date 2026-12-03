@@ -295,17 +295,20 @@ class TrackShows:
         self._step(file, stems="done", stems_s=round(time.monotonic() - t0))
         return True
 
+    def _level(self) -> int | None:
+        return self.shape[4] if len(self.shape) > 4 else None
+
     def _engine(self, file: str, a, played, director: str):
         """The track's engine. A timecode show is written then (or loaded, when one written for this is saved):
         the deck's status says which step it is at, and whether it was written now or played from the store."""
         if director != SHOW_PIECE:
-            return Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True)
+            return Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True, level=self._level())
         from amadeus.engine import timecode as tc
 
         self._step(file, timecode="running", timecode_step=0, timecode_steps=tc.STEPS, timecode_text="")
         tc.progress.report = lambda k, text: self._step(file, timecode_step=k, timecode_text=text)
         try:
-            engine = Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True)
+            engine = Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True, level=self._level())
         except BaseException:
             self._step(file, timecode="failed")
             raise
