@@ -193,6 +193,26 @@ def test_a_new_fixture_is_made_from_the_manual(library):
     assert manual.create(ANSWER, 7)["problems"]
 
 
+def test_a_mistranslated_dimmer_is_taken_as_the_dimmer(library):
+    # the AliExpress 150 W beam's own chart: channel 6, its dimmer, reads "Pattern white light: speed fast to slow"
+    chan = [_ch("X-axis", "pan"), _ch("X-axis fine-tuning", "pan_fine"), _ch("Y-axis", "tilt"),
+            _ch("Y-axis fine-tuning", "tilt_fine"), _ch("X-Y axis speed", "pan_tilt_speed"),
+            _ch("Pattern white light", "other", 0, [(0, 255, "Speed from fast to slow")]),
+            _ch("Pattern frequency flash", "shutter", 0, [(0, 0, "No function"), (1, 255, "Flash slow to fast")]),
+            WHEEL, GOBO, _ch("Prism", "prism", 0, [(0, 7, "Close"), (8, 127, "Open")]),
+            _ch("Macro function", "auto", 0, [(0, 49, "Channels 1 to 10"), (50, 255, "Auto-run")]),
+            _ch("Reset", "reset", 0, [(0, 240, "No function"), (241, 255, "Reset")])]  # fmt: skip
+    answer = {"manufacturer": "", "model": "150W Small Steel Gun", "type": "spot",
+              "modes": [{"name": "12CH", "channels": chan}]}  # fmt: skip
+    made = manual.create(answer, 0, "manual.pdf")
+    assert made["mode"] == "12ch" and "Channel 6" in made["manual"]["guessed"]
+    assert [c["attr"] for c in fxlib.get(made["key"])["modes"]["12ch"]][5] == "dimmer"
+    # two plain channels and neither speaks of light: nothing is guessed, the problem stays
+    chan[4] = _ch("Speed", "other")
+    chan[5] = _ch("Pattern", "other")
+    assert manual.create(answer, 0, "manual.pdf")["problems"]
+
+
 def test_a_pasted_picture_of_the_chart_is_read_like_the_pdf(library):
     client = FakeOpenAI()
     png, jpg = b"\x89PNG\r\n\x1a\n chart", b"\xff\xd8\xff\xe0 more of it"

@@ -231,7 +231,34 @@ def chart(found: dict) -> dict:
                 k += 1
             used.add(attr)
         out.append({"role": role, "attr": attr, "cell": cell, "value": value, "name": name, "ranges": _ranges(c)})
-    return {"channels": out, "wheel": wheel, "ring": ring}
+    guessed = _level(out, found["channels"])
+    return {"channels": out, "wheel": wheel, "ring": ring, "guessed": guessed}
+
+
+LEVEL_WORDS = re.compile(r"dimm|intensit|bright|light|white|level|master", re.I)
+
+
+def _level(out: list[dict], given: list[dict]) -> str:
+    """A badly translated manual hides the dimmer: nothing lights the head, yet one channel is a plain 0–255 run
+    with no other value table (a cheap beam's "Pattern white light: speed from fast to slow"). That one becomes
+    the dimmer, preferring a name that speaks of light, and the answer says so; two equal candidates stay held."""
+    if any(c["role"] in mapper.LIGHT for c in out):
+        return ""
+    plain = [
+        i
+        for i, (c, g) in enumerate(zip(out, given, strict=True))
+        if c["role"] == mapper.HOLD
+        and g.get("function", OTHER) in (OTHER, "shutter")
+        and len(c["ranges"]) <= 1
+        and all(r[0] <= 5 and r[1] >= 250 for r in c["ranges"])
+    ]
+    named = [i for i in plain if LEVEL_WORDS.search(out[i]["name"])]
+    pick = named if len(named) == 1 else plain if len(plain) == 1 else []
+    if not pick:
+        return ""
+    c = out[pick[0]]
+    c.update(role="dimmer", attr="dimmer", value=0, cell=0)
+    return f"Channel {pick[0] + 1} ('{c['name']}') is taken as the dimmer: nothing else lights the head. Check it."
 
 
 def mapping(key: str, mode: str, answer: dict, file: str = "") -> dict:
@@ -265,8 +292,10 @@ def mapping(key: str, mode: str, answer: dict, file: str = "") -> dict:
 
 
 def _about(answer: dict, found: dict, file: str) -> dict:
+    got = chart(found)
     return {
         "file": file,
+        **({"guessed": got["guessed"]} if got["guessed"] else {}),
         "mode": str(found.get("name") or f"{len(found['channels'])} channels"),
         "modes": [
             {"name": str(m.get("name") or ""), "channels": len(m["channels"])}
@@ -302,7 +331,7 @@ def create(answer: dict, count: int = 0, file: str = "", manufacturer: str = "",
         channels,
         f"{count}ch",
         got["wheel"] or None,
-        source=file or "its manual",
+        source=(file or "its manual") + (f" ({got['guessed']})" if got["guessed"] else ""),
         ring_slots=got["ring"] or None,
     )
     if "problems" in made:
