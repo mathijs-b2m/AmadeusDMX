@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 12  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 13  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -80,7 +80,8 @@ SWELL_IN = (0.35, 0.06)  # a melody swell fades in over this: soft, loud
 SWELL_OUT = (1.0, 0.4)  # …and out over this
 DIP_S = 0.05  # a light has let go this long before it's hit again: every hit is seen
 MIN_NOTE = (0.05, 0.06)
-DARK_MOVE_S = 0.4  # heads move to a new section's picture this long before it, dark
+DARK_MOVE_S = 0.4  # heads move to a landing's picture this long before it, dark (the drop moment)
+GLIDE_BARS = 2.0  # any other new section: the heads glide, lit, into its picture over this many bars before it
 SWAP_BARS = 4  # at a climax the heads swap pictures every this many bars…
 SNAP_S = 0.3  # …on the drummer's kick this close to the bar line
 SWAY_DEG = (5.0, 12.0)  # how far the heads sway: the quietest section, the loudest
@@ -293,6 +294,7 @@ class TimecodeMixin(LightshowMixin):
         moves = saved["moves"]
         self.cine_moves = np.array([m["t"] for m in moves])
         self.tc_pics = [int(m["pic"]) for m in moves]
+        self.tc_glide = np.array([float(m.get("glide", 0.0)) for m in moves])
         self.tc_dark = np.array([m["t"] for m in moves if m.get("dark")])
         self.tc_moves_key = hashlib.sha1(json.dumps(moves).encode()).hexdigest()[:10]
         grid = self._grid()
@@ -849,6 +851,7 @@ class TimecodeMixin(LightshowMixin):
                     k0 = keys[-1]
                     w = (a - k0[0]) / max(prev[0] - k0[0], 1e-6)
                     keys.append([round(a, 4), round(k0[1] + (prev[1] - k0[1]) * max(w, 0.0), 3), *prev[2:]])
+                    c = list(prev[2:])  # (still glowing: the line keeps its colour, a new one comes in the dark)
                 else:
                     keys.append([round(a, 4), 0.0, *c])
                 keys += [[round(top, 4), round(v, 3), *c], [round(b, 4), round(v, 3), *c],
@@ -865,8 +868,10 @@ class TimecodeMixin(LightshowMixin):
             return [{"t": 0.0, "pic": PICTURE_OF["intro"] % n, "dark": True}]
         kicks = sc.lanes["kick"].t if "kick" in sc.lanes else np.zeros(0)
         moves: list[dict] = []
-        for a, _, name in sections:
-            moves.append({"t": round(a, 4), "pic": PICTURE_OF.get(choreo.kind_of(name), 1) % n, "dark": True})
+        glide = round(GLIDE_BARS * self._tc_bar(), 3)
+        for a, _, name in sections:  # (a new section: the heads glide into its picture, lit; a blackout would blink)
+            moves.append({"t": round(a, 4), "pic": PICTURE_OF.get(choreo.kind_of(name), 1) % n, "dark": not moves,
+                          "glide": 0.0 if not moves else glide})  # fmt: skip
         loud_run = 0
         for p in bars:
             if p.hit_start:
@@ -888,7 +893,12 @@ class TimecodeMixin(LightshowMixin):
                     out[-1] = m
                 continue
             out.append(m)
-        return out
+        kept: list[dict] = []
+        for m in out:  # (a move to the picture the heads are in: none at all, unless it lands a drop in the dark)
+            if kept and m["pic"] == kept[-1]["pic"] and not m["dark"]:
+                continue
+            kept.append(m)
+        return kept
 
     # ---------------------------------------------------------------- the heads
 
@@ -902,10 +912,29 @@ class TimecodeMixin(LightshowMixin):
         if self.program != NAME:
             return super()._cinematic_head_dirs(ts, j)
         pics = self.cine_pictures
-        q = np.searchsorted(self.cine_moves, ts + DARK_MOVE_S, side="right") - 1
-        idx = [self.tc_pics[k] if k >= 0 else self.tc_pics[0] if self.tc_pics else 0 for k in q]
-        az = np.array([pics[k % len(pics)][j][0] for k in idx])
-        el = np.array([pics[k % len(pics)][j][1] for k in idx])
+        moves = np.asarray(self.cine_moves, float)
+        glide = getattr(self, "tc_glide", np.zeros(len(moves)))
+        q = np.searchsorted(moves, ts + DARK_MOVE_S, side="right") - 1
+        reached = np.searchsorted(moves, ts, side="right") - 1
+        if len(moves):  # (a glide isn't moved to early: the heads travel into it, below)
+            early = (q > reached) & (glide[np.clip(q, 0, len(moves) - 1)] > 0)
+            q = np.where(early, reached, q)
+
+        def at(qs):
+            idx = [self.tc_pics[k] if k >= 0 else self.tc_pics[0] if self.tc_pics else 0 for k in qs]
+            return (np.array([pics[k % len(pics)][j][0] for k in idx], float),
+                    np.array([pics[k % len(pics)][j][1] for k in idx], float))  # fmt: skip
+
+        az, el = at(q)
+        nx = reached + 1
+        if len(moves) and (nx < len(moves)).any():  # gliding into the next section's picture, lit
+            k = np.clip(nx, 0, len(moves) - 1)
+            span = np.where(nx < len(moves), glide[k], 0.0)
+            w = np.where(span > 0, np.clip((ts - (moves[k] - span)) / np.maximum(span, 1e-6), 0.0, 1.0), 0.0)
+            w = w * w * (3 - 2 * w)
+            if (w > 0).any():
+                az2, el2 = at(k)
+                az, el = az + (az2 - az) * w, el + (el2 - el) * w
         starts = np.array(self.starts)
         ph = np.clip(np.searchsorted(starts, ts, side="right") - 1, 0, max(len(self.tc_ranks) - 1, 0))
         rank = np.asarray(self.tc_ranks, float)[ph] if len(self.tc_ranks) else np.full(len(ts), 0.5)
