@@ -30,6 +30,8 @@ public final class LiveFeed {
     public private(set) var fps: Double = 0
     /// Live mode: the show arc (the night's stage and knobs), else nil.
     public private(set) var arc: ArcStatus?
+    /// A timecode show playing live: the expressive pads and the song's feel dial, else nil.
+    public private(set) var pads: PadStatus?
 
     /// The newest frame (any thread may read it; the receiver writes it).
     @ObservationIgnored private let box = OSAllocatedUnfairLock<(Frame?, Date)>(initialState: (nil, .distantPast))
@@ -129,9 +131,9 @@ public final class LiveFeed {
                     // the UI: a few times a second, or at once when the phrase changes
                     if now.timeIntervalSince(lastUI) >= 0.2 || f.phrase != lastPhrase || fps != nil {
                         lastUI = now; lastPhrase = f.phrase
-                        let t = f.t, p = f.phrase, d = f.decks, g = f.laserGuard ?? [:], l = f.link, a = f.arc, k = f.aiKey
+                        let t = f.t, p = f.phrase, d = f.decks, g = f.laserGuard ?? [:], l = f.link, a = f.arc, k = f.aiKey, pd = f.pads
                         // hand the UI its update without waiting: a busy main thread must never hold up the frames
-                        Task { @MainActor in feed?.update(time: t, phrase: p, decks: d, guard: g, link: l, arc: a, aiKey: k, fps: fps) }
+                        Task { @MainActor in feed?.update(time: t, phrase: p, decks: d, guard: g, link: l, arc: a, aiKey: k, pads: pd, fps: fps) }
                     }
                 }
             }
@@ -146,8 +148,9 @@ public final class LiveFeed {
     private func set(hello h: Hello?) { hello = h }
 
     private func update(time t: Double, phrase p: Int, decks d: [DeckInfo]?, guard g: [String: String], link l: LinkStatus?,
-                        arc a: ArcStatus?, aiKey k: String?, fps f: Double?) {
+                        arc a: ArcStatus?, aiKey k: String?, pads pd: PadStatus?, fps f: Double?) {
         if l != link { link = l }
+        if pd != pads { pads = pd }
         if k != aiKey { aiKey = k }
         if a != arc { arc = a }
         time = t

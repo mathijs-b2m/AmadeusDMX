@@ -27,10 +27,11 @@ from amadeus.show import feed as feedlib
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
 from amadeus.show.mixer import Mixer
+from amadeus.show.padlive import PadTaps
 from amadeus.show.sources.base import PhaseLock
 from amadeus.show.standin import NAME as STANDIN
 from amadeus.show.standin import StandIns
-from amadeus.show.tracks import TrackShows
+from amadeus.show.tracks import SHOW_PIECE, TrackShows
 from amadeus.show.vdj import UDP_PORT, Listener
 from amadeus.web.server import serve as serve_http
 
@@ -243,7 +244,15 @@ async def run(
     feed = feedlib.Feed(rig, real, period)
     mixer, bands = Mixer(rig), Bands()
     arc = ShowArc(rig)  # the night: its stages and the operator's knobs
-    feed.on_message = lambda m: arc.control(m) if m.get("type") == "arc" else None
+    pad_taps = PadTaps(shows)  # the expressive pads: taps that train the song's show (show/padlive.py)
+
+    def on_message(m: dict):
+        if m.get("type") == "arc":
+            arc.control(m)
+        elif m.get("type") in ("pad", "feel"):
+            pad_taps.message(m)
+
+    feed.on_message = on_message
     locks: dict[int, PhaseLock] = {}  # per deck: its position locked to Ableton Link's beat, when it sends one
     aligned: dict[str, float] = {}  # per streamed track's copy: how much later in it the music comes (s)
     showing = None  # (deck, file, director, plan) the visualiser's hello describes
@@ -361,6 +370,7 @@ async def run(
                     states, dom = mixer.mix(parts)
                     _, _, deck, show, t, i = dom
                     a, plan, engine, used = show
+                    pad_taps.playing(deck.file if used != STANDIN else None, t - lead, deck.speed, i, now)
                     key = (deck.deck, deck.file, used, id(plan))
                     if key != showing:
                         showing = key
@@ -371,6 +381,7 @@ async def run(
                         print(f"  ▶ heads follow deck {deck.deck}: {Path(deck.file).name}")
                 else:
                     states, i, t = {eid: State() for eid in ids}, 0, 0.0
+                    pad_taps.playing(None, 0.0, 1.0, 0, now)
                 wall = time.time()
                 shows.set_shape(arc.plan_shape())  # calmer heads, fewer look changes (rebuilt in the background)
                 shows.set_lightshow(arc.lightshow)  # the operator's show piece (every track rebuilt in the background)
@@ -401,6 +412,8 @@ async def run(
                         **({"guard": guard} if guard else {}),
                         **({"ai_key": aikey.problem()} if aikey.problem() else {}),
                     }
+                    if parts and used == SHOW_PIECE:  # the timecode show: the pads and the feel dial
+                        status["pads"] = pad_taps.status(deck.file, engine)
 
                     def fixtures(engine=engine, states=states, t=t, parts=parts):
                         lasers = engine.laser_beams(states, t) if engine and engine.lasers else None

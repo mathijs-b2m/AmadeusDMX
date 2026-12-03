@@ -28,6 +28,15 @@ fixture on its own. Here:
   the snare flashes the beams white.
 
 Decisions that would flip from bar to bar (the melody or the chase) follow the majority of the bars around them.
+
+The melody gets its lights only where it is **obvious**: one instrument (or the voice) clearly carries a line that
+fills the bar and comes back (a motif), well ahead of the other parts, for at least two bars. Everywhere else the
+rig plays together.
+
+**Calm** music (a film score, classical, ambient: no groove to play) is lit differently: no landings, risers,
+stabs, snare or kick, no strobes. The base builds very gently (over many bars), the colours change slowly (over a
+few bars), and instead of a chase and the melody's accents the hit lights' mirrored groups **take over** from each
+other: one leads, lit up slowly and dimmed slowly, its neighbours joining as the music swells (all at its peak).
 """
 
 from __future__ import annotations
@@ -65,9 +74,15 @@ MELODY_COVER = 0.12  # a melody that fills this much of a bar can be played (whe
 MELODY_FILLS = 0.25  # …and one that fills this much is played anyway (a riff, the hook)
 STEADY_KICK = 2  # kicks in a bar that make a steady beat under the melody
 MAX_GROUPS = 4
+MIRROR_TOL = 0.06  # a light's mirror image stands within this (share of the stage) of the mirrored place
 NARROW_DEG = 8.0  # heads this narrow (their tightest beam) play the hits…
 NARROW_SPAN = 1.5  # …and any within this much of the narrowest head's; wider ones carry the base
 VOICE_WEIGHT = 1.3
+OBVIOUS_LEAD = 1.5  # an obvious melody fills its bar at least this many times more than the next part…
+MOTIF_SHARE = 0.5  # …with at least this share of its notes in a motif (a line that comes back)…
+MIN_MELODY_BARS = 2  # …for at least this many bars in a row
+CALM_RISE_PER_BAR = 0.06  # calm music: the base builds very gently (dark to full in ~14 bars)…
+CALM_FALL_PER_BAR = 0.08  # …and falls as gently
 KINDS = ("intro", "groove", "buildup", "drop", "breakdown", "outro")
 
 
@@ -96,6 +111,7 @@ class Part:
     layers: bool = False  # the base's families join one by one (a build)
     fade_out: bool = False  # the base fades out over the section (an outro)
     chase: list[float] = field(default_factory=list)  # the chase's step in beats, per quarter of the section
+    wave: bool = False  # calm music: the hit lights' groups swell one after another, slowly
     melody: str = ""  # the lane played on the groups
     soft: bool = False  # the melody held and let go slowly
     kick: bool = False  # the kick bumps the base (at the climax only)
@@ -118,11 +134,42 @@ def _cover(score: Score, lane: str, a: float, b: float) -> float:
     return float(np.sum(ring * l_.vel[k])) / max(b - a, 1e-6)
 
 
-def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS) -> list[list[str]]:
-    """Blocks left to right → groups of mirrored pairs from the outside in (the middle block alone when they are
-    odd), merged neighbour by neighbour down to `most`."""
-    n = len(units)
-    pairs = [units[k] + (units[n - 1 - k] if n - 1 - k != k else []) for k in range((n + 1) // 2)]
+def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS, x_of: dict[str, float] | None = None,
+                    families: list[list[list[str]]] | None = None) -> list[list[str]]:
+    """Blocks → groups of mirrored pairs from the outside in, merged neighbour by neighbour down to `most`.
+
+    With `x_of` and `families` (each family's blocks), a block is paired with the block of its own family that
+    stands where it would stand mirrored about that family's middle: a light and its mirror image always play
+    together, however the families line up; a block with no mirror image (the middle one, a stray) is alone.
+    Without them, blocks left to right are paired by count, outside in."""
+    if x_of is None or families is None:
+        n = len(units)
+        pairs = [units[k] + (units[n - 1 - k] if n - 1 - k != k else []) for k in range((n + 1) // 2)]
+    else:
+        def at(u):
+            return float(np.mean([x_of[i] for i in u]))
+
+        found: list[tuple[float, list[str]]] = []
+        for fam in families:
+            fam = [u for u in fam if u]
+            if not fam:
+                continue
+            xs = [at(u) for u in fam]
+            mid = (min(xs) + max(xs)) / 2
+            free = set(range(len(fam)))
+            for k in sorted(free, key=lambda k: -abs(xs[k] - mid)):
+                if k not in free:
+                    continue
+                free.discard(k)
+                want = 2 * mid - xs[k]
+                mate = min(free, key=lambda j: abs(xs[j] - want), default=None)
+                if mate is not None and abs(xs[mate] - want) <= MIRROR_TOL and (xs[mate] - mid) * (xs[k] - mid) <= 0:
+                    free.discard(mate)
+                    found.append((abs(xs[k] - mid), sorted(fam[k] + fam[mate], key=lambda i: x_of[i])))
+                else:
+                    found.append((abs(xs[k] - mid), list(fam[k])))
+        found.sort(key=lambda p: -p[0])  # from the outside in
+        pairs = [p for _, p in found]
     if len(pairs) <= most:
         return pairs
     cut = np.linspace(0, len(pairs), most + 1).round().astype(int)
@@ -153,16 +200,17 @@ def roles(score: Score, families: list[dict], x_of: dict[str, float]) -> Roles:
     def line(fams):
         return sorted((u for k in fams for u in families[k]["units"]), key=lambda u: np.mean([x_of[i] for i in u]))
 
-    units = line(beams)
+    units, playing = line(beams), beams
     if sum(len(u) for u in units) < 4:  # too few to make groups of: the whole rig
-        units = line(real)
+        units, playing = line(real), real
     p = np.zeros(0)
     for lane in ("lead", "vocal", "bass"):
         if lane in score.lanes and len(score.lanes[lane]):
             p = np.concatenate([p, score.lanes[lane].pitch])
     rng = (float(np.percentile(p, 5)), float(np.percentile(p, 95))) if len(p) else (0.0, 1.0)
     white = [k for k in wash if families[k].get("white")]
-    return Roles(wash, beams, mirrored_groups(units), rng, white)
+    fam_units = [[u for u in families[k]["units"] if all(i in x_of for i in u)] for k in playing]
+    return Roles(wash, beams, mirrored_groups(units, x_of=x_of, families=fam_units), rng, white)
 
 
 def kind_of(name: str) -> str:
@@ -209,6 +257,28 @@ def wash_level(e: float, j: int, n: int, audible: bool = True) -> float:
     return max(lv, GLOW) if j == 0 and audible else lv
 
 
+def _motif_share(score: Score, lane: str, a: float, b: float) -> float:
+    l_ = score.lanes.get(lane)
+    if l_ is None or not len(l_.motif):
+        return 0.0
+    k = l_.between(a, b)
+    return float(np.mean(l_.motif[k] >= 0)) if len(k) else 0.0
+
+
+def _runs_at_least(xs: list, n: int) -> list:
+    """Runs of the same non-empty value shorter than `n` emptied."""
+    out = list(xs)
+    k = 0
+    while k < len(xs):
+        j = k
+        while j < len(xs) and xs[j] == xs[k]:
+            j += 1
+        if xs[k] and j - k < n:
+            out[k:j] = [""] * (j - k)
+        k = j
+    return out
+
+
 def _majority(xs: list, w: int = 1) -> list:
     out = []
     for k in range(len(xs)):
@@ -224,9 +294,11 @@ def parts(
     edges: np.ndarray,
     energy: np.ndarray,
     audible: np.ndarray | None = None,
+    calm: bool = False,
 ) -> list[Part]:
     """Per bar (between `edges`, `energy` each): its layers. `sections` (start, end, name): the plan's, a nudge.
-    `audible`: whether music sounds in the bar (while it does, the hit lights always play something)."""
+    `audible`: whether music sounds in the bar (while it does, the hit lights always play something). `calm`:
+    music without a groove (a film score): gentle builds, slow waves, no hits."""
     audible = np.ones(len(edges) - 1, bool) if audible is None else np.asarray(audible, bool)
     n = len(edges) - 1
     starts = [a for a, _, _ in sections]
@@ -244,7 +316,7 @@ def parts(
         names.append(name)
         first_of_section.append(abs(edges[b] - a_) < 1e-3 or b == 0)
         rise = BUILD_RISE * (edges[b] - a_) / max(z_ - a_, 1e-6) if kind == "buildup" else 0.0
-        e[b] = float(np.clip(energy[b] + BIAS.get(kind, 0.0) + rise, 0, 1))
+        e[b] = float(np.clip(energy[b] + (0.0 if calm else BIAS.get(kind, 0.0) + rise), 0, 1))
     # landings: where the energy jumps; the biggest jumps first, kept apart (a stop-start passage's small jumps
     # don't take the place of the slam after its silence)
     jumps = []
@@ -254,7 +326,7 @@ def parts(
         if e[b] - before >= need and e[b] >= LAND_FROM:
             jumps.append((e[b] - before, b))
     hits: list[int] = []
-    for _, b in sorted(jumps, reverse=True):
+    for _, b in sorted(jumps, reverse=True) if not calm else ():
         if all(abs(b - h) >= LAND_GAP_BARS for h in hits):
             hits.append(b)
     hits.sort()
@@ -264,7 +336,8 @@ def parts(
             if h - k >= 0 and h - k not in hits:
                 to_land.setdefault(h - k, k)
     nw = max(len(r.wash), 1)
-    # the melody per bar: the one that fills it most (a voice a little more, the bass only when nothing else)
+    # the melody per bar: the one that fills it most (a voice a little more, the bass only when nothing else), and
+    # only where it is obvious
     melody = []
     for b in range(n):
         a_, z_ = edges[b], edges[b + 1]
@@ -272,13 +345,21 @@ def parts(
         def fills(x, a_=a_, z_=z_):
             return (x != "bass", _cover(score, x, a_, z_) * (VOICE_WEIGHT if x == "vocal" else 1.0))
 
-        best = max(("vocal", "lead", "bass"), key=fills)
+        ranked = sorted(("vocal", "lead", "bass"), key=fills, reverse=True)
+        best = ranked[0]
         cover = _cover(score, best, a_, z_)
+        nxt = max((_cover(score, x, a_, z_) for x in ranked[1:]), default=0.0)
         kicks = len(score.lanes["kick"].between(a_, z_)) if "kick" in score.lanes else 0
         exposed = kicks < STEADY_KICK or e[b] >= LOUD + 0.05
-        plays = cover >= MELODY_FILLS or (cover >= MELODY_COVER and exposed)
-        melody.append(best if plays and b not in to_land else "")
-    melody = _majority(melody)
+        plays = cover >= MELODY_FILLS or (cover >= MELODY_COVER and exposed and not calm)
+        L = score.lanes.get(best)
+        obvious = (
+            L is not None
+            and cover >= OBVIOUS_LEAD * nxt
+            and _motif_share(score, best, a_, z_) >= MOTIF_SHARE
+        )
+        melody.append(best if plays and obvious and b not in to_land else "")
+    melody = _runs_at_least(_majority(melody), MIN_MELODY_BARS)
     out = []
     was = [0.0] * len(r.wash)
     for b in range(n):
@@ -292,19 +373,25 @@ def parts(
             now = [x if f in r.white else max(x, WASH_TOP * min(1.0, e[b] + 0.2)) for f, x in zip(r.wash, target)]
         else:  # slow fades: towards the music, a phrase at a time
             p.fade_s = z_ - a_
-            now = [min(w + RISE_PER_BAR, x) if x > w else max(w - FALL_PER_BAR, x) for w, x in zip(was, target)]
+            up, down = (CALM_RISE_PER_BAR, CALM_FALL_PER_BAR) if calm else (RISE_PER_BAR, FALL_PER_BAR)
+            now = [min(w + up, x) if x > w else max(w - down, x) for w, x in zip(was, target)]
         was = now
         p.levels = [round(float(x), 3) for x in now]
         p.base = [f for f, x in zip(r.wash, now) if x > 0.01]
         p.level = max(now, default=0.0)
-        if k is not None:  # building into a landing: the beams' chase speeds up (the base follows the music)
+        if calm:  # calm music: whenever it plays, melody or not, the groups take over from each other slowly
+            p.wave = bool(audible[b])
+        elif k is not None:  # building into a landing: the beams' chase speeds up (the base follows the music)
             # (quiet music builds slowly: no faster than the beat, and no riser)
             p.chase = [BUILD_STEPS[k] if e[b] >= QUIET else max(BUILD_STEPS[k], 1.0)]
             p.riser = k == 1 and e[b] >= QUIET
         elif not melody[b] and audible[b]:  # music plays: the hit lights never stand still
             p.chase = [0.5 if e[b] >= LOUD else 1.0 if e[b] >= QUIET else 2.0]
         p.melody = melody[b]
-        p.soft = e[b] < SOFT
+        p.soft = calm or e[b] < SOFT
+        if calm:
+            out.append(p)
+            continue
         kicks = score.lanes["kick"].between(a_, z_) if "kick" in score.lanes else []
         p.kick = len(kicks) > 0 and e[b] >= TUTTI  # (only at the climax: elsewhere the washes fade, never pump)
         p.snare = e[b] >= SNARE_FROM and "snare" in score.lanes and len(score.lanes["snare"].between(a_, z_)) > 0

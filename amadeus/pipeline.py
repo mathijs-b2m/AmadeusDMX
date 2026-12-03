@@ -70,7 +70,25 @@ def plan_path(wav: Path, director: str, tempo: str | None = None, layout: str | 
     director = normalize_director(director)
     base = cache_paths(readable_audio(wav, CACHE), CACHE, tempo)[0].name.removesuffix(".analysis.npz")
     suffix = f".{layout}" if layout else ""
-    return CACHE / f"{base}.{_file_tag(director)}.v{PROMPT_VERSION}{suffix}.plan.json"
+    tail = f".{_file_tag(director)}.v{PROMPT_VERSION}{suffix}.plan.json"
+    return CACHE / f"{_fit(base, len(tail.encode()) + DECISIONS_ROOM)}{tail}"
+
+
+NAME_MAX = 255  # a file name's bytes on macOS (APFS), Linux and Windows
+DECISIONS_ROOM = 40  # (the model's decisions cache sits next to the plan with a longer tail)
+
+
+def _fit(base: str, tail: int) -> str:
+    """A cache name's base, short enough that base + a tail of `tail` bytes is a file name the disk takes: a long
+    title (a classical recording naming every performer) is cut, with a hash of the whole so it stays its own."""
+    import hashlib
+
+    room = NAME_MAX - tail
+    data = base.encode()
+    if len(data) <= room:
+        return base
+    tag = "~" + hashlib.sha1(data).hexdigest()[:8]
+    return data[: room - len(tag)].decode(errors="ignore") + tag
 
 
 def _sections_key(a) -> str:

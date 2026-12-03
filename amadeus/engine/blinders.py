@@ -94,8 +94,9 @@ class BlindersMixin:
         self.blinder_punches = np.array(sorted(punches))
 
     def blinder_level(self, t: float) -> float:
-        """How bright the blinders are at t (0..1)."""
-        if not self.blinder_heavy:
+        """How bright the blinders are at t (0..1). Never in a timecode show for calm music (a film score, an
+        orchestra): nothing slams there."""
+        if not self.blinder_heavy or (getattr(self, "program", "") == "timecode" and getattr(self, "tc_calm", False)):
             return 0.0
         i, d = self.decision_at(t)
         _, _, period = self.beat_info(t)

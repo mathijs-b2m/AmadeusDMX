@@ -5,6 +5,8 @@ namespace AmadeusDMX;
 
 public sealed class NowPlayingCard(AppModel model)
 {
+    readonly PadsCard _pads = new(model);  // (one for the card's life: its MIDI and keys outlive a rebuild)
+
     public FrameworkElement Build()
     {
         // rebuilt when the state, the track, the phrase or the guard changes; the times follow the feed by themselves
@@ -39,6 +41,7 @@ public sealed class NowPlayingCard(AppModel model)
                 GenreChip.Build(h.Genre, h.GenreSource, h.Style)),
             metrics.Leading(),
             d is null ? null : IntensityPips.Build(d.Intensity).Leading(),
+            _pads.Build(),  // a timecode show playing live: the feel dial and the expressive pads
             state.Kind == ShowStateKind.Playing ? TimecodeSwitch() : null,  // a track on its own (a live show: the night card)
             state.Kind == ShowStateKind.Playing && model.TimecodeNote is { } note  // writing it (step by step), or where it came from
                 ? UI.Label(note.StartsWith(L("Writing"), StringComparison.Ordinal) ? "hourglass" : "externaldrive.badge.checkmark", note, Font.Caption)

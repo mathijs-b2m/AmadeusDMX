@@ -79,11 +79,19 @@ class Engine(
     BarRowMixin,
 ):
     def __init__(
-        self, analysis: Analysis, plan: list[Decision], rig: dict, real_output: bool = False, fog_carry: bool = False
+        self,
+        analysis: Analysis,
+        plan: list[Decision],
+        rig: dict,
+        real_output: bool = False,
+        fog_carry: bool = False,
+        level: int | None = None,
     ):
         """`real_output`: the DMX goes to real lights, so the laser guard insists on laser zones. `fog_carry`: a
-        track in a live set: the room is already hazy from the one before (engine/fog.py)."""
+        track in a live set: the room is already hazy from the one before (engine/fog.py). `level`: the operator's
+        intensity level, for the programs that write their own show (the timecode show)."""
         self.a = analysis
+        self.op_level = level  # the operator's intensity level (show/arc.py, 1..5; None: as designed)
         self.real_output = real_output
         self.fog_carry = fog_carry
         self.colour_variety: float | None = None  # the show arc's knob, set live (looks.py); None: as designed

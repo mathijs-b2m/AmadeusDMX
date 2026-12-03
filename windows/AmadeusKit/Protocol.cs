@@ -715,6 +715,8 @@ public sealed class Frame
     public LinkStatus? Link { get; init; }
     /// OpenAI refuses the key: the warning to show.
     public string? AiKey { get; init; }
+    /// A timecode show playing live: the expressive pads and the song's feel dial (amadeus/show/padlive.py).
+    public PadStatus? Pads { get; init; }
     /// A status frame (Perform mode): time, phrase, decks; no fixtures.
     public bool Lite { get; init; }
     /// Each smoke machine's output now, 0..1 (element id → level).
@@ -799,6 +801,32 @@ public sealed class Frame
         Lite = J.Val(c, "lite", J.Bool) ?? false,
         Fog = J.Try(() => J.Ref(c, "fog", J.DictOf(J.Float))) ?? new Dictionary<string, float>(),
         Arc = J.Try(() => J.Ref(c, "arc", ArcStatus.From)),
+        Pads = J.Try(() => J.Ref(c, "pads", PadStatus.From)),
+    };
+}
+
+/// The expressive pads of the timecode show playing live (amadeus/show/padlive.py): how many taps the song has
+/// trained, what the engine read from them in the section playing, and the song's feel dial.
+public sealed record PadStatus
+{
+    /// Taps trained on this song so far.
+    public int Trained { get; init; }
+    /// Taps since the last training (trained at the next section).
+    public int Fresh { get; init; }
+    /// What the engine read from the taps here ("following the snare · every note · punchy · sweeping"), or "".
+    public string Says { get; init; } = "";
+    /// The feel dial, 0 tranquil … 1 epic (null: Auto, heard from the song).
+    public double? Feel { get; init; }
+    /// The feel the show plays at (the dial, or what was heard); null while it is being written.
+    public double? Heard { get; init; }
+    /// A calm show (film score, ambient): the feel shapes it.
+    public bool Calm { get; init; }
+
+    public static PadStatus From(JsonElement c) => new()
+    {
+        Trained = J.Val(c, "trained", J.Int) ?? 0, Fresh = J.Val(c, "fresh", J.Int) ?? 0,
+        Says = J.Ref(c, "says", J.String) ?? "", Feel = J.Val(c, "feel", J.Double), Heard = J.Val(c, "heard", J.Double),
+        Calm = J.Val(c, "calm", J.Bool) ?? false,
     };
 }
 

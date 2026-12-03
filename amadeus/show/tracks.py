@@ -133,6 +133,34 @@ class TrackShows:
                 self.pool.submit(self._build, file, False)
         return show
 
+    def retrain(self, file: str) -> bool:
+        """The song was trained on the pads or its feel dialled: its show is written again from the same plan, in
+        the background (the old one keeps playing until the new one is ready, then fades over)."""
+        with self.lock:
+            show = self.shows.get(file)
+            if show is None or file in self.pending:  # (a build on its way reads the training itself)
+                return False
+            self.pending.add(file)
+        self.pool.submit(self._retrain, file)
+        return True
+
+    def _retrain(self, file: str):
+        try:
+            with self.lock:
+                show = self.shows.get(file)
+            if show is None:
+                return
+            engine = self._engine(file, show[0], show[1], show[3])
+            with self.lock:
+                if self.shows.get(file) is show:
+                    self.shows[file] = (show[0], show[1], engine, show[3])
+            print(f"  ✓ {Path(file).name}: written again (pads, feel)", flush=True)
+        except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
+            print(f"  ⚠ could not write {Path(file).name} again: {e}")
+        finally:
+            with self.lock:
+                self.pending.discard(file)
+
     def _ask_again(self, file: str) -> bool:
         since = self.stood_in.get(file)
         return since is not None and time.monotonic() - since >= aikey.RETRY_S and aikey.may_ask()
@@ -267,17 +295,20 @@ class TrackShows:
         self._step(file, stems="done", stems_s=round(time.monotonic() - t0))
         return True
 
+    def _level(self) -> int | None:
+        return self.shape[4] if len(self.shape) > 4 else None
+
     def _engine(self, file: str, a, played, director: str):
         """The track's engine. A timecode show is written then (or loaded, when one written for this is saved):
         the deck's status says which step it is at, and whether it was written now or played from the store."""
         if director != SHOW_PIECE:
-            return Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True)
+            return Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True, level=self._level())
         from amadeus.engine import timecode as tc
 
         self._step(file, timecode="running", timecode_step=0, timecode_steps=tc.STEPS, timecode_text="")
         tc.progress.report = lambda k, text: self._step(file, timecode_step=k, timecode_text=text)
         try:
-            engine = Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True)
+            engine = Engine(a, played, self.rig, real_output=self.real_output, fog_carry=True, level=self._level())
         except BaseException:
             self._step(file, timecode="failed")
             raise

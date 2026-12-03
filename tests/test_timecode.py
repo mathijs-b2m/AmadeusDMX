@@ -326,3 +326,226 @@ def test_a_deck_track_says_how_far_its_timecode_show_is(show):
     assert steps == [0, 1, 2, 3, 4]  # (the deck's chip: Timecode 1/4 … 4/4)
     st = shows.status["deck.wav"]
     assert st["timecode"] == "done" and st["timecode_from"] == "written"
+
+
+def test_a_light_and_its_mirror_image_are_hit_together(show):
+    _, _, e = show
+    mirror = e._tc_mirror()
+    assert mirror  # (the showcase rig has pairs)
+    for c in e.tc_tape["cues"]:
+        ids = set(c["ids"])
+        for eid in ids:
+            # a mirror image that was asked for too is in the same hit
+            assert mirror.get(eid) is None or mirror[eid] in ids or all(
+                mirror[eid] not in set(g) or eid not in set(g) for g in e.tc_tape["roles"]["groups"]
+            )
+
+
+def test_the_heads_sway_mirrored(show):
+    _, _, e = show
+    xs = [float(h.get("x", 0.5)) for h in e.heads]
+    mid = (min(xs) + max(xs)) / 2
+    j = 0
+    k = int(np.argmin([abs(x - (2 * mid - xs[j])) for x in xs]))
+    assert k != j
+    ts = np.linspace(10, 30, 50)
+    a, b = e._cinematic_head_dirs(ts, j), e._cinematic_head_dirs(ts, k)
+    # their sway moves together: the change in height over time is the same on both sides
+    assert np.corrcoef(np.diff(a[:, 2]), np.diff(b[:, 2]))[0, 1] > 0.9
+
+
+@pytest.fixture(scope="module")
+def calm():
+    a = tune()
+    a.genre = "cinematic"
+    rig = load_rig("tests/sets/showcase.json")
+    return a, rig, Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+
+
+def test_calm_music_has_no_hits_and_no_strobes(calm):
+    _, _, e = calm
+    s = e.tc_tape
+    assert s["calm"]
+    assert not [c for c in s["cues"] if c["lane"] in ("impact", "snare", "kick", "riser", "chase")]
+    assert not any(b["hit_start"] or b["riser"] or b["snare"] or b["kick"] or b["chase"] for b in s["bars"])
+    assert len(s["moves"]) == 1  # one picture: the heads wave in it
+
+
+def test_calm_music_builds_gently_and_waves(calm):
+    _, _, e = calm
+    s = e.tc_tape
+    lv = [b["level"] for b in s["bars"]]
+    assert max(np.diff(lv)) <= choreo.CALM_RISE_PER_BAR + 1e-6
+    groups = [tuple(sorted(g)) for g in s["roles"]["groups"]]
+    waved = [f for f in s["fades"] if tuple(sorted(f["ids"])) in groups]
+    assert any(b["wave"] for b in s["bars"]) and waved
+
+
+def test_calm_colours_change_slowly(calm):
+    _, _, e = calm
+    base = np.array(e.tc_tape["fades"][0]["keys"], float)
+    bar = e._tc_bar()
+    for (t0, *_, r0, g0, b0), (t1, *_, r1, g1, b1) in zip(base, base[1:]):
+        if t1 - t0 > 0.05:  # (a step per bar at most 1/CALM_COLOUR_BARS)
+            assert max(abs(r1 - r0), abs(g1 - g0), abs(b1 - b0)) <= 1.0 / T.CALM_COLOUR_BARS + 1e-3 or t1 - t0 > bar
+
+
+def test_the_level_waves_leave_a_timecode_show_alone(show):
+    from amadeus.show.arc import ShowArc
+
+    _, _, e = show
+    arc = ShowArc.__new__(ShowArc)
+    arc.level = 5
+    arc.flash_hz = 4.0
+    assert arc.wave_starts(e, 60.0) == []
+
+
+def test_groups_pair_each_light_with_its_mirror_image_across_uneven_families():
+    """Families of different sizes side by side (truss heads, floor heads, bars): pairing by count would join a
+    light with someone else's mirror image; every group holds a light and its mirror image together."""
+    x_of = {"t1": 0.1, "t2": 0.2, "t3": 0.3, "t4": 0.4, "t5": 0.6, "t6": 0.7, "t7": 0.8, "t8": 0.9,
+            "f1": 0.04, "f2": 0.96, "b1": 0.17, "b2": 0.4, "b3": 0.64, "b4": 0.87, "tot": 0.25}  # fmt: skip
+    truss = [["t1"], ["t2"], ["t3"], ["t4"], ["t5"], ["t6"], ["t7"], ["t8"]]
+    floor = [["f1"], ["f2"]]
+    bars = [["b1"], ["b2"], ["b3"], ["b4"]]
+    stray = [["tot"]]
+    fams = [truss, floor, bars, stray]
+    units = sorted((u for f in fams for u in f), key=lambda u: x_of[u[0]])
+    groups = choreo.mirrored_groups(units, x_of=x_of, families=fams)
+    where = {i: g for g, ids in enumerate(groups) for i in ids}
+    for a, b in [("t1", "t8"), ("t2", "t7"), ("t3", "t6"), ("t4", "t5"), ("f1", "f2"), ("b1", "b4"), ("b2", "b3")]:
+        assert where[a] == where[b], (a, b, groups)
+    assert sorted(where) == sorted(x_of)  # nobody left out
+
+
+def test_a_fixture_not_mounted_on_the_rig_never_plays():
+    from amadeus.rig.loader import load_rig_dict
+
+    rig = load_rig_dict({"fixtures": [
+        {"id": "p1", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 1, "x": 0.3},
+        {"id": "p2", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 13, "x": 0.7,
+         "_unplaced": {"x": 0.7, "y_m": 0.5}},
+    ], "stage": {"width_m": 6}})  # fmt: skip
+    assert [f["id"] for f in rig["fixtures"]] == ["p1"]
+    assert all(e["fixture"] != "p2" and not e["id"].startswith("p2") for e in rig["elements"])
+
+
+def _group_fades(s):
+    groups = [tuple(sorted(g)) for g in s["roles"]["groups"]]
+    return [f for f in s["fades"] if tuple(sorted(f["ids"])) in groups]
+
+
+def test_calm_groups_light_up_and_dim_slowly(calm):
+    _, _, e = calm
+    for f in _group_fades(e.tc_tape):
+        k = np.array(f["keys"], float)
+        dt, dv = np.diff(k[:, 0]), np.diff(k[:, 1])
+        if e.tc_tape["feel"] < T.CALM_HIT_FEEL:  # (epic: a big hit lifts a lit group at once)
+            assert (dv <= dt / e._calm("up") + 2e-3).all()  # up from dark to full over this at the quickest
+        assert (-dv <= dt / e._calm("down") + 2e-3).all()  # down over this
+
+
+def test_calm_groups_take_over_and_change_colour_only_in_the_dark(calm):
+    _, _, e = calm
+    fades = _group_fades(e.tc_tape)
+    assert len(fades) >= 2
+    for f in fades:
+        k = np.array(f["keys"], float)
+        for a, b in zip(k, k[1:]):
+            if (a[2:] != b[2:]).any():
+                assert a[1] < 0.03  # a lit beam never changes colour
+    # they take turns: some moment where one group leads and another only glows under it
+    ts = np.arange(0, e.a.duration, 0.5)
+    lv = np.array([np.interp(ts, *np.array(f["keys"], float)[:, :2].T) for f in fades])
+    assert ((lv.max(0) > T.CALM_LEVEL[0] - 0.05) & (lv.min(0) <= T.CALM_BED[1] + 0.01)).any()
+
+
+def test_calm_lights_share_one_colour_and_a_gobo_in_the_quiet(calm):
+    _, _, e = calm
+    fades = _group_fades(e.tc_tape)
+    ts = np.arange(1, e.a.duration - 1, 0.5)
+    heads = {c for m in T.CALM_MOODS for c in [tuple(round(x, 3) for x in m[1])]}
+    for t in ts:  # every lit group in one of the moods' one colour, never a mix of palettes
+        lit = set()
+        for f in fades:
+            k = np.array(f["keys"], float)
+            i = max(int(np.searchsorted(k[:, 0], t, side="right")) - 1, 0)
+            if np.interp(t, k[:, 0], k[:, 1]) > 0.05:
+                lit.add(tuple(round(x, 3) for x in k[i, 2:]))
+        assert lit <= heads and len(lit) <= 2  # (two only while one mood takes over from the next)
+    assert e.tc_tape["moods"] and e.tc_tape["looks"]
+    quiet = [a for a, m in e.tc_tape["moods"] if T.CALM_MOODS[m][2]]
+    if quiet and e.tc_look_of:  # a quiet mood: the heads project its gobo, turning slowly
+        t = quiet[0] + 12.0
+        fx = {s.fx for eid, s in e._cinematic_scene(t).items() if eid in e.tc_look_of}
+        assert "gobo_rotate" in fx
+
+
+def test_the_feel_goes_from_tranquil_to_epic(calm):
+    _, _, e = calm
+    assert 0.0 <= e.tc_tape["feel"] <= 1.0
+    tape = e.tc_tape
+    try:
+        e.tc_tape = {**tape, "feel": 0.0}
+        calm_ = (e._calm("up"), e._calm("turn"), e._calm("sway_s"))
+        e.tc_tape = {**tape, "feel": 1.0}
+        epic = (e._calm("up"), e._calm("turn"), e._calm("sway_s"))
+    finally:
+        e.tc_tape = tape
+    assert calm_ == (T.CALM_UP_S, T.CALM_TURN_S, T.CALM_SWAY_S)
+    assert all(b < a for a, b in zip(calm_, epic))  # epic: quicker swells, quicker takeovers, quicker waves
+    e.tc_feel_dial = 0.8  # the song's own dial wins over what was heard
+    try:
+        assert e.tc_feel == 0.8
+    finally:
+        del e.tc_feel_dial
+
+
+def test_calm_music_has_no_blinder_slam(calm):
+    _, _, e = calm
+    assert all(e.blinder_level(t) == 0.0 for t in np.arange(0, e.a.duration, 0.25))
+
+
+def test_calm_heads_waver_wide_and_slowly(calm):
+    _, _, e = calm
+    ts = np.arange(0, 40, 0.05)
+    for j in range(len(e.heads)):
+        d = e._cinematic_head_dirs(ts, j)
+        az = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
+        assert np.ptp(az) > 6.0  # it moves (never frozen)…
+        assert np.abs(np.diff(az)).max() < 1.0  # …and calmly (under 20°/s)
+
+
+def test_a_new_section_never_blinks_the_heads(show):
+    """Between phrases the heads glide into the next picture, lit; only a landing (a drop after a build) moves in
+    the dark, and a section in the same picture doesn't move at all."""
+    _, _, e = show
+    moves = e.tc_tape["moves"]
+    landings = {round(b["start"], 4) for b in e.tc_tape["bars"] if b["hit_start"]}
+    for m in moves[1:]:
+        assert not m["dark"] or m["t"] in landings, m
+    for a, b in zip(moves, moves[1:]):
+        assert b["dark"] or a["pic"] != b["pic"]  # (no move to the picture the heads are in)
+    glide = [m for m in moves if m.get("glide")]
+    assert glide
+    j = 0
+    for m in glide:  # the heads travel smoothly into it: no step in the bars before
+        ts = np.arange(m["t"] - m["glide"] - 0.5, m["t"] + 0.5, 0.025)
+        d = e._cinematic_head_dirs(ts, j)
+        step = np.degrees(np.arccos(np.clip(np.sum(d[1:] * d[:-1], axis=1), -1, 1)))
+        assert step.max() < 3.0, (m, step.max())
+        assert not any(e._pre_move(float(t)) for t in ts if t < m["t"] - 0.01)
+
+
+def test_a_glowing_melody_line_keeps_its_colour(show):
+    """A swell that starts while the one before still glows carries on in its colour: a lit beam never runs
+    through other colours (a new colour comes in the dark)."""
+    _, _, e = show
+    groups = [tuple(sorted(g)) for g in e.tc_tape["roles"]["groups"]]
+    for f in e.tc_tape["fades"]:
+        if tuple(sorted(f["ids"])) not in groups:
+            continue
+        k = np.array(f["keys"], float)
+        for a, b in zip(k, k[1:]):
+            if (np.abs(a[2:] - b[2:]) > 1e-3).any() and b[0] - a[0] < 1.0:
+                assert min(a[1], b[1]) < 0.03, (a, b)
