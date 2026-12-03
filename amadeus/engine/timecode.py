@@ -59,7 +59,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 10  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 11  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -91,6 +91,17 @@ CALM_DOWN_S = 8.0  # …and fades from full to dark over this long: nothing swit
 CALM_JOIN = (0.55, 0.8, 0.93)  # from these shares of the song's bars (by energy) a second, third, fourth group joins
 CALM_LEVEL = (0.65, 1.0)  # how bright the lit groups glow (the quietest turn, the loudest)
 CALM_COLOUR_BARS = 8  # calm music: a new colour takes this many bars to fade in (the washes)
+CALM_BED = (0.2, 0.45)  # calm music: every hit light glows this much under the leading groups (quietest, loudest)
+CALM_MOODS = (  # calm music's moods, cold to warm (a section takes one by how big it is): the washes' colour, the hit
+    # lights' one colour, and the gobo style the heads project (None: open shafts, for the big moments)
+    ((0.0, 0.33, 0.72), (0.75, 0.9, 1.0), "curves"),  # sea: teal, cold white beams through waves
+    ((0.04, 0.07, 0.7), (1.0, 0.82, 0.55), "dots"),  # night: deep blue, warm white stars
+    ((0.38, 0.0, 0.85), (1.0, 0.6, 0.2), "rings"),  # dusk: violet, amber
+    ((1.0, 0.42, 0.05), (1.0, 0.9, 0.75), None),  # dawn: amber, warm white shafts
+    ((0.8, 0.06, 0.0), (1.0, 0.7, 0.3), None),  # ember: deep red, gold
+)
+CALM_MOOD_S = 30.0  # calm music: a mood holds at least this long (whole sections)
+CALM_GOBO_SPEED = 0.12  # calm music: the gobos turn this slowly
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
 CALM_SWAY_DEG = (16.0, 28.0)  # …and waver this far across (the quietest, the loudest; the room squeezes it)…
@@ -286,6 +297,13 @@ class TimecodeMixin(LightshowMixin):
             rgb = np.stack([np.interp(grid, k[:, 0], k[:, j]) for j in (2, 3, 4)])
             self.tc_base.append((f["ids"], lv, rgb))
         self.tc_pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
+        self.tc_look_of = {}  # calm: per head, its mood over the song (its gobo), as (times, moods)
+        head_j = {e["id"]: j for j, e in enumerate(self.heads)}
+        for lk in saved.get("looks", []):
+            k = np.array(lk["keys"], float).reshape(-1, 2)
+            for eid in lk["ids"]:
+                if eid in head_j and len(k):
+                    self.tc_look_of[eid] = (head_j[eid], k[:, 0], k[:, 1].astype(int))
 
     def _cinematic_scene(self, t: float):
         out = super()._cinematic_scene(t)
@@ -304,6 +322,14 @@ class TimecodeMixin(LightshowMixin):
                     continue
                 if s.dimmer < v:  # the base glows under the hits
                     s.dimmer, s.r, s.g, s.b = v, float(rgb[0, k]), float(rgb[1, k]), float(rgb[2, k])
+        for eid, (j, times, moods) in self.tc_look_of.items():  # calm: the mood's gobo, set in the dark, turning slowly
+            s = out.get(eid)
+            style = CALM_MOODS[moods[max(bisect.bisect_right(times, t) - 1, 0)] % len(CALM_MOODS)][2]
+            group = (self.gobo_groups[j].get(style) or []) if style else []
+            if s is None or not group:
+                continue
+            s.fx, s.gobo, s.fx_speed = "gobo_rotate", group[0] - 1, CALM_GOBO_SPEED
+            s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
         return out
 
     def tc_write(self, key: str) -> dict:
@@ -321,6 +347,7 @@ class TimecodeMixin(LightshowMixin):
         energy, audible = choreo.bar_energy(loud, self.a.fps, edges, sc)
         bars = choreo.parts(sc, roles, sections, edges, energy, audible, calm=self.tc_calm)
         self._tc_say(4, "writing the cues")
+        self.tc_moods = self._tc_moods(bars, sections) if self.tc_calm else [(0.0, 0)]
         self.tc_cols = self._tc_palette(bars)
         stabs = [] if self.tc_calm else self._tc_stabs(loud)
         fades = self._tc_fades(roles, bars, stabs)
@@ -349,6 +376,8 @@ class TimecodeMixin(LightshowMixin):
             "heads": [e["id"] for e in self.heads],
             "stats": stats,
             "calm": self.tc_calm,
+            "moods": [[round(a, 4), m] for a, m in self.tc_moods],
+            "looks": self.tc_looks if self.tc_calm else [],
         }
 
     def _tc_palette(self, bars) -> dict[float, list[tuple]]:
@@ -357,7 +386,10 @@ class TimecodeMixin(LightshowMixin):
         out: dict[float, list[tuple]] = {}
         cur = None
         for p in bars:
-            want = [tuple(float(x) for x in c) for c in self._colours(self.decision_at(p.start + 1e-3)[1])]
+            if self.tc_calm:  # (calm: the section's mood)
+                want = [tuple(map(float, c)) for c in CALM_MOODS[self._tc_mood_at(p.start + 1e-3)][:2]]
+            else:
+                want = [tuple(float(x) for x in c) for c in self._colours(self.decision_at(p.start + 1e-3)[1])]
             if self.tc_calm and cur is not None:
                 step = 1.0 / CALM_COLOUR_BARS
                 n = max(len(want), len(cur))
@@ -374,17 +406,51 @@ class TimecodeMixin(LightshowMixin):
         cols = getattr(self, "tc_cols", {}).get(round(p.start, 4))
         return cols if cols else self._colours(self.decision_at(p.start + 1e-3)[1])
 
+    def _tc_moods(self, bars, sections) -> list[tuple[float, int]]:
+        """Calm music: the song in stretches of whole sections, each at least CALM_MOOD_S long, each with a mood
+        (CALM_MOODS) by how big it is against the song's other stretches: the quietest cold, the biggest warm. As
+        (start, mood) where it changes."""
+        blocks: list[list[float]] = []  # [start, end]
+        for a, b, _ in sections:
+            if blocks and blocks[-1][1] - blocks[-1][0] < CALM_MOOD_S:
+                blocks[-1][1] = b
+            else:
+                blocks.append([a, b])
+        if len(blocks) > 1 and blocks[-1][1] - blocks[-1][0] < CALM_MOOD_S:  # (a short ending joins the one before)
+            blocks[-2][1] = blocks.pop()[1]
+        ranks = []
+        for a, b in blocks:
+            r = [p.rank for p in bars if a <= p.start < b and p.wave]
+            ranks.append(float(np.mean(r)) if r else None)
+        known = sorted(r for r in ranks if r is not None)
+        out: list[tuple[float, int]] = []
+        for (a, _), r in zip(blocks, ranks):
+            if r is None:
+                m = out[-1][1] if out else 0
+            else:
+                share = (float(np.searchsorted(known, r, side="right")) - 1) / max(len(known) - 1, 1)
+                m = int(round(share * (len(CALM_MOODS) - 1)))
+            if not out or out[-1][1] != m:
+                out.append((0.0 if not out else float(a), m))
+        return out or [(0.0, 0)]
+
+    def _tc_mood_at(self, t: float) -> int:
+        moods = getattr(self, "tc_moods", None) or [(0.0, 0)]
+        return moods[max(bisect.bisect_right([a for a, _ in moods], t) - 1, 0)][1]
+
     def _tc_waves(self, roles, bars) -> list[dict]:
-        """Calm music: the hit lights' groups (mirrored pairs) take over from each other, one leading for
-        CALM_TURN_S, its neighbours joining as the music swells (all of them at its peak). Each group lights up
-        and dims slowly (CALM_UP_S, CALM_DOWN_S), and takes a new colour only while it is dark: a lit beam never
-        changes colour, nothing switches. As fades."""
+        """Calm music: every hit light glows softly in the mood's one colour (CALM_BED), and over it the groups
+        (mirrored pairs) take over from each other, one leading for CALM_TURN_S, its neighbours joining as the
+        music swells (all of them at its peak). Everything lights up and dims slowly (CALM_UP_S, CALM_DOWN_S).
+        Where the mood changes the lights breathe out to dark right on time, take the new colour (and the heads
+        their gobo: self.tc_looks) in the dark, and breathe in again: a lit beam never changes. As fades."""
         groups = roles.groups
+        self.tc_looks = []
         if not groups or not any(p.wave for p in bars):
             return []
         n = len(groups)
         walk = list(range(n)) + list(range(n - 2, 0, -1)) or [0]  # the lead moves across and back
-        turns: list[tuple[float, float, set[int], float, list]] = []  # (start, end, lit groups, level, colours)
+        turns: list[tuple[float, float, set[int], float, float]] = []  # (start, end, lit groups, level, bed)
         song = np.sort([p.rank for p in bars if p.wave])  # (how big a moment is: against the song itself)
 
         def share(r: float) -> float:
@@ -405,36 +471,42 @@ class TimecodeMixin(LightshowMixin):
             lead = walk[q % len(walk)]
             lit = set(sorted(range(n), key=lambda g: (abs(g - lead), g))[: min(join, n)])
             lv = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * big
-            turns.append((a, run[-1].end, lit, lv, self._tc_cols(run[0])))
+            bed = CALM_BED[0] + (CALM_BED[1] - CALM_BED[0]) * big
+            turns.append((a, run[-1].end, lit, lv, bed))
             q += 1
         step = 0.25
         end = max(t[1] for t in turns) + CALM_DOWN_S
         ts = np.arange(0.0, end + step, step)
+        changes = [a for a, _ in self.tc_moods[1:]]
+        mood = np.array([self._tc_mood_at(float(t)) for t in ts])
         out = []
         for g, ids in enumerate(groups):
             want = np.zeros(len(ts))
-            cols = [None] * len(ts)
-            for a, b, lit, lv, colours in turns:
-                m = (ts >= a) & (ts < b)
-                if g in lit:
-                    want[m] = lv
-                for i in np.flatnonzero(m):
-                    cols[i] = colours
+            for a, b, lit, lv, bed in turns:
+                want[(ts >= a) & (ts < b)] = lv if g in lit else bed
             env = np.zeros(len(ts))
+            cur = np.zeros(len(ts), int)
+            m = int(mood[0])
             for i in range(1, len(ts)):  # slew-limited: up over CALM_UP_S, down over CALM_DOWN_S
-                d = want[i] - env[i - 1]
-                env[i] = env[i - 1] + float(np.clip(d, -step / CALM_DOWN_S, step / CALM_UP_S))
+                t, w = float(ts[i]), want[i]
+                nxt = next((c for c in changes if c > t - 0.5), None)
+                if nxt is not None and m != self._tc_mood_at(nxt + 1e-3) and nxt - t <= CALM_DOWN_S * env[i - 1] + step:
+                    w = 0.0  # (breathe out: dark right when the mood changes)
+                if int(mood[i]) != m and env[i - 1] <= 1e-6:
+                    m = int(mood[i])  # (the new mood only in the dark)
+                if int(mood[i]) != m:
+                    w = 0.0
+                cur[i] = m
+                env[i] = env[i - 1] + float(np.clip(w - env[i - 1], -step / CALM_DOWN_S, step / CALM_UP_S))
+            cur[0] = int(mood[0])
             keys: list[list[float]] = []
-            c = None
+            looks: list[list[float]] = []
             for i, t in enumerate(ts):
-                pal = cols[i]
-                if pal is not None and (c is None or env[i] <= 1e-6):  # (a new colour only in the dark)
-                    new = tuple(float(x) for x in pal[(g + 1) % len(pal)])
-                    if c is not None and new != c and keys:  # (dark in the old colour right up to it)
-                        keys.append([round(float(t) - 0.001, 4), 0.0, *(round(x, 3) for x in c)])
-                    c = new
-                if c is None:
-                    continue
+                c = CALM_MOODS[cur[i]][1]
+                if keys and tuple(keys[-1][2:]) != tuple(round(x, 3) for x in c):  # (dark in the old one up to it)
+                    keys.append([round(float(t) - 0.001, 4), 0.0, *keys[-1][2:]])
+                if not looks or looks[-1][1] != cur[i]:
+                    looks.append([round(float(t), 4), int(cur[i])])
                 key = [round(float(t), 4), round(float(env[i]), 3), *(round(x, 3) for x in c)]
                 if len(keys) >= 2 and keys[-1][2:] == key[2:] == keys[-2][2:]:
                     s0, s1 = keys[-1][1] - keys[-2][1], key[1] - keys[-1][1]
@@ -442,8 +514,8 @@ class TimecodeMixin(LightshowMixin):
                         keys[-1] = key
                         continue
                 keys.append(key)
-            if keys:
-                out.append({"ids": list(ids), "keys": keys})
+            out.append({"ids": list(ids), "keys": keys})
+            self.tc_looks.append({"ids": list(ids), "keys": looks})
         return out
 
     def _tc_edges(self) -> np.ndarray:

@@ -453,10 +453,31 @@ def test_calm_groups_take_over_and_change_colour_only_in_the_dark(calm):
         for a, b in zip(k, k[1:]):
             if (a[2:] != b[2:]).any():
                 assert a[1] < 0.03  # a lit beam never changes colour
-    # they take turns: some moment where one group is lit and another dark
+    # they take turns: some moment where one group leads and another only glows under it
     ts = np.arange(0, e.a.duration, 0.5)
     lv = np.array([np.interp(ts, *np.array(f["keys"], float)[:, :2].T) for f in fades])
-    assert ((lv.max(0) > 0.5) & (lv.min(0) < 0.05)).any()
+    assert ((lv.max(0) > T.CALM_LEVEL[0] - 0.05) & (lv.min(0) <= T.CALM_BED[1] + 0.01)).any()
+
+
+def test_calm_lights_share_one_colour_and_a_gobo_in_the_quiet(calm):
+    _, _, e = calm
+    fades = _group_fades(e.tc_tape)
+    ts = np.arange(1, e.a.duration - 1, 0.5)
+    heads = {c for m in T.CALM_MOODS for c in [tuple(round(x, 3) for x in m[1])]}
+    for t in ts:  # every lit group in one of the moods' one colour, never a mix of palettes
+        lit = set()
+        for f in fades:
+            k = np.array(f["keys"], float)
+            i = max(int(np.searchsorted(k[:, 0], t, side="right")) - 1, 0)
+            if np.interp(t, k[:, 0], k[:, 1]) > 0.05:
+                lit.add(tuple(round(x, 3) for x in k[i, 2:]))
+        assert lit <= heads and len(lit) <= 2  # (two only while one mood takes over from the next)
+    assert e.tc_tape["moods"] and e.tc_tape["looks"]
+    quiet = [a for a, m in e.tc_tape["moods"] if T.CALM_MOODS[m][2]]
+    if quiet and e.tc_look_of:  # a quiet mood: the heads project its gobo, turning slowly
+        t = quiet[0] + 12.0
+        fx = {s.fx for eid, s in e._cinematic_scene(t).items() if eid in e.tc_look_of}
+        assert "gobo_rotate" in fx
 
 
 def test_calm_music_has_no_blinder_slam(calm):
