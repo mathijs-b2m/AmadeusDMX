@@ -336,8 +336,10 @@ def test_a_light_and_its_mirror_image_are_hit_together(show):
         ids = set(c["ids"])
         for eid in ids:
             # a mirror image that was asked for too is in the same hit
-            assert mirror.get(eid) is None or mirror[eid] in ids or all(
-                mirror[eid] not in set(g) or eid not in set(g) for g in e.tc_tape["roles"]["groups"]
+            assert (
+                mirror.get(eid) is None
+                or mirror[eid] in ids
+                or all(mirror[eid] not in set(g) or eid not in set(g) for g in e.tc_tape["roles"]["groups"])
             )
 
 

@@ -290,7 +290,9 @@ def _read(mine, a, b, kind, beats, downbeats, lanes) -> Expression:
         for k, q, t, v in placed:
             at.setdefault(((k - k0) % c) * SLOTS + q, []).append(((k - k0) // c, t, v))
         cycles = max((k - k0) // c for k, *_ in placed) + 1
-        keep = {pos: got for pos, got in at.items() if len({n for n, _, _ in got}) / cycles >= PATTERN_SHARE or cycles == 1}
+        keep = {
+            pos: got for pos, got in at.items() if len({n for n, _, _ in got}) / cycles >= PATTERN_SHARE or cycles == 1
+        }
         if sum(len(g) for g in keep.values()) >= COVER * len(placed) or c == CYCLES[-1]:
             break
     e.cycle, e.anchor = c, float(downbeats[min(k0, len(downbeats) - 1)])
@@ -302,7 +304,9 @@ def _read(mine, a, b, kind, beats, downbeats, lanes) -> Expression:
     return e
 
 
-def hits(e: Expression, downbeats: np.ndarray, lanes: dict[str, np.ndarray]) -> list[tuple[float, float | None, float, float]]:
+def hits(
+    e: Expression, downbeats: np.ndarray, lanes: dict[str, np.ndarray]
+) -> list[tuple[float, float | None, float, float]]:
     """The expression played over its whole section: (time, voice, level, hold) per accent."""
     if e.space:
         return []

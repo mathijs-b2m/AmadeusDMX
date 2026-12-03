@@ -231,7 +231,8 @@ def test_tapping_a_calm_song_never_makes_it_darker():
         q = np.array([level(trained.tc_tape, g, t) for t in ts])
         assert (q >= p * (1.0 - T.CALM_PULSE_DIP) - 0.02).all(), g  # (no lower than the breath between taps)
     assert sum(np.mean([level(trained.tc_tape, g, t) for t in ts]) for g in groups) > sum(
-        np.mean([level(plain.tc_tape, g, t) for t in ts]) for g in groups)
+        np.mean([level(plain.tc_tape, g, t) for t in ts]) for g in groups
+    )
 
 
 def test_taps_on_a_calm_song_pulse_gently_in_their_rhythm():
@@ -283,7 +284,9 @@ def test_epic_and_the_intensity_level_drive_a_calm_songs_big_parts():
     k = int(np.argmax(harder.tc_ranks))
     t0, t1 = harder.starts[k], (harder.starts[k + 1] if k + 1 < len(harder.starts) else a.duration)
     ts = np.arange(t0 + 0.5, t1 - 0.5, 0.05)
+
     def travel(e):
         d = e._cinematic_head_dirs(ts, 0)
         return float(np.sum(np.linalg.norm(np.diff(d, axis=0), axis=1)))
+
     assert travel(harder) > 2.0 * travel(calm)

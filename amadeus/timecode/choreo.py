@@ -134,8 +134,12 @@ def _cover(score: Score, lane: str, a: float, b: float) -> float:
     return float(np.sum(ring * l_.vel[k])) / max(b - a, 1e-6)
 
 
-def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS, x_of: dict[str, float] | None = None,
-                    families: list[list[list[str]]] | None = None) -> list[list[str]]:
+def mirrored_groups(
+    units: list[list[str]],
+    most: int = MAX_GROUPS,
+    x_of: dict[str, float] | None = None,
+    families: list[list[list[str]]] | None = None,
+) -> list[list[str]]:
     """Blocks → groups of mirrored pairs from the outside in, merged neighbour by neighbour down to `most`.
 
     With `x_of` and `families` (each family's blocks), a block is paired with the block of its own family that
@@ -146,6 +150,7 @@ def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS, x_of: dict[s
         n = len(units)
         pairs = [units[k] + (units[n - 1 - k] if n - 1 - k != k else []) for k in range((n + 1) // 2)]
     else:
+
         def at(u):
             return float(np.mean([x_of[i] for i in u]))
 
@@ -353,11 +358,7 @@ def parts(
         exposed = kicks < STEADY_KICK or e[b] >= LOUD + 0.05
         plays = cover >= MELODY_FILLS or (cover >= MELODY_COVER and exposed and not calm)
         L = score.lanes.get(best)
-        obvious = (
-            L is not None
-            and cover >= OBVIOUS_LEAD * nxt
-            and _motif_share(score, best, a_, z_) >= MOTIF_SHARE
-        )
+        obvious = L is not None and cover >= OBVIOUS_LEAD * nxt and _motif_share(score, best, a_, z_) >= MOTIF_SHARE
         melody.append(best if plays and obvious and b not in to_land else "")
     melody = _runs_at_least(_majority(melody), MIN_MELODY_BARS)
     out = []

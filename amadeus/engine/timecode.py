@@ -45,8 +45,8 @@ from pathlib import Path
 import numpy as np
 
 from amadeus.audio import notes as notelib
-from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
 from amadeus.audio import stems as stemlib
+from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
 from amadeus.director.lightshow import ranks
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
@@ -124,7 +124,7 @@ CALM_PULSE = (0.15, 0.9)  # calm music: a tapped (not held) pad's pulse comes up
 CALM_PULSE_DIP = 0.4  # …a lit group around the taps sits this much lower between them (the punchier, the deeper)…
 CALM_PULSE_TOP = 0.6  # …and a dim one comes up to this on a tap
 CALM_PULSE_STEP = 0.05
-PAD_GRID_HZ = 40.0  # the accents are drawn on this grid before they become fades  # …and how many low hits a second it has (tranquil, epic)  # calm music: the gobos turn this slowly
+PAD_GRID_HZ = 40.0  # the accents are drawn on this grid before they become fades
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
 CALM_SWAY_DEG = (16.0, 28.0)  # …and waver this far across (the quietest, the loudest; the room squeezes it)…
@@ -425,7 +425,8 @@ class TimecodeMixin(LightshowMixin):
             "looks": self.tc_looks if self.tc_calm else [],
             "expression": [
                 {"start": round(e.start, 3), "end": round(e.end, 3), "says": e.describe(), "borrowed": e.borrowed}
-                for e in self.tc_expr if e is not None
+                for e in self.tc_expr
+                if e is not None
             ],
         }
 
@@ -443,7 +444,9 @@ class TimecodeMixin(LightshowMixin):
                 step = 1.0 / CALM_COLOUR_BARS
                 n = max(len(want), len(cur))
                 cur = [
-                    tuple(c + float(np.clip(w - c, -step, step)) for c, w in zip(cur[q % len(cur)], want[q % len(want)]))
+                    tuple(
+                        c + float(np.clip(w - c, -step, step)) for c, w in zip(cur[q % len(cur)], want[q % len(want)])
+                    )
                     for q in range(n)
                 ]
             else:
@@ -477,8 +480,10 @@ class TimecodeMixin(LightshowMixin):
         """A calm knob at this show's feel, between the tranquil constant and CALM_EPIC's."""
         tape = getattr(self, "tc_tape", None)
         f = float(tape.get("feel", 0.0)) if tape else self.tc_feel
-        lo = {"up": CALM_UP_S, "down": CALM_DOWN_S, "turn": CALM_TURN_S, "join": CALM_JOIN, "bed": CALM_BED,
-              "sway_s": CALM_SWAY_S, "sway": CALM_SWAY_DEG, "lift": CALM_LIFT_DEG, "mood": CALM_MOOD_S}[name]  # fmt: skip
+        lo = {
+            "up": CALM_UP_S, "down": CALM_DOWN_S, "turn": CALM_TURN_S, "join": CALM_JOIN, "bed": CALM_BED,
+            "sway_s": CALM_SWAY_S, "sway": CALM_SWAY_DEG, "lift": CALM_LIFT_DEG, "mood": CALM_MOOD_S,
+        }[name]  # fmt: skip
         hi = CALM_EPIC[name]
         if isinstance(lo, tuple):
             return tuple(a + (b - a) * f for a, b in zip(lo, hi))
@@ -550,7 +555,7 @@ class TimecodeMixin(LightshowMixin):
         for g, ids in enumerate(groups):
             env = np.zeros(len(ts))
             col = np.zeros((len(ts), 3))
-            for t0, gs, lv, hold, punch in hits:
+            for t0, gs, lv, hold, _punch in hits:
                 if g not in gs:
                     continue
                 swell = hold >= pads.HOLD_S
@@ -601,7 +606,9 @@ class TimecodeMixin(LightshowMixin):
                 blocks[-1][1] = b
             else:
                 blocks.append([a, b])
-        if len(blocks) > 1 and blocks[-1][1] - blocks[-1][0] < self._calm("mood"):  # (a short ending joins the one before)
+        if len(blocks) > 1 and blocks[-1][1] - blocks[-1][0] < self._calm(
+            "mood"
+        ):  # (a short ending joins the one before)
             blocks[-2][1] = blocks.pop()[1]
         ranks = []
         for a, b in blocks:
