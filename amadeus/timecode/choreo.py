@@ -74,6 +74,7 @@ MELODY_COVER = 0.12  # a melody that fills this much of a bar can be played (whe
 MELODY_FILLS = 0.25  # …and one that fills this much is played anyway (a riff, the hook)
 STEADY_KICK = 2  # kicks in a bar that make a steady beat under the melody
 MAX_GROUPS = 4
+MIRROR_TOL = 0.06  # a light's mirror image stands within this (share of the stage) of the mirrored place
 NARROW_DEG = 8.0  # heads this narrow (their tightest beam) play the hits…
 NARROW_SPAN = 1.5  # …and any within this much of the narrowest head's; wider ones carry the base
 VOICE_WEIGHT = 1.3
@@ -133,11 +134,42 @@ def _cover(score: Score, lane: str, a: float, b: float) -> float:
     return float(np.sum(ring * l_.vel[k])) / max(b - a, 1e-6)
 
 
-def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS) -> list[list[str]]:
-    """Blocks left to right → groups of mirrored pairs from the outside in (the middle block alone when they are
-    odd), merged neighbour by neighbour down to `most`."""
-    n = len(units)
-    pairs = [units[k] + (units[n - 1 - k] if n - 1 - k != k else []) for k in range((n + 1) // 2)]
+def mirrored_groups(units: list[list[str]], most: int = MAX_GROUPS, x_of: dict[str, float] | None = None,
+                    families: list[list[list[str]]] | None = None) -> list[list[str]]:
+    """Blocks → groups of mirrored pairs from the outside in, merged neighbour by neighbour down to `most`.
+
+    With `x_of` and `families` (each family's blocks), a block is paired with the block of its own family that
+    stands where it would stand mirrored about that family's middle: a light and its mirror image always play
+    together, however the families line up; a block with no mirror image (the middle one, a stray) is alone.
+    Without them, blocks left to right are paired by count, outside in."""
+    if x_of is None or families is None:
+        n = len(units)
+        pairs = [units[k] + (units[n - 1 - k] if n - 1 - k != k else []) for k in range((n + 1) // 2)]
+    else:
+        def at(u):
+            return float(np.mean([x_of[i] for i in u]))
+
+        found: list[tuple[float, list[str]]] = []
+        for fam in families:
+            fam = [u for u in fam if u]
+            if not fam:
+                continue
+            xs = [at(u) for u in fam]
+            mid = (min(xs) + max(xs)) / 2
+            free = set(range(len(fam)))
+            for k in sorted(free, key=lambda k: -abs(xs[k] - mid)):
+                if k not in free:
+                    continue
+                free.discard(k)
+                want = 2 * mid - xs[k]
+                mate = min(free, key=lambda j: abs(xs[j] - want), default=None)
+                if mate is not None and abs(xs[mate] - want) <= MIRROR_TOL and (xs[mate] - mid) * (xs[k] - mid) <= 0:
+                    free.discard(mate)
+                    found.append((abs(xs[k] - mid), sorted(fam[k] + fam[mate], key=lambda i: x_of[i])))
+                else:
+                    found.append((abs(xs[k] - mid), list(fam[k])))
+        found.sort(key=lambda p: -p[0])  # from the outside in
+        pairs = [p for _, p in found]
     if len(pairs) <= most:
         return pairs
     cut = np.linspace(0, len(pairs), most + 1).round().astype(int)
@@ -168,16 +200,17 @@ def roles(score: Score, families: list[dict], x_of: dict[str, float]) -> Roles:
     def line(fams):
         return sorted((u for k in fams for u in families[k]["units"]), key=lambda u: np.mean([x_of[i] for i in u]))
 
-    units = line(beams)
+    units, playing = line(beams), beams
     if sum(len(u) for u in units) < 4:  # too few to make groups of: the whole rig
-        units = line(real)
+        units, playing = line(real), real
     p = np.zeros(0)
     for lane in ("lead", "vocal", "bass"):
         if lane in score.lanes and len(score.lanes[lane]):
             p = np.concatenate([p, score.lanes[lane].pitch])
     rng = (float(np.percentile(p, 5)), float(np.percentile(p, 95))) if len(p) else (0.0, 1.0)
     white = [k for k in wash if families[k].get("white")]
-    return Roles(wash, beams, mirrored_groups(units), rng, white)
+    fam_units = [[u for u in families[k]["units"] if all(i in x_of for i in u)] for k in playing]
+    return Roles(wash, beams, mirrored_groups(units, x_of=x_of, families=fam_units), rng, white)
 
 
 def kind_of(name: str) -> str:

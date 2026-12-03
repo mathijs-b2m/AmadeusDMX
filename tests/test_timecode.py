@@ -398,3 +398,33 @@ def test_the_level_waves_leave_a_timecode_show_alone(show):
     arc.level = 5
     arc.flash_hz = 4.0
     assert arc.wave_starts(e, 60.0) == []
+
+
+def test_groups_pair_each_light_with_its_mirror_image_across_uneven_families():
+    """Families of different sizes side by side (truss heads, floor heads, bars): pairing by count would join a
+    light with someone else's mirror image; every group holds a light and its mirror image together."""
+    x_of = {"t1": 0.1, "t2": 0.2, "t3": 0.3, "t4": 0.4, "t5": 0.6, "t6": 0.7, "t7": 0.8, "t8": 0.9,
+            "f1": 0.04, "f2": 0.96, "b1": 0.17, "b2": 0.4, "b3": 0.64, "b4": 0.87, "tot": 0.25}  # fmt: skip
+    truss = [["t1"], ["t2"], ["t3"], ["t4"], ["t5"], ["t6"], ["t7"], ["t8"]]
+    floor = [["f1"], ["f2"]]
+    bars = [["b1"], ["b2"], ["b3"], ["b4"]]
+    stray = [["tot"]]
+    fams = [truss, floor, bars, stray]
+    units = sorted((u for f in fams for u in f), key=lambda u: x_of[u[0]])
+    groups = choreo.mirrored_groups(units, x_of=x_of, families=fams)
+    where = {i: g for g, ids in enumerate(groups) for i in ids}
+    for a, b in [("t1", "t8"), ("t2", "t7"), ("t3", "t6"), ("t4", "t5"), ("f1", "f2"), ("b1", "b4"), ("b2", "b3")]:
+        assert where[a] == where[b], (a, b, groups)
+    assert sorted(where) == sorted(x_of)  # nobody left out
+
+
+def test_a_fixture_not_mounted_on_the_rig_never_plays():
+    from amadeus.rig.loader import load_rig_dict
+
+    rig = load_rig_dict({"fixtures": [
+        {"id": "p1", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 1, "x": 0.3},
+        {"id": "p2", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 13, "x": 0.7,
+         "_unplaced": {"x": 0.7, "y_m": 0.5}},
+    ], "stage": {"width_m": 6}})  # fmt: skip
+    assert [f["id"] for f in rig["fixtures"]] == ["p1"]
+    assert all(e["fixture"] != "p2" and not e["id"].startswith("p2") for e in rig["elements"])

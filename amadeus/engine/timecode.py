@@ -92,7 +92,7 @@ CALM_WAVE_FALL = 0.8
 CALM_COLOUR_BARS = 4  # calm music: a new colour takes this many bars to fade in
 CALM_SWAY_DEG = (10.0, 22.0)  # calm music: the heads wave this far (the quietest, the loudest)…
 CALM_SWAY_BEATS = 16  # …once per this many beats
-MIRROR_TOL = 0.06  # a light's mirror image stands within this (share of the stage) of the mirrored place
+MIRROR_TOL = choreo.MIRROR_TOL
 # the picture a kind of section holds (index into the pictures that fit the room)
 PICTURE_OF = {"intro": 0, "groove": 1, "buildup": 2, "drop": 3, "breakdown": 4, "outro": 0}
 

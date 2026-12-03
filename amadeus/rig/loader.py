@@ -8,6 +8,7 @@ from pathlib import Path
 
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import geometry, uplights
+from amadeus.rig.store import UNPLACED
 
 
 def load_rig(source) -> dict:
@@ -31,6 +32,9 @@ def load_rig_dict(rig: dict) -> dict:
         print(f"⚠ patch problem: {problem}")
     if unpatched := [f["id"] for f in rig["fixtures"] if not fxlib.patched(f)]:
         print(f"⚠ no start address yet (visualiser only): {', '.join(unpatched)}")
+    if waiting := [f["id"] for f in rig["fixtures"] if f.get(UNPLACED)]:  # not mounted on this rig: never plays
+        print(f"  ⇢ not mounted on this rig, left out of the show: {', '.join(waiting)}")
+        rig["fixtures"] = [f for f in rig["fixtures"] if not f.get(UNPLACED)]
     w = geometry.stage(rig)["width_m"]
     rig["elements"] = [e for f in rig["fixtures"] for e in fxlib.expand(f, w)]
     up = uplights.uplight_fixtures(rig)  # tilting bars on the floor by a wall: they light up, not with the heads
