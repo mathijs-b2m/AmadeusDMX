@@ -165,20 +165,26 @@ struct EngineButton: View {
             Menu {
                 ForEach(model.workspace?.djSources() ?? [], id: \.name) { dj in
                     Button("Start Live Show (\(dj.app)\(dj.verified.hasPrefix("not yet") ? ", untested" : ""))",
-                           systemImage: "dot.radiowaves.left.and.right") { model.startLive(source: dj.name) }
+                           systemImage: "dot.radiowaves.left.and.right") { model.takeEdited(); model.startLive(source: dj.name) }
                 }
                 Button("Start with a DJ Laptop…", systemImage: "laptopcomputer.and.arrow.down") { showDJ = true }
                 Button("Play a Track…", systemImage: "music.note") { PlayPanel.choose(model) }
                 Button("Play a Track as Timecode Show…", systemImage: "metronome") { PlayPanel.choose(model, as: .timecode) }
+                if let edited = model.editedShow {   // Start plays what is being edited; the show chosen before stays at hand
+                    SwiftUI.Section("Plays \(edited.label), the one being edited") {
+                        Button("Start Live Show with \(model.showLabel) Instead", systemImage: "clock.arrow.circlepath") { model.startLive() }
+                    }
+                }
             } label: {
                 Label("Start", systemImage: "play.fill")
             } primaryAction: {
+                model.takeEdited()
                 model.startLive()
             }
             .disabled(model.workspace == nil || model.selectedSet.isEmpty || model.showState == .attached)
             .sheet(isPresented: $showDJ) { DJLinkSheet().environment(model) }
             .help(model.showState == .attached ? "An engine is already running outside the app"
-                  : "Start the live show: the lights follow \(model.nextSourceName) ⌘R")
+                  : "Start the live show with \(model.editedShow?.label ?? model.showLabel): the lights follow \(model.nextSourceName) ⌘R")
         }
     }
 }

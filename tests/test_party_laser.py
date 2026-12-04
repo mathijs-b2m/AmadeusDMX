@@ -184,3 +184,21 @@ def test_hung_its_dots_fly_down_over_the_floor():
     assert party_lasers.aim({"mount": "hang"}, "par")[2] < -0.5
     assert party_lasers.aim({"mount": "floor"}, "par")[2] > 0.5  # on the floor: up, as the par shines
     assert party_lasers.aim({"mount": "hang", "aim": [0, 30]}, "par")[2] > 0.4  # its own aim wins
+
+
+def test_a_hung_par_shines_down_unless_aimed():
+    from amadeus.rig import geometry
+
+    assert geometry.static_dir({"mount": "hang"}, "par")[2] < -0.5  # an X36 under a bar: down over the floor
+    assert geometry.static_dir({"mount": "floor"}, "par")[2] > 0.9  # an uplighter on the floor: up
+    assert geometry.static_dir({"mount": "hang", "aim": [0, 60]}, "par")[2] > 0.8  # its own aim wins
+    assert geometry.static_dir({"mount": "hang"}, "blinder")[2] < 0.2  # other kinds keep theirs
+
+
+def test_an_effect_light_is_drawn_as_one(library):
+    made = manual.create(_answer(X36), 14, "X36_Product_Manual.pdf")
+    assert fxlib.effect_light(fxlib.get(made["key"]))  # its laser channels say so, though "X36" doesn't
+    assert fxlib.effect_light({"kind": "par", "model": "Magic Ball 6x3W", "modes": {}})
+    assert fxlib.effect_light({"kind": "par", "model": "Derby 4-in-1", "modes": {}})
+    assert not fxlib.effect_light({"kind": "par", "model": "LED Par 64", "modes": {}})
+    assert not fxlib.effect_light({"kind": "moving_head", "model": "Laser Beam 7R", "modes": {}})

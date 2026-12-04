@@ -392,6 +392,14 @@ public struct FixtureDefinition: Decodable, Sendable {
         return max(1, heads.count)
     }
     public func channels(_ mode: String) -> Int { modes[mode]?.count ?? 0 }
+    /// A party effect light (a magic ball, a derby, a moonflower): drawn as a box with a dome lens, not a par can
+    /// (amadeus/library/fixtures.py effect_light).
+    public var isEffectLight: Bool {
+        guard kind == "par" else { return false }
+        if modes.values.joined().contains(where: { $0["attr"]?.string?.contains("laser") == true }) { return true }
+        return model.range(of: #"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser"#,
+                           options: [.regularExpression, .caseInsensitive]) != nil
+    }
     /// A zoom channel in any mode: the lens has a tightest and a widest beam.
     public var hasZoom: Bool { modes.values.joined().contains { $0["attr"]?.string == "zoom" } }
     /// Does the show light anything in this mode? (amadeus/library/mapper.py `plays`) A fixture that plays
@@ -677,7 +685,7 @@ public enum RigElements {
                                        pos: pos, mount: f.mount, beamDeg: def?.physical?.beamDeg ?? 25,
                                        beamWide: def?.physical?.beamDegMax)
                 info.fixture = f.id
-                info.body = def?.kind
+                info.body = def.map { $0.isEffectLight ? "effect" : $0.kind }
                 if kind == .head {
                     info.flux = BeamLight.flux(lumens: def?.physical?.lumens)
                     if let fd = def?.physical?.fieldDeg, fd > info.beamDeg { info.field = fd / info.beamDeg }
@@ -688,7 +696,8 @@ public enum RigElements {
                 info.size = def.map { [$0.size.x, $0.size.y, $0.size.z] }
                 if n > 1 { info.cells = n; info.length = length }
                 if kind == .par || kind == .blinder || kind == .strobe || kind == .smoke {
-                    let aim = f.aim ?? staticAim[kind] ?? [0, 80]
+                    // a hung par shines down over the floor in front (geometry.static_aim): an uplighter's aim is up
+                    let aim = f.aim ?? (kind == .par && f.mount == "hang" ? [0, -40] : staticAim[kind] ?? [0, 80])
                     info.dir = direction(azimuth: aim.x - f.rotDeg, elevation: aim.y)
                 }
                 out.append(info)

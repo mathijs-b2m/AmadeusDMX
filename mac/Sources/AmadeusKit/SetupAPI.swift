@@ -12,6 +12,12 @@ public struct CatalogEntry: Decodable, Sendable, Identifiable, Hashable {
     public var modes: [String: Int]?
     public var id: String { key }
     public var isLocal: Bool { source == "local" || !key.contains(":") }
+
+    public init(key: String, manufacturer: String, model: String, source: String? = "local", type: String? = nil,
+                look: String? = nil, modes: [String: Int]? = nil) {
+        self.key = key; self.manufacturer = manufacturer; self.model = model; self.source = source
+        self.type = type; self.look = look; self.modes = modes
+    }
 }
 
 public struct CatalogDetails: Decodable, Sendable {

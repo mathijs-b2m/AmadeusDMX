@@ -56,9 +56,8 @@ def colours(defn: dict, mode: str) -> list[tuple[float, float, float]]:
 
 
 def aim(fx: dict, kind: str):
-    """Where its dots fly: its own `aim` when it has one; hung from a truss, down over the floor in front (as a magic
-    ball hangs), else where the fixture shines (a par on the floor: up)."""
-    if fx.get("aim") or fx.get("mount") != "hang":
+    """Where its dots fly: where the fixture shines (a magic ball hung from a truss: down over the floor in front)."""
+    if fx.get("aim") or fx.get("mount") != "hang" or kind == "par":
         return geometry.static_dir(fx, kind)
     return geometry.direction(-fx.get("rot_deg", 0.0), HUNG_ELEVATION)
 

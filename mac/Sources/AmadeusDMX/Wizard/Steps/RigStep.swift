@@ -44,6 +44,10 @@ struct RigStep: View {
                 }
                 Form {
                     TextField("Rig name", text: $w.rigName)
+                    if w.rigNameTaken {
+                        Text("You have a rig called “\(WizardModel.safe(w.rigName))” already: give this one another name, or choose “A rig I have”.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     SizeRow(title: "Stage width", value: $w.width, range: 2...30, step: 0.5)
                     if w.template != .floor { SizeRow(title: "Truss height", value: $w.height, range: 2...12, step: 0.5) }
                     Toggle("LED wall behind the DJ", isOn: $w.ledWall)

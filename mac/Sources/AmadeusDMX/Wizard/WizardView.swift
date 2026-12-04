@@ -79,6 +79,15 @@ struct WizardView: View {
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!w.canContinue || w.creating)
+            case .done where w.planned.isEmpty:
+                Button("Add Fixtures") {   // the set is made without them: Add Fixtures on the Sets page, all its ways
+                    model.section = .set
+                    model.editingSet = w.name
+                    model.openAddFixtures = true
+                    dismiss()
+                }
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.defaultAction)
             case .done:
                 Button(w.autoMount ? "Open the Show" : "Place the Fixtures") {
                     model.section = w.autoMount ? .show : .rig
@@ -87,7 +96,7 @@ struct WizardView: View {
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
             default:
-                Button(w.step == .welcome ? "Get Started" : "Continue") { next() }
+                Button(w.step == .welcome ? "Get Started" : w.step == .fixtures && w.planned.isEmpty ? "Continue without Fixtures" : "Continue") { next() }
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!w.canContinue || (w.step == .engine && model.workspace == nil))
@@ -103,6 +112,7 @@ struct WizardView: View {
 
     private func enter(_ s: WizardStep) async {
         w.error = nil
+        w.knowNames(sets: model.sets.map(\.name), rigs: model.rigs.map(\.name))
         switch s {
         case .fixtures, .network, .director:
             _ = await model.ensureSetupService()

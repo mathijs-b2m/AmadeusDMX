@@ -48,6 +48,20 @@ PARTY_LASER = "party_laser"
 LASER_WORDS = re.compile(r"\blaser", re.I)
 
 
+# a party effect light (a magic ball, a derby, a moonflower, a "4-in-1"): the visualisers draw it as a box with a dome
+# lens, not as a par can (the same test in mac RigModel.swift and windows RigModel.cs: FixtureDefinition isEffectLight)
+EFFECT_WORDS = re.compile(r"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser", re.I)
+
+
+def effect_light(defn: dict) -> bool:
+    """Is this par an effect light: a laser among its channels, or its name says so?"""
+    if defn.get("kind") != "par":
+        return False
+    if any("laser" in c.get("attr", "") for m in defn.get("modes", {}).values() for c in m):
+        return True
+    return bool(EFFECT_WORDS.search(f"{defn.get('model', '')} {defn.get('name', '')}"))
+
+
 def party_laser(defn: dict) -> bool:
     """Does the show play a laser in this effect light (the mapper's "Laser" role on one of its channels)?"""
     return any(c["attr"] == PARTY_LASER for m in defn.get("modes", {}).values() for c in m)

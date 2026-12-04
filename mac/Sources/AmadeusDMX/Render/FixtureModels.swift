@@ -74,7 +74,11 @@ struct MeshBuilder {
 
 /// The rig's fixtures as models.
 final class FixtureModels {
-    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, par, strobe, blinder, laser, smoke }
+    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, par, effect, strobe, blinder, laser, smoke }
+
+    // a party effect light (magic ball, derby, moonflower): a box on a U bracket, the dome lens in the middle of its
+    // front, LED windows either side and the laser holes under the dome; one shape for the thousands of models
+    static let effectSize: SIMD3<Float> = [0.3, 0.24, 0.16]   // across, high, deep
 
     struct Unit {
         var id: String
@@ -133,6 +137,7 @@ final class FixtureModels {
             case "blinder": shape = .blinder
             case "laser": shape = .laser
             case "smoke": shape = .smoke
+            case "effect": shape = .effect
             case "moving_head":
                 shape = (f.lenses ?? 0) > 0 ? .beeHead : f.beamDeg <= 6 ? .beamHead : f.beamDeg <= 20 ? .spotHead : .washHead
             default: shape = f.kind == .head ? .spotHead : idx.count > 1 ? .parBar : .par
@@ -254,6 +259,14 @@ final class FixtureModels {
                 for e: Float in [-1, 1] {   // a U bracket
                     m.box(u.p - u.up * 0.1 + b.x * 0.12 * e, b, [0.015, 0.04, 0.24], col * 1.2, emissive: em)
                 }
+            case .effect:
+                let b = Basis.along(u.up, hint: u.across), s = Self.effectSize
+                m.box(u.p - u.up * (s.z / 2), b, s, col, emissive: em)
+                m.cylinder(u.p + u.up * 0.012, u.up, radius: 0.085, length: 0.024, col * 0.7, emissive: em)  // the dome's rim
+                for e: Float in [-1, 1] {   // the U bracket round the sides, its strap over the back
+                    m.box(u.p - u.up * (s.z / 2) + b.x * (s.x / 2 + 0.012) * e, b, [0.012, 0.05, s.z * 0.9], col * 1.2, emissive: em)
+                }
+                m.box(u.p - u.up * (s.z + 0.03), b, [s.x + 0.036, 0.05, 0.012], col * 1.2, emissive: em)
             case .strobe:
                 let b = Basis.along(u.up, hint: u.across)
                 let w = u.size?.x ?? 0.42, h = u.size?.z ?? 0.24
@@ -421,6 +434,23 @@ final class FixtureModels {
             case .par:
                 let (dim, lc) = light(u.idx[0], frame, hl)
                 lens(&m, u.p + u.up * 0.002, u.up, 0.085, dim, lc)
+            case .effect:
+                let i = u.idx[0], (dim, lc) = light(i, frame, hl)
+                let b = Basis.along(u.up, hint: u.across), s = Self.effectSize
+                lens(&m, u.p + u.up * 0.025, u.up, 0.075, dim, lc)   // the dome
+                for x: Float in [-1, 1] {   // the LED windows either side
+                    for y: Float in [-1, 1] {
+                        m.box(u.p + u.up * 0.002 + b.x * (s.x * 0.36 * x) + b.y * (s.y * 0.2 * y), b, [0.035, 0.035, 0.004],
+                              dim > 0.01 ? lc : Self.glassColor, emissive: dim > 0.01 ? dim * 1.6 : 0)
+                    }
+                }
+                // the laser holes under the dome: lit in the laser's colours while the show plays it
+                let dots = frame.flatMap { i < $0.lz.count ? $0.lz[i] : nil } ?? []
+                for (k, x) in [Float(-1), 1].enumerated() {
+                    let on = dots.isEmpty ? nil : dots[min(dots.count - 1, k * dots.count / 2)].color
+                    m.disc(u.p + u.up * 0.002 + b.x * (0.03 * x) - b.y * (s.y * 0.38), u.up, radius: 0.012,
+                           on ?? [0.12, 0.12, 0.14], emissive: on == nil ? 0 : 3)
+                }
             case .strobe:
                 let (dim, _) = light(u.idx[0], frame, hl)
                 let b = Basis.along(u.up, hint: u.across)

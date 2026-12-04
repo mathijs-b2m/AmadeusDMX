@@ -58,6 +58,9 @@ public sealed class AppModel : Observable
     bool _showNewRig;
     public bool ShowNewRig { get => _showNewRig; set => Set(ref _showNewRig, value); }
     /// Import from Documents… (a set and a rig built from a venue's files).
+    /// The Sets page opens Add Fixtures (a set just made without fixtures).
+    bool _openAddFixtures;
+    public bool OpenAddFixtures { get => _openAddFixtures; set => Set(ref _openAddFixtures, value); }
     bool _showImport;
     public bool ShowImport { get => _showImport; set => Set(ref _showImport, value); }
     /// Fixtures to select in the rig editor once it opens (a line of the import's report).
@@ -137,6 +140,31 @@ public sealed class AppModel : Observable
 
     /// The sets placed on a rig.
     public IReadOnlyList<string> SetsOn(string rig) => Combinations.Where(c => c.Rig == rig).Select(c => c.Set).ToList();
+
+    /// The set on the rig the page in front edits, when it isn't the show's own choice: what Start plays. The Rigs
+    /// page: its rig with the set shown on it; the Sets page: its set on the show's rig when it hangs there, else on
+    /// the first rig it is placed on. Null elsewhere, or when it is the show's choice already.
+    public Combination? EditedShow
+    {
+        get
+        {
+            Combination? c = Section switch
+            {
+                Section.Rig when EditingRig.Length > 0 && EditingRigSet.Length > 0 => new Combination(EditingRig, EditingRigSet),
+                Section.Set when EditingSet.Length > 0 =>
+                    (SetsOn(SelectedRig).Contains(EditingSet) ? SelectedRig : Combinations.FirstOrDefault(x => x.Set == EditingSet).Rig) is { } rig
+                        ? new Combination(rig, EditingSet) : null,
+                _ => null,
+            };
+            return c is { } e && (e.Rig != SelectedRig || e.Set != SelectedSet) ? e : null;
+        }
+    }
+
+    /// Start plays what is being edited: it becomes the show's choice.
+    public void TakeEdited()
+    {
+        if (EditedShow is { } c) ChooseShow(c);
+    }
 
     /// The show runs this combination.
     public void ChooseShow(Combination c)

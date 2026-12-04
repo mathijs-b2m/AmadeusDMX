@@ -197,6 +197,14 @@ public sealed partial class MainWindow : Window
         _wizard.Activate();
     }
 
+    /// A set with no fixtures yet: its name, then Add Fixtures.
+    public void NewEmptySet()
+    {
+        if (_model.Workspace is null) return;
+        _model.Section = Section.Set;
+        NewSet.Empty(_model, Root);
+    }
+
     /// The DMX Output page (it was a window of its own).
     public void OpenDMX()
     {

@@ -48,6 +48,8 @@ final class AppModel {
     var mountPrompt: (rig: String, set: String)?
     /// The Sets page edits this set (it has nothing to do with the show's choice).
     var editingSet = ""
+    var askEmptySet = false       // New Empty Set…: the Sets page asks for its name
+    var openAddFixtures = false   // the Sets page opens Add Fixtures (a set just made without fixtures)
     /// The Rigs page edits this rig, and the set placed on it whose placement is shown ("": the rig alone).
     /// Opening a rig shows a set on it (rigSetDefault), not the bare rig: that is what you came to see.
     var editingRig = "" { didSet { if editingRig != oldValue { editingRigSet = rigSetDefault(editingRig) } } }
@@ -86,6 +88,29 @@ final class AppModel {
 
     /// The sets placed on a rig.
     func setsOn(_ rig: String) -> [String] { combinations.filter { $0.rig == rig }.map(\.set) }
+
+    /// The set on the rig the page in front edits, when it isn't the show's own choice: what Start plays. The Rigs
+    /// page: its rig with the set shown on it; the Sets page: its set on the show's rig when it hangs there, else on
+    /// the first rig it is placed on. Nil elsewhere, or when it is the show's choice already.
+    var editedShow: Combination? {
+        let c: Combination?
+        switch section {
+        case .rig where !editingRig.isEmpty && !editingRigSet.isEmpty:
+            c = Combination(rig: editingRig, set: editingRigSet)
+        case .set where !editingSet.isEmpty:
+            let rig = setsOn(selectedRig).contains(editingSet) ? selectedRig : combinations.first { $0.set == editingSet }?.rig
+            c = rig.map { Combination(rig: $0, set: editingSet) }
+        default:
+            c = nil
+        }
+        guard let c, c.rig != selectedRig || c.set != selectedSet else { return nil }
+        return c
+    }
+
+    /// Start plays what is being edited: it becomes the show's choice.
+    func takeEdited() {
+        if let c = editedShow { chooseShow(c) }
+    }
 
     /// The show runs this combination.
     func chooseShow(_ c: Combination) {

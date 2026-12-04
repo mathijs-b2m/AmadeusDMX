@@ -92,7 +92,11 @@ public sealed class MeshBuilder
 /// The rig's fixtures as models.
 public sealed class FixtureModels
 {
-    public enum Shape { BeamHead, SpotHead, WashHead, BeeHead, MovingBar, CurveBar, ParBar, Par, Strobe, Blinder, Laser, Smoke }
+    public enum Shape { BeamHead, SpotHead, WashHead, BeeHead, MovingBar, CurveBar, ParBar, Par, Effect, Strobe, Blinder, Laser, Smoke }
+
+    // a party effect light (magic ball, derby, moonflower): a box on a U bracket, the dome lens in the middle of its
+    // front, LED windows either side and the laser holes under the dome; one shape for the thousands of models
+    static readonly Vector3 EffectSize = new(0.3f, 0.24f, 0.16f);   // across, high, deep
 
     public sealed record Unit
     {
@@ -159,6 +163,7 @@ public sealed class FixtureModels
                 "blinder" => Shape.Blinder,
                 "laser" => Shape.Laser,
                 "smoke" => Shape.Smoke,
+                "effect" => Shape.Effect,
                 "moving_head" => (f.Lenses ?? 0) > 0 ? Shape.BeeHead : f.BeamDeg <= 6 ? Shape.BeamHead : f.BeamDeg <= 20 ? Shape.SpotHead : Shape.WashHead,
                 _ => f.Kind == FixtureKind.Head ? Shape.SpotHead : idx.Length > 1 ? Shape.ParBar : Shape.Par,
             };
@@ -299,6 +304,17 @@ public sealed class FixtureModels
                     foreach (var e in new[] { -1f, 1f })   // the brackets
                         m.Box(u.P - u.Up * (h * 0.9f) + u.Across * ((u.Length / 2 - 0.08f) * e), b, new(0.03f, d * 1.2f, h * 0.9f),
                               col * 1.2f, emissive: em);
+                    break;
+                }
+                case Shape.Effect:
+                {
+                    var b = Basis.Along(u.Up, u.Across);
+                    var s = EffectSize;
+                    m.Box(u.P - u.Up * (s.Z / 2), b, s, col, emissive: em);
+                    m.Cylinder(u.P + u.Up * 0.012f, u.Up, radius: 0.085f, length: 0.024f, col * 0.7f, emissive: em);  // the dome's rim
+                    foreach (var e in new[] { -1f, 1f })   // the U bracket round the sides, its strap over the back
+                        m.Box(u.P - u.Up * (s.Z / 2) + b.X * ((s.X / 2 + 0.012f) * e), b, new(0.012f, 0.05f, s.Z * 0.9f), col * 1.2f, emissive: em);
+                    m.Box(u.P - u.Up * (s.Z + 0.03f), b, new(s.X + 0.036f, 0.05f, 0.012f), col * 1.2f, emissive: em);
                     break;
                 }
                 case Shape.Par:
@@ -523,6 +539,27 @@ public sealed class FixtureModels
                 {
                     var (dim, lc) = Light(u.Idx[0], frame, hl);
                     Lens(m, u.P + u.Up * 0.002f, u.Up, 0.085f, dim, lc);
+                    break;
+                }
+                case Shape.Effect:
+                {
+                    var i = u.Idx[0];
+                    var (dim, lc) = Light(i, frame, hl);
+                    var b = Basis.Along(u.Up, u.Across);
+                    var s = EffectSize;
+                    Lens(m, u.P + u.Up * 0.025f, u.Up, 0.075f, dim, lc);   // the dome
+                    foreach (var x in new[] { -1f, 1f })   // the LED windows either side
+                        foreach (var y in new[] { -1f, 1f })
+                            m.Box(u.P + u.Up * 0.002f + b.X * (s.X * 0.36f * x) + b.Y * (s.Y * 0.2f * y), b, new(0.035f, 0.035f, 0.004f),
+                                  dim > 0.01f ? lc : GlassColor, emissive: dim > 0.01f ? dim * 1.6f : 0);
+                    // the laser holes under the dome: lit in the laser's colours while the show plays it
+                    var dots = frame is not null && i < frame.Lz.Length ? frame.Lz[i] : null;
+                    for (var k = 0; k < 2; k++)
+                    {
+                        Vector3? on = dots is { Length: > 0 } ? dots[Math.Min(dots.Length - 1, k * dots.Length / 2)].Color : null;
+                        m.Disc(u.P + u.Up * 0.002f + b.X * (0.03f * (k == 0 ? -1 : 1)) - b.Y * (s.Y * 0.38f), u.Up, 0.012f,
+                               on ?? new Vector3(0.12f, 0.12f, 0.14f), emissive: on is null ? 0 : 3);
+                    }
                     break;
                 }
                 case Shape.Strobe:

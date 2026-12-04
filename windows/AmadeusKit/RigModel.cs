@@ -455,6 +455,14 @@ public sealed class FixtureDefinition
 
     public int ChannelCount(string mode) => Modes.GetValueOrDefault(mode)?.Count ?? 0;
 
+    /// A party effect light (a magic ball, a derby, a moonflower): drawn as a box with a dome lens, not a par can
+    /// (amadeus/library/fixtures.py effect_light).
+    public bool IsEffectLight =>
+        Kind == "par"
+        && (Modes.Values.Any(m => m.Any(c => c.GetValueOrDefault("attr")?.String?.Contains("laser", StringComparison.Ordinal) == true))
+            || System.Text.RegularExpressions.Regex.IsMatch(Model, @"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser",
+                                                            System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+
     static readonly HashSet<string> Light = ["dimmer", "red", "green", "blue", "white", "uv", "cyan", "magenta", "yellow"];
 
     /// Does the show light anything in this mode? (amadeus/library/mapper.py `plays`) A fixture that plays
@@ -809,7 +817,7 @@ public static class RigElements
                     def?.Physical?.BeamDeg ?? 25, def?.Physical?.BeamDegMax)
                 {
                     Fixture = f.Id,
-                    Body = def?.Kind,
+                    Body = def is null ? null : def.IsEffectLight ? "effect" : def.Kind,
                     Rot = f.RotDeg,
                     Truss = f.Truss,
                 };
@@ -823,7 +831,8 @@ public static class RigElements
                 if (n > 1) { info.Cells = n; info.Length = length; }
                 if (kind is FixtureKind.Par or FixtureKind.Blinder or FixtureKind.Strobe or FixtureKind.Smoke)
                 {
-                    var aim = f.Aim ?? StaticAim.GetValueOrDefault(kind, new Vec2(0, 80));
+                    // a hung par shines down over the floor in front (geometry.static_aim): an uplighter's aim is up
+                    var aim = f.Aim ?? (kind == FixtureKind.Par && f.Mount == "hang" ? new Vec2(0, -40) : StaticAim.GetValueOrDefault(kind, new Vec2(0, 80)));
                     info.Dir = Direction(aim.X - f.RotDeg, aim.Y);
                 }
                 out_.Add(info);

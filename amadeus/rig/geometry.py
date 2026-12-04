@@ -89,10 +89,22 @@ def position(rig: dict, element: dict, fx: dict) -> tuple[float, float, float]:
 STATIC_AIM = {"par": (0.0, 80.0), "blinder": (0.0, 7.0), "strobe": (0.0, 8.0), "smoke": (0.0, 10.0)}
 
 
+HUNG_PAR_AIM = (0.0, -40.0)  # a par hanging from a truss or bar: down over the floor in front (an uplighter's aim is up)
+
+
+def static_aim(fx: dict, kind: str) -> tuple[float, float]:
+    """Where a fixture without motors shines, [azimuth°, elevation°] (0° = towards the audience, elevation 90° =
+    straight up): its own `aim`, else its kind's; a hung par shines down."""
+    if fx.get("aim"):
+        return tuple(fx["aim"])
+    if kind == "par" and fx.get("mount") == "hang":
+        return HUNG_PAR_AIM
+    return STATIC_AIM.get(kind, (0.0, 80.0))
+
+
 def static_dir(fx: dict, kind: str) -> np.ndarray:
-    """Where a fixture without motors shines: its `aim` [azimuth°, elevation°] (0° = towards the audience,
-    elevation 90° = straight up), turned with the fixture (`rot_deg`)."""
-    az, el = fx.get("aim") or STATIC_AIM.get(kind, (0.0, 80.0))
+    """Where a fixture without motors shines (static_aim), turned with the fixture (`rot_deg`)."""
+    az, el = static_aim(fx, kind)
     return direction(az - fx.get("rot_deg", 0.0), el)
 
 

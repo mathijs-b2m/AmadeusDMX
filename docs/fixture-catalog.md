@@ -136,7 +136,10 @@ the show use it, give it the mapper's **Laser** role. The show then lights it, f
 everywhere else (`amadeus/engine/party_lasers.py`). It never lights with the rig's eye safety on, with the
 master down, or in a timecode show for calm music. The 3D stage (Mac, Windows and the web visualiser) draws
 its dots while it is lit, in the colours its channels' names give (red, green…), turning slowly: from a fixture
-hung on a truss down over the floor in front, else where the fixture shines. The mapper marks every laser channel, and in orange,
+hung on a truss down over the floor in front, else where the fixture shines. Such an effect light (a laser among
+its channels, or a name like magic ball, derby, moonflower or 4-in-1) is drawn as a box with a dome lens, LED windows
+and laser holes, not as a par can; and any par hung from a truss or bar shines down over the floor in front unless
+it has its own `aim` (one on the floor shines up, as an uplighter). The mapper marks every laser channel, and in orange,
 at the top as well, one that lights: a party laser goes wherever the fixture points, so aim it above the
 audience's heads.
 

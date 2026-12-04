@@ -85,7 +85,7 @@ public static class AppCommands
         bar.Items.Add(file);
 
         var show = new MenuBarItem { Title = L("Show") };
-        show.Items.Add(Command(L("Start Live Show"), () => { if (model.EngineRunning) model.StopShow(); else model.StartLive(); }, VirtualKey.R)
+        show.Items.Add(Command(L("Start Live Show"), () => { if (model.EngineRunning) model.StopShow(); else { model.TakeEdited(); model.StartLive(); } }, VirtualKey.R)
             .Follow(model, [nameof(AppModel.EngineRunning), nameof(AppModel.Workspace)], i =>
             {
                 i.Text = model.EngineRunning ? L("Stop Show") : L("Start Live Show");
@@ -154,6 +154,7 @@ public static class PlayPanel
             SuggestedStartLocation = PickerLocationId.MusicLibrary,
         };
         foreach (var t in Audio) picker.FileTypeFilter.Add(t);
+        model.TakeEdited();  // the set and rig being edited
         if (await picker.PickSingleFileAsync() is { } file) model.Play(file.Path, program: program);
     }
 }
