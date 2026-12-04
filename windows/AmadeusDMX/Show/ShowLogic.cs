@@ -48,7 +48,7 @@ public sealed record Knob(string Id, string Title, string Symbol, string Help, b
         ]),
         (L("Reaction"), [
             new("response", L("Beat Response"), "waveform.path",
-                L("How hard the lights hit with the beat: low glows and breathes, high punches every kick")),
+                L("How hard the lights hit with the beat: low glows and breathes, high punches every kick. A rig without moving heads keeps its calm warm-up wash while this is low")),
             new("drops", L("Drops"), "arrow.down.to.line",
                 L("How big a drop lands: low a lift and (above a quarter) its own look; from a third a breath of darkness; full: blackout, bang, flash (as the director plans it)")),
             new("flashes", L("Flashes"), "bolt", L("White flash accents and strobes")),

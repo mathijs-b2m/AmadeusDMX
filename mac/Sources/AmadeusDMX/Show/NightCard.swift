@@ -166,7 +166,7 @@ struct Knob: Identifiable {
         ]),
         ("Reaction", [
             Knob(id: "response", title: "Beat Response", symbol: "waveform.path",
-                 help: "How hard the lights hit with the beat: low glows and breathes, high punches every kick"),
+                 help: "How hard the lights hit with the beat: low glows and breathes, high punches every kick. A rig without moving heads keeps its calm warm-up wash while this is low"),
             Knob(id: "drops", title: "Drops", symbol: "arrow.down.to.line",
                  help: "How big a drop lands: low a lift and (above a quarter) its own look; from a third a breath of darkness; full: blackout, bang, flash (as the director plans it)"),
             Knob(id: "flashes", title: "Flashes", symbol: "bolt", help: "White flash accents and strobes"),

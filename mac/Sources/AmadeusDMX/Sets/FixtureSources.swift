@@ -68,7 +68,7 @@ struct FixtureSources: View {
         p.allowedContentTypes = [UTType(filenameExtension: "gdtf") ?? .zip]
         p.message = "Choose a GDTF file: from the fixture maker's website or your own GDTF Share account"
         p.prompt = "Import"
-        guard p.runModal() == .OK, let url = p.url else { return }
+        guard let url = await Self.choose(p) else { return }
         busy = true
         defer { busy = false }
         do {
@@ -89,9 +89,26 @@ struct FixtureSources: View {
         p.allowedContentTypes = [.pdf, .image]
         p.message = "Choose the fixture's manual (a PDF) or a picture of its DMX chart. It is sent to OpenAI with your own key."
         p.prompt = "Read"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        guard let file = ManualFile(url: url) else { error = "Couldn’t read \(url.lastPathComponent)"; return }
-        read(file)
+        Task {
+            guard let url = await Self.choose(p) else { return }
+            guard let file = ManualFile(url: url) else { error = "Couldn’t read \(url.lastPathComponent)"; return }
+            read(file)
+        }
+    }
+
+    /// The open panel as a sheet on the window it was asked from (the set-up assistant, Add Fixtures), so that window
+    /// keeps the focus after it: run app-modal, macOS handed the focus to the main window, and with Stage Manager on
+    /// the assistant was put aside as if it had closed. Without a window to hold it, app-modal as before.
+    @MainActor
+    static func choose(_ panel: NSOpenPanel) async -> URL? {
+        guard let host = NSApp.keyWindow ?? NSApp.mainWindow else {
+            return panel.runModal() == .OK ? panel.url : nil
+        }
+        let response = await withCheckedContinuation { done in
+            panel.beginSheetModal(for: host) { done.resume(returning: $0) }
+        }
+        host.makeKeyAndOrderFront(nil)
+        return response == .OK ? panel.url : nil
     }
 
     private func pasteManual() {
