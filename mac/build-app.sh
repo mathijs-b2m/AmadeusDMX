@@ -30,9 +30,11 @@ done
 # checkout's engine (a build from a git worktree: the main checkout has the sets, the rigs and the Python)
 ENGINE_ROOT=""
 # a worktree has no Python environment of its own: a development build from one runs the main checkout's engine
-if [ -z "${ENGINE:-}" ] && [ ! -x "$ROOT/.venv/bin/python" ]; then
-  MAIN="$(cd "$(git -C "$ROOT" rev-parse --git-common-dir)/.." 2>/dev/null && pwd)"
-  [ -n "$MAIN" ] && [ -x "$MAIN/.venv/bin/python" ] && ENGINE="$MAIN"
+# (a release build has the engine inside: no folder to look for)
+if [ "$RELEASE" != 1 ] && [ -z "${ENGINE:-}" ] && [ ! -x "$ROOT/.venv/bin/python" ]; then
+  COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  MAIN="${COMMON%/.git}"
+  if [ -n "$COMMON" ] && [ -x "$MAIN/.venv/bin/python" ]; then ENGINE="$MAIN"; fi
 fi
 [ "$RELEASE" = 1 ] || ENGINE_ROOT="  <key>AmadeusEngineRoot</key><string>${ENGINE:-$ROOT}</string>"
 
