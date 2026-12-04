@@ -25,7 +25,7 @@ output too), all on macOS.
 ## Before you start (every guide)
 
 1. Amadeus DMX is installed and opens, with a **set** (your lights) and a **rig** (your venue) chosen. If not,
-   follow the [Mac setup guide](../mac-setup.md) first (on Windows the steps in the app are the same).
+   follow the [Mac setup guide](../mac-setup.md) or the [Windows setup guide](../windows-setup.md) first.
 2. Your tracks are files on this computer, or (optionally) streamed tracks with
    [Light streamed tracks](#streamed-tracks-spotify) switched on.
 3. The DJ software runs **on the same computer** as Amadeus DMX. DJ on a separate laptop? See

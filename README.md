@@ -201,8 +201,8 @@ out over Art-Net, sACN or a USB DMX interface.
 ## Get started
 
 > [!TIP]
-> **Switch everything on.** The **[Mac setup guide](docs/mac-setup.md)** walks you through every step with
-> screenshots: the AI director's OpenAI key, the instrument analysis models, lighting Spotify tracks, your DJ
+> **Switch everything on.** The **[Mac setup guide](docs/mac-setup.md)** (with screenshots) or the
+> **[Windows setup guide](docs/windows-setup.md)** walks you through every step: the AI director's OpenAI key, the instrument analysis models, lighting Spotify tracks, your DJ
 > software, your rig and your lights. Fifteen minutes that make the difference.
 
 1. **[Download Amadeus DMX](https://github.com/mathijs-b2m/AmadeusDMX/releases/latest)** from the latest release.
@@ -212,7 +212,7 @@ out over Art-Net, sACN or a USB DMX interface.
      SmartScreen may say *Windows protected your PC*: click *More info* › *Run anyway*. You only do this once.
 2. **Switch on the extras** in Settings: your OpenAI key for the AI director, the optional packs
    (instrument analysis and streamed tracks) and *Light streamed tracks*. See the
-   [setup guide](docs/mac-setup.md).
+   setup guide for [Mac](docs/mac-setup.md) or [Windows](docs/windows-setup.md).
 3. **Follow the set-up assistant:** your fixtures, your venue, done. Or import the venue's documents (Rigs ›
    Import from Documents…). No lights yet? Open one of the examples (a showcase, a 60-head concert stage, the
    Melkweg Max in Amsterdam) and watch the 3D stage.
@@ -318,6 +318,7 @@ python3 -m venv .venv
 | | |
 |---|---|
 | [Mac setup guide](docs/mac-setup.md) | Installing and switching on every feature, step by step with screenshots |
+| [Windows setup guide](docs/windows-setup.md) | The same on Windows: installing and switching on every feature |
 | [System requirements](docs/system-requirements.md) | Minimum and recommended hardware for Mac and Windows, and what each part uses |
 | [How it works](docs/how-it-works.md) | The analysis, the director and decision models, genres and house styles, the show arc, the engine |
 | [Command line](docs/command-line.md) | Every `amadeus` command, VirtualDJ live mode, the sync test, sets and rigs, the hardware checklist |

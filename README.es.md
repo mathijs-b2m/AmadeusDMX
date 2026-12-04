@@ -213,8 +213,8 @@ show sale por Art-Net, sACN o una interfaz USB DMX.
 ## Cómo empezar
 
 > [!TIP]
-> **Activa todo.** La **[guía de configuración para Mac](docs/mac-setup.md)** (en inglés) te lleva paso a paso
-> con capturas: la clave de OpenAI del director IA, los modelos de análisis de instrumentos, iluminar pistas de
+> **Activa todo.** La **[guía de configuración para Mac](docs/mac-setup.md)** (con capturas) o la
+> **[guía para Windows](docs/windows-setup.md)** (ambas en inglés) te llevan paso a paso: la clave de OpenAI del director IA, los modelos de análisis de instrumentos, iluminar pistas de
 > Spotify, tu software de DJ, tu rig y tus luces. Quince minutos que hacen la diferencia.
 
 1. **[Descarga Amadeus DMX](https://github.com/mathijs-b2m/AmadeusDMX/releases/latest)** de la última versión.
@@ -225,7 +225,7 @@ show sale por Art-Net, sACN o una interfaz USB DMX.
      todas formas*. Solo lo haces una vez.
 2. **Activa los extras** en Configuración: tu clave de OpenAI para el director IA, los paquetes opcionales
    (análisis de instrumentos y pistas en streaming) e *Iluminar pistas en streaming*. Mira la
-   [guía de configuración](docs/mac-setup.md).
+   guía de configuración para [Mac](docs/mac-setup.md) o [Windows](docs/windows-setup.md).
 3. **Sigue el asistente de configuración:** tus fixtures, tu lugar, listo. O importa los documentos del lugar
    (Rigs › Importar desde documentos…). ¿Todavía no tienes luces? Abre uno de los ejemplos (un showcase, un
    escenario de concierto con 60 heads, el Melkweg Max de Ámsterdam) y mira el escenario 3D.
