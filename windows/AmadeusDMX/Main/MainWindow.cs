@@ -2,7 +2,6 @@
 // and the engine controls in the toolbar above the page.
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Media;
-using Windows.Graphics;
 
 namespace AmadeusDMX;
 
@@ -26,13 +25,7 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "AmadeusDMX.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         SystemBackdrop = new MicaBackdrop();
-        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;  // Resize is in pixels
-        AppWindow.Resize(new SizeInt32((int)(1440 * scale), (int)(900 * scale)));
-        if (AppWindow.Presenter is OverlappedPresenter p)
-        {
-            p.PreferredMinimumWidth = 980;
-            p.PreferredMinimumHeight = 620;
-        }
+        WindowFit.Open(this, 1440, 900, 980, 620);  // a small screen: the whole work area
         Content = Build(out var dragRegion);
         SetTitleBar(dragRegion);
         Activated += (_, _) => FirstShown();
@@ -212,9 +205,6 @@ public sealed partial class MainWindow : Window
     }
 
     public XamlRoot? Root => Content?.XamlRoot;
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern uint GetDpiForWindow(IntPtr hwnd);
 
     async void AskToSwitch(ShowMode m)
     {

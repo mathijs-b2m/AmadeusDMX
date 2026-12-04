@@ -19,14 +19,8 @@ public sealed partial class LinkWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "AmadeusLink.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
-        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;  // Resize is in pixels
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(380 * scale), (int)(640 * scale)));
-        if (AppWindow.Presenter is OverlappedPresenter p)
-        {
-            p.IsMaximizable = false;
-            p.PreferredMinimumWidth = (int)(320 * scale);
-            p.PreferredMinimumHeight = (int)(360 * scale);
-        }
+        WindowFit.Open(this, 380, 640, 320, 360);
+        if (AppWindow.Presenter is OverlappedPresenter p) p.IsMaximizable = false;
         AppWindow.Closing += (_, e) =>
         {
             if (_closing) return;
@@ -35,9 +29,6 @@ public sealed partial class LinkWindow : Window
         };
         Content = UI.Scroll(new LinkMenu(link, quit).Build());
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern uint GetDpiForWindow(IntPtr hwnd);
 
     /// Back from the notification area.
     public void Reveal()

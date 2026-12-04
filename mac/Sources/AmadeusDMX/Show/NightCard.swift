@@ -21,6 +21,32 @@ struct NightCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
+            // a short window (a laptop screen): what's under the header scrolls, the card ends above the timeline
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView(.vertical) { rows }.scrollIndicators(.automatic)
+            }
+        }
+        .padding(14)
+        .frame(width: 340, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .animation(.snappy(duration: 0.2), value: open)
+        .animation(.snappy(duration: 0.2), value: knobsOpen)
+        .animation(.snappy(duration: 0.2), value: notice)
+        .onChange(of: arc.standingBy) { was, now in
+            // the night started (here or from another screen): say where it went
+            guard was, !now, arc.running == true else { return }
+            notice = "The night has started: the show is in \(arc.stageName) now. The music decides the stage from here."
+        }
+        .task(id: notice) {
+            guard notice != nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        VStack(alignment: .leading, spacing: 10) {
             // what is reached for most, there without opening the card: the stage and the intensity
             if arc.on { StageRow(arc: arc, open: open, send: send) }
             if let level = arc.level {
@@ -54,22 +80,6 @@ struct NightCard: View {
                 }
                 NightSettings(arc: arc, send: send)
             }
-        }
-        .padding(14)
-        .frame(width: 340, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .animation(.snappy(duration: 0.2), value: open)
-        .animation(.snappy(duration: 0.2), value: knobsOpen)
-        .animation(.snappy(duration: 0.2), value: notice)
-        .onChange(of: arc.standingBy) { was, now in
-            // the night started (here or from another screen): say where it went
-            guard was, !now, arc.running == true else { return }
-            notice = "The night has started: the show is in \(arc.stageName) now. The music decides the stage from here."
-        }
-        .task(id: notice) {
-            guard notice != nil else { return }
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled { notice = nil }
         }
     }
 

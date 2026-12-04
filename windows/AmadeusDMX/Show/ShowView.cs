@@ -29,14 +29,18 @@ public sealed class ShowView(AppModel model)
              .Bind(feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.State)], NoSet);
 
         // the cards: at the top the track, the night and the decks; at the bottom the timeline and the stage's controls
-        var night = new NightCard(model).Build().Align(VerticalAlignment.Top)
+        var nightCard = new NightCard(model);
+        var night = nightCard.Build().Align(VerticalAlignment.Top)
             .Bind(feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.State)], n => n.Visible(feed.Arc is not null && feed.State == FeedState.Connected));
         var decks = new DecksCard(model).Build().Align(VerticalAlignment.Top);
         void Decks(FrameworkElement e) => e.Visible(feed.Decks.Count > 0 && (model.EngineRunning || model.ShowState.Kind == ShowStateKind.Attached));
         decks.Bind(feed, nameof(LiveFeed.Decks), Decks).Bind(model, [nameof(AppModel.EngineRunning), nameof(AppModel.ShowState)], Decks);
+        // the track's card takes the free room (up to its 420) and gives way first on a narrow page, so the night
+        // card stays on the page and clear of the inspector (a laptop screen)
+        var playing = new NowPlayingCard(model).Build().Align(VerticalAlignment.Top);
+        playing.MinWidth = 160;
         var top = UI.HStack(12,
-            new NowPlayingCard(model).Build().Align(VerticalAlignment.Top),
-            UI.Spacer(12),
+            playing.Grow(),
             night,
             decks);
 
@@ -62,6 +66,23 @@ public sealed class ShowView(AppModel model)
         key.Bind(feed, nameof(LiveFeed.AiKey), Key).Bind(model, nameof(AppModel.AiKeyChecked), Key);
 
         var cards = UI.VStack(12, key, top, UI.Spacer(), bottom).Padding(16);
+        // the night ends above the timeline: on a short page (a laptop screen) its body scrolls, not runs off.
+        // Measured on the window (its XamlRoot): the page's own panels grow with what they hold, a card taller
+        // than the page included
+        var root = new Grid();
+        void Fit()
+        {
+            if (root.XamlRoot is not { } xr || xr.Size.Height <= 0) return;
+            var pageTop = root.TransformToVisual(null).TransformPoint(default).Y;
+            // the padding, the key's row and the stack's gaps (key, top, spacer, bottom: three gaps of 12)
+            var room = xr.Size.Height - pageTop - 32 - key.ActualHeight - 36 - bottom.ActualHeight;
+            nightCard.Room = Math.Max(160, room);
+        }
+        void Root(XamlRoot xr, XamlRootChangedEventArgs e) => Fit();
+        root.Loaded += (_, _) => { root.XamlRoot.Changed -= Root; root.XamlRoot.Changed += Root; Fit(); };
+        root.Unloaded += (_, _) => { if (root.XamlRoot is { } xr) xr.Changed -= Root; };
+        bottom.SizeChanged += (_, _) => Fit();
+        key.SizeChanged += (_, _) => Fit();
         var stage = UI.ZStack(back, noSet, cards);
 
         // the director, in the inspector at the right (Ctrl+Alt+I, the toolbar's button)
@@ -72,7 +93,6 @@ public sealed class ShowView(AppModel model)
             BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1, 0, 0, 0),
         };
-        var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var column = new ColumnDefinition { Width = new GridLength(320) };
         root.ColumnDefinitions.Add(column);
