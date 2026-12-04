@@ -42,6 +42,15 @@ MOVING = ("moving_head", "moving_bar")
 # played all the same: always UV, at the level the show gives it (uv_only).
 DARK_EMITTERS = ("uv", "amber", "lime", "indigo")
 UV_RGB = (0.35, 0.0, 1.0)  # how UV looks (setup/colors.py "uv")
+# The laser in a party effect light (a "4-in-1" with red/green laser dots): played by the show only when the DMX mapper
+# says so (its "Laser" role); a laser channel is otherwise held, off unless someone sets it on (engine/party_lasers.py)
+PARTY_LASER = "party_laser"
+LASER_WORDS = re.compile(r"\blaser", re.I)
+
+
+def party_laser(defn: dict) -> bool:
+    """Does the show play a laser in this effect light (the mapper's "Laser" role on one of its channels)?"""
+    return any(c["attr"] == PARTY_LASER for m in defn.get("modes", {}).values() for c in m)
 
 # Lasers from the QLC+ / Open Fixture Library come without the hand-made mapping the show needs to drive them
 # safely: they are "inert", every channel held at its off value (the visualisers draw them dark). So is a smoke
@@ -658,7 +667,7 @@ _PLANS: dict[tuple[int, int], tuple] = {}
 # what a channel plays, decided once from its definition (in patch's order of precedence, after the live strobe
 # and beam-effect values)
 (_ROLL, _FOG, _FAN, _UV, _DEFAULT, _PAN, _PAN_F, _CELL_TILT, _TILT, _TILT_F, _CELL_DIM, _DIM, _DIM_F, _CMY, _RGB,
- _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _ZERO) = range(21)  # fmt: skip
+ _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _PARTY_LASER, _ZERO) = range(22)  # fmt: skip
 
 
 def _op(c: dict, defn: dict, blacklight: bool) -> int:
@@ -703,6 +712,8 @@ def _op(c: dict, defn: dict, blacklight: bool) -> int:
         return _ZOOM
     if a.startswith("laser_") and "laser" in defn:
         return _LASER
+    if a == PARTY_LASER:
+        return _PARTY_LASER
     return _ZERO
 
 
@@ -876,6 +887,8 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
             v = ring_value(defn, fid, first)
         elif op == _LASER:
             v = _laser_value(a, defn["laser"], s)
+        elif op == _PARTY_LASER:  # on or off, as the show says (engine/party_lasers.py): never in between
+            v = 255 if getattr(s, "laser", 0.0) >= 0.5 else 0
         else:
             v = 0
         buf[addr] = min(max(int(v), 0), 255)  # a bad value in a definition must never stop the show

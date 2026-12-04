@@ -559,9 +559,32 @@ function draw() {
   const density = Math.min(1, 3 / Math.sqrt(Math.max(nHeads, 1)));
   const now = performance.now(), gdt = Math.min(0.2, (now - goboClock) / 1000);
   goboClock = now;
+  const laserBeams = (fx, beams, dim) => {
+    const s = P(fx.pos); if (!s) return;
+    const thin = 1 / Math.sqrt(Math.max(1, beams.length / 6));  // dense fans: thinner, fainter lines
+    let hot = [0, 0, 0];
+    beams.forEach(b => {
+      const rd = [b[0], b[1], b[2]], col = [b[3], b[4], b[5]], a = b[6] * dim;
+      if (a <= 0.02) return;
+      const end = beamEnd(fx.pos, rd, st, 1.2), e = P(end.p); if (!e) return;
+      for (const [w, al] of [[5, 0.08], [1.8, 0.35], [0.7, 0.9]]) {
+        ctx.strokeStyle = rgb(col, al * a * (w > 1 ? thin : 1)); ctx.lineWidth = w * devicePixelRatio * (w > 1 ? thin : 1);
+        ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+      }
+      hot = hot.map((x, m) => x + col[m] * a / beams.length);
+      if (end.surf !== "air") spots.push({ e, rEnd: 2.5 * devicePixelRatio, c: col, dim: a * 0.7, surf: end.surf, d: rd });
+    });
+    const hm = Math.max(...hot, 0.01), r = 9 * devicePixelRatio;
+    const g = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
+    g.addColorStop(0, `rgba(255,255,255,${Math.min(1, dim)})`); g.addColorStop(0.3, rgb(hot.map(x => x / hm), 0.8 * dim));
+    g.addColorStop(1, rgb(hot.map(x => x / hm), 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 7); ctx.fill();
+  };
   show.fixtures.forEach((fx, i) => {
     const f = frame.fx[i]; if (!f) return;
     const { c, dim } = colourOf(f);
+    // an effect light's party laser, while the show lights it: its dots, whatever its LEDs do (dark or not)
+    if (fx.kind !== "laser" && frame.lz?.[i]?.length) laserBeams(fx, frame.lz[i], 1);
     if (dim <= 0.01) return;
     if (fx.kind === "head") {
       const d = frame.dirs?.[i]; if (!d) return;
@@ -632,26 +655,7 @@ function draw() {
     } else if (fx.kind === "laser") {
       // lasers: razor-thin beams, each with its own colour and brightness (fans, sheets, tunnels, ripples),
       // reaching out over the crowd almost to the viewer; a hot spot at the aperture
-      const beams = frame.lz?.[i]; if (!beams) return;
-      const s = P(fx.pos); if (!s) return;
-      const thin = 1 / Math.sqrt(Math.max(1, beams.length / 6));  // dense fans: thinner, fainter lines
-      let hot = [0, 0, 0];
-      beams.forEach(b => {
-        const rd = [b[0], b[1], b[2]], col = [b[3], b[4], b[5]], a = b[6] * dim;
-        if (a <= 0.02) return;
-        const end = beamEnd(fx.pos, rd, st, 1.2), e = P(end.p); if (!e) return;
-        for (const [w, al] of [[5, 0.08], [1.8, 0.35], [0.7, 0.9]]) {
-          ctx.strokeStyle = rgb(col, al * a * (w > 1 ? thin : 1)); ctx.lineWidth = w * devicePixelRatio * (w > 1 ? thin : 1);
-          ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
-        }
-        hot = hot.map((x, m) => x + col[m] * a / beams.length);
-        if (end.surf !== "air") spots.push({ e, rEnd: 2.5 * devicePixelRatio, c: col, dim: a * 0.7, surf: end.surf, d: rd });
-      });
-      const hm = Math.max(...hot, 0.01), r = 9 * devicePixelRatio;
-      const g = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
-      g.addColorStop(0, `rgba(255,255,255,${Math.min(1, dim)})`); g.addColorStop(0.3, rgb(hot.map(x => x / hm), 0.8 * dim));
-      g.addColorStop(1, rgb(hot.map(x => x / hm), 0));
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 7); ctx.fill();
+      const beams = frame.lz?.[i]; if (beams) laserBeams(fx, beams, dim);
     } else if (fx.kind === "blinder") {
       // stage blinder: two warm lamp faces and a wide, short blast of light into the audience
       const p = P(fx.pos); if (!p) return;

@@ -125,6 +125,21 @@ On some lasers, DMX 0 on the mode channel means *sound active* and nothing on th
 (six in the QLC+ library, e.g. the beamZ LS-3DRG). DMX can't keep those dark: they carry a `"warning"`,
 shown when you add one and when a show loads it. Power such a laser from a switch you control.
 
+### Party lasers: off until you choose them
+
+A cheap effect light often has laser dots built in next to its LEDs (a "4-in-1" magic ball, a derby with a
+red/green laser): one or two plain 0–255 laser channels and no scan safety, masking plate or aim the show
+controls. Such a channel is **held at 0**: **Add from Manual** and **Import Manual** hold any channel whose
+name says laser at 0, whatever the AI took it for, and the check has an answer for it (*A laser*). To let
+the show use it, give it the mapper's **Laser** role. The show then lights it, fully on, for a whole drop
+(intensity 2 or more) and in the song's heaviest phrases (the blinders' moments), and keeps it off
+everywhere else (`amadeus/engine/party_lasers.py`). It never lights with the rig's eye safety on, with the
+master down, or in a timecode show for calm music. The 3D stage (Mac, Windows and the web visualiser) draws
+its dots while it is lit, in the colours its channels' names give (red, green…), turning slowly: from a fixture
+hung on a truss down over the floor in front, else where the fixture shines. The mapper marks every laser channel, and in orange,
+at the top as well, one that lights: a party laser goes wherever the fixture points, so aim it above the
+audience's heads.
+
 ### Smoke machines and hazers
 
 A smoke machine is driven through its output channel (`"fog"`, with `"on_from"`: the first value that

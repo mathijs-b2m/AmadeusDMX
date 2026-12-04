@@ -1547,5 +1547,9 @@
   "{0} flashes a second": "{0} destellos por segundo",
   "At most": "Como máximo",
   "Strobe": "Estrobo",
-  "4 a second is the stage guideline for flashing light, 3 the stricter one for photosensitive epilepsy. Strobe-free sets never flash at all. Warn your audience about strobe effects either way. Takes effect at the next track.": "4 por segundo es la pauta escénica para la luz intermitente, 3 la más estricta para la epilepsia fotosensible. Los sets sin estrobo nunca destellan. Avisa a tu público sobre los efectos de estrobo en cualquier caso. Se aplica a partir de la siguiente pista."
+  "4 a second is the stage guideline for flashing light, 3 the stricter one for photosensitive epilepsy. Strobe-free sets never flash at all. Warn your audience about strobe effects either way. Takes effect at the next track.": "4 por segundo es la pauta escénica para la luz intermitente, 3 la más estricta para la epilepsia fotosensible. Los sets sin estrobo nunca destellan. Avisa a tu público sobre los efectos de estrobo en cualquier caso. Se aplica a partir de la siguiente pista.",
+  "The show lights this laser in drops and the heaviest moments. A party laser has no scan safety: aim the fixture above the audience’s heads, never into eyes.": "El show enciende este láser en los drops y en los momentos más fuertes. Un láser de fiesta no tiene seguridad de escaneo: apunta el equipo por encima de las cabezas del público, nunca a los ojos.",
+  "This laser is on for the whole show, whatever the music. Hold it at 0, or choose Laser so the show lights it in the big moments only.": "Este láser queda encendido todo el show, sin importar la música. Fíjalo en 0, o elige Láser para que el show lo encienda solo en los grandes momentos.",
+  "Laser: off. Choose Laser to let the show light it in drops and the heaviest moments.": "Láser: apagado. Elige Láser para que el show lo encienda en los drops y en los momentos más fuertes.",
+  "Needs your attention: channel {0} lights a laser. Check where this fixture points before a show.": "Requiere tu atención: el canal {0} enciende un láser. Revisa hacia dónde apunta este equipo antes de un show."
 }

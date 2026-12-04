@@ -164,6 +164,12 @@ struct MapperSheet: View {
                 .disabled(tryRefusal != nil || mapping == nil || !(mapping?.refusal.isEmpty ?? false) || colours != nil)
                 .help(tryRefusal ?? "Go through the channels one by one on \(on): each sweeps while you say what the fixture does")
             }
+            if let m = mapping, let lit = m.channels.first(where: { $0.laserNote?.warn == true }) {
+                // a laser that lights: said at the top as well, it is the one setting here that can hurt someone
+                Label("Needs your attention: channel \(lit.n) lights a laser. Check where this fixture points before a show.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.semibold)).foregroundStyle(.orange)
+            }
             if let manual = mapping?.manual, checking == nil, !checkedAll {
                 Label("Filled in from \(manual.file), the manual's mode “\(manual.mode)”. Check it, then save.",
                       systemImage: "doc.text.magnifyingglass")
@@ -478,6 +484,19 @@ private struct ChannelRow: View {
     private var role: FixtureMapping.Role? { roles.first { $0.role == channel.role } }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row
+            if let note = channel.laserNote {  // a laser: what it does now, in orange when it lights
+                Label(note.text, systemImage: note.warn ? "exclamationmark.triangle.fill" : "rays")
+                    .font(.caption)
+                    .foregroundStyle(note.warn ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 56)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(channel.n)").font(.body.monospacedDigit().weight(.semibold))

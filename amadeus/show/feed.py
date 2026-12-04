@@ -20,6 +20,7 @@ import numpy as np
 from amadeus.audio.model import Analysis
 from amadeus.director import Decision
 from amadeus.dmx import flashlimit, limiter
+from amadeus.engine import party_lasers
 from amadeus.engine.engine import program_of
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
@@ -139,6 +140,14 @@ class Feed:
         }
         # bee eyes: which of their lenses are lit and how fast the front turns
         self.bees = {e: n for e, (_, defn) in self.head_fk.items() if (n := fxlib.bee_eye(defn))}
+        # effect lights with a party laser the show plays: where they shine and their lasers' colours (drawn as a
+        # laser's beams while the show lights them, engine/party_lasers.py)
+        self.party = {}
+        for n, e in enumerate(rig["elements"]):
+            f = by_id[e["fixture"]]
+            defn = fxlib.get(f["fixture"])
+            if fxlib.party_laser(defn) and (cols := party_lasers.colours(defn, f["mode"])):
+                self.party[e["id"]] = (party_lasers.aim(f, e["kind"]), cols, n)
         self.lite_every = max(1, round(1.0 / (period * LITE_HZ)))
         self.tick = 0
         self.on_message: Callable[[dict], None] | None = None  # what a client asks for (the operator's controls)
@@ -230,8 +239,13 @@ class Feed:
             out["gobo"] = [beams[e][1] if e in beams else None for e in self.ids]
         if any(b[2] is not None for b in beams.values()):  # zoom 0 (tightest) .. 1 (widest), lights that have one
             out["zoom"] = [round(beams[e][2], 3) if e in beams and beams[e][2] is not None else None for e in self.ids]
-        if lasers:
-            out["lz"] = [lasers.get(e) for e in self.ids]
+        party = {
+            e: party_lasers.beams(d, cols, self.tick * self.period, seed)
+            for e, (d, cols, seed) in self.party.items()
+            if e in states and states[e].laser >= 0.5
+        }
+        if lasers or party:  # a laser's beams; an effect light's party laser drawn the same way
+            out["lz"] = [party.get(e) or (lasers or {}).get(e) for e in self.ids]
         if self.rings:  # each head's LED ring: its colour [r, g, b] (None: off, or no ring)
             slots = {e: fxlib.ring_slot(defn, fid, states[e]) for e, (fid, defn) in self.rings.items()}
             out["ring"] = [[round(v, 3) for v in slots[e]["rgb"]] if slots.get(e) else None for e in self.ids]
