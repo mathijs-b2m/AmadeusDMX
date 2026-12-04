@@ -58,7 +58,7 @@ struct DJLinkSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Connect and Start") {
-                    if let chosen { model.startLive(dj: chosen, code: code) }
+                    if let chosen { model.takeEdited(); model.startLive(dj: chosen, code: code) }
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)

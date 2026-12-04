@@ -6,6 +6,10 @@ public sealed class FixturesStep(AppModel model, WizardModel w)
 {
     readonly TextBox _query = new() { PlaceholderText = L("e.g. beamz fuze, mac encore, laserworld"), BorderThickness = new Thickness(0) };
     CancellationTokenSource? _typing;
+    FixtureSources? _sources;
+    NewFixtureSheet? _new;
+    string? _made;   // a fixture just made here: what it was made from
+    readonly ContentControl _error = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
 
     public UIElement Build()
     {
@@ -18,12 +22,63 @@ public sealed class FixturesStep(AppModel model, WizardModel w)
             Child = UI.HStack(8, UI.Icon("magnifyingglass").Secondary(), _query.Grow(), spinner).Padding(9, 4),
             CornerRadius = new CornerRadius(9), Background = Theme.Brush("ControlFillColorSecondaryBrush"),
         };
-        return UI.VStack(14,
+        _sources = new FixtureSources(model, () => _query.Text.Length >= 2 && w.Results.Count == 0 ? _query.Text : "",
+                                      Made, ShowError, () => _sources?.Refresh(), ShowNew, () => _new is not null);
+        var sources = _sources.Build();
+        var page = UI.VStack(14,
             StepHeader.Build("light.overhead.right.fill", L("Your Fixtures"),
-                L("The gear you bring to every gig: your set. Search our library, QLC+, the Open Fixture Library and DMXControl by brand or model. Where they hang comes next.")),
+                L("The gear you bring to every gig: your set. Search our library, QLC+, the Open Fixture Library and DMXControl by brand or model, or make one from its manual. Where they hang comes next. No fixtures yet? Continue: you add them on the Sets page later.")),
             field,
             UI.Live(w, Results, nameof(WizardModel.Results)),
+            sources,
+            _error,
             UI.Live(w, Planned, nameof(WizardModel.Planned), nameof(WizardModel.Results)));
+        page.Loaded += (_, _) => { if (page.XamlRoot is { } root) _sources.WatchPaste(page, _query, root); };
+        page.Unloaded += (_, _) => _sources.Cancel();
+        return page;
+    }
+
+    void ShowError(string? e) => _error.Content = e is null ? null : Form.Note("exclamationmark.triangle.fill", e, Tint.Red);
+
+    /// A fixture just made in your library: one of it in the list.
+    void Made(string key, string mode, string from)
+    {
+        w.AddMade(key, mode, model.Workspace?.Definition(key));
+        _made = from;
+        _typing?.Cancel();
+        _query.Text = "";
+        w.Results = [];
+        ShowError(null);
+        if (_sources is null) return;
+        _sources.MadeNote = _made.Length > 0
+            ? L("Made for you from {0}: it is in the list below. Check its channels on the fixture once (Sets page › Map Channels › Check Channels).", _made)
+            : L("Made for you: it is in the list below. Check its channels on the fixture once (Sets page › Map Channels › Check Channels).");
+        _sources.Refresh();
+    }
+
+    /// New Fixture… in a dialog of its own (the Add Fixtures dialog shows it in place of the search).
+    async void ShowNew()
+    {
+        if (_query.XamlRoot is not { } root || _sources is null) return;
+        var d = new ContentDialog
+        {
+            XamlRoot = root, Title = NewFixtureSheet.Title, PrimaryButtonText = L("Make Fixture"), CloseButtonText = L("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        d.Resources["ContentDialogMaxWidth"] = 640.0;
+        var n = _new = new NewFixtureSheet(model, _sources.Brand, (k, m) => { Made(k, m, ""); d.Hide(); },
+                                           () => d.IsPrimaryButtonEnabled = _new?.CanMake == true);
+        d.Content = n.Build();
+        d.IsPrimaryButtonEnabled = n.CanMake;
+        d.PrimaryButtonClick += async (_, e) =>
+        {
+            e.Cancel = true;  // closes when it is made (or stays with what went wrong)
+            var deferral = e.GetDeferral();
+            try { await n.Make(); }
+            finally { deferral.Complete(); }
+        };
+        try { await Dialogs.Show(d); }
+        finally { _new = null; }
     }
 
     /// Searches once typing pauses (SwiftUI's .task(id: query) with a sleep).
@@ -62,7 +117,7 @@ public sealed class FixturesStep(AppModel model, WizardModel w)
 
     UIElement? Planned()
     {
-        if (w.Planned.Count == 0) return w.Results.Count == 0 ? UI.Text(L("No fixtures yet.")).Secondary() : null;
+        if (w.Planned.Count == 0) return null;
         var list = UI.VStack(8, [.. w.Planned.Select(p =>
         {
             var row = UI.HStack(10,

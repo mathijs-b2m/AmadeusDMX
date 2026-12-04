@@ -736,6 +736,16 @@ function draw() {
       ctx.beginPath(); ctx.arc(p[0] + s * 1.2, p[1] - s * 0.35, Math.max(1.2, s * 0.12), 0, 7); ctx.fill();
       return;
     }
+    if (fx.body === "effect") {  // a party effect light: a box, the dome lens in its middle, LED windows either side
+      const s = 0.12 * p[3];
+      ctx.fillRect(p[0] - s * 1.3, p[1] - s, s * 2.6, s * 2);
+      ctx.fillStyle = "#3a3f4e"; ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.75, 0, 7); ctx.fill();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = rgb(c, Math.min(1, dim * 1.2));
+      ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.62, 0, 7); ctx.fill();
+      for (const x of [-1, 1]) for (const y of [-1, 1]) ctx.fillRect(p[0] + x * s * 1.05 - s * 0.15, p[1] + y * s * 0.45 - s * 0.15, s * 0.3, s * 0.3);
+      return;
+    }
     const size = (fx.cells > 1 ? 0.05 : fx.kind === "head" ? 0.16 : fx.kind === "strobe" ? 0.2 : 0.1) * p[3];
     if (!(fx.cells > 1)) ctx.fillRect(p[0] - size, p[1] - size * 0.8, size * 2, size * 1.6);
     ctx.globalCompositeOperation = "lighter";

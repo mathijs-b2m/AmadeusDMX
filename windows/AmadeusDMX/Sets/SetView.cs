@@ -40,7 +40,7 @@ public sealed class SetView(AppModel model, MainWindow window)
             if (_sets.SelectedItem is ListViewItem { Tag: string name }) { if (name != model.EditingSet) model.EditingSet = name; }
             else ListSets();  // a section header isn't a set
         };
-        var newSet = UI.Button(L("New Set…"), window.OpenWizard, "plus").Prominent();
+        var newSet = NewSet.Button(window).Prominent();
         newSet.HorizontalAlignment = HorizontalAlignment.Stretch;
         var setsPane = new Grid { MinWidth = 180, Width = 220 };
         setsPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -122,6 +122,15 @@ public sealed class SetView(AppModel model, MainWindow window)
             ListFixtures();
         });
         grid.Unloaded += (_, _) => SwitchOffTests();
+        // a set just made without fixtures (New Empty Set…, the assistant's Add Fixtures): Add Fixtures opens
+        void OpenAdd()
+        {
+            if (!model.OpenAddFixtures || Root is null) return;
+            model.OpenAddFixtures = false;
+            ShowAdd();
+        }
+        grid.Bind(model, nameof(AppModel.OpenAddFixtures), _ => OpenAdd());
+        grid.Loaded += (_, _) => OpenAdd();
         return grid;
     }
 
@@ -149,7 +158,7 @@ public sealed class SetView(AppModel model, MainWindow window)
                 });
             // as on the Rigs page: a + by the title, the big button under the list
             Title(UI.HStack(8, UI.Text(L("Your Sets"), Font.Subheadline).Secondary().Bold(), UI.Spacer(),
-                            UI.IconButton("plus", L("Make a new set with the set-up assistant"), window.OpenWizard).Disabled(model.EngineRunning)));
+                            NewSetIcon()));
             foreach (var s in model.Sets.Where(s => !s.IsExample)) Row(s);
             if (!model.Sets.Any(s => !s.IsExample))
                 Title(UI.Text(L("None yet. Your fixtures go in a set of your own: make one with New Set…"), Font.Callout).Secondary().Wrap());
@@ -422,6 +431,16 @@ public sealed class SetView(AppModel model, MainWindow window)
 
     void ShowAdd() => AddToSetSheet.Present(model, Root, () => model.ReloadSets());
 
+    /// The + by the title: the two ways to make a set.
+    DropDownButton NewSetIcon()
+    {
+        var b = UI.MenuButton(UI.Icon("plus"), () => NewSet.Menu(window));
+        b.Background = Tint.Brush(Tint.Black, 0);
+        b.BorderThickness = new Thickness(0);
+        b.IsEnabled = !model.EngineRunning;
+        return b.Tooltip(L("Make a new set: an empty one, or with the set-up assistant"));
+    }
+
     /// The DMX mapper for this fixture's model and mode (tried on this fixture; any other of them can be picked in it).
     void MapChannels(PlacedFixture? f)
     {
@@ -573,7 +592,8 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
             var delete = UI.Item(L("Delete…"), Delete, "trash");
             delete.IsEnabled = model.Sets.Count > 1;
             return UI.Menu(
-                UI.Item(L("New Set…"), window.OpenWizard, "plus"),
+                UI.Item(L("New Empty Set…"), window.NewEmptySet, "square.dashed"),
+                UI.Item(L("New Set with the Assistant…"), window.OpenWizard, "wand.and.stars"),
                 UI.Item(L("Duplicate"), () => Run(() => model.Api.CreateSet(Unique(model.EditingSet + "-copy"), copyOf: model.EditingSet)),
                         "plus.square.on.square"),
                 UI.Item(L("Rename…"), Rename, "pencil"),
@@ -622,7 +642,7 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
                 UI.Text(L("This is an example set"), Font.Headline),
                 UI.Text(L("Look around and try the show with it. For the fixtures you own, make a set of your own."), Font.Callout).Secondary().Wrap()
             ).Grow(),
-            UI.Button(L("New Set…"), window.OpenWizard, "plus").Prominent().Disabled(model.EngineRunning)),
+            NewSet.Button(window).Prominent().Disabled(model.EngineRunning)),
     };
 
     /// Adding to an example asks first: most who do meant to start their own set.
@@ -633,12 +653,12 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
         {
             XamlRoot = window.Root, Title = L("Add fixtures to the example “{0}”?", model.EditingSet),
             Content = UI.Text(L("The examples are there to look around in. Your own fixtures belong in a set of your own.")).Wrap(),
-            PrimaryButtonText = L("New Set…"), SecondaryButtonText = L("Add to the Example"), CloseButtonText = L("Cancel"),
+            PrimaryButtonText = L("New Empty Set…"), SecondaryButtonText = L("Add to the Example"), CloseButtonText = L("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
         switch (await Dialogs.Show(d))
         {
-            case ContentDialogResult.Primary: window.OpenWizard(); break;
+            case ContentDialogResult.Primary: window.NewEmptySet(); break;
             case ContentDialogResult.Secondary: showAdd(); break;
         }
     }

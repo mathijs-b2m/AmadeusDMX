@@ -205,9 +205,7 @@ public class WizardModelTests
         Assert.Equal(WizardStep.Network, w.NextStep(engineValid: true, hasSets: true));  // a new set: the engine is there
         Assert.Equal(WizardStep.Engine, w.NextStep(engineValid: true, hasSets: false));    // the first launch
         w.Step = WizardStep.Fixtures;
-        Assert.False(w.CanContinue);
-        w.Results = [Entry("beamz/fuze75b-beam")];
-        Assert.False(w.CanContinue);
+        Assert.True(w.CanContinue);  // none yet is fine: they are added on the Sets page
         w.Step = WizardStep.Network;
         Assert.True(w.CanContinue);  // the visualiser only
         w.OutputKind = WizardModel.Output.Node;
@@ -229,6 +227,52 @@ public class WizardModelTests
         Assert.Equal(WizardStep.Done, w.NextStep(true, true));
         Assert.Equal(WizardStep.Network, new WizardModel(new Defaults(null, ["x", "-wizardStep", "dmx output"])).Step);
         Assert.Equal(WizardModel.Output.Usb, new WizardModel(new Defaults(null, ["x", "-wizardStep", "network"])).OutputKind);
+    }
+
+    [Fact]
+    public void ItProposesNamesThatAreFreeAndFlagsTakenOnes()
+    {
+        var w = new WizardModel(new Defaults(null, []));
+        w.Template = RigTemplate.Club;
+        w.KnowNames(["my-set", "jorge"], ["club", "club-2", "stands"]);
+        Assert.Equal("my-set-2", w.Name);
+        Assert.Equal("club-3", w.RigName);
+        w.Template = RigTemplate.Stands;
+        Assert.Equal("stands-2", w.RigName);  // a template's own name, free
+        w.Step = WizardStep.Review;
+        Assert.True(w.CanContinue);
+        w.Name = "Jorge";  // typed: kept, and flagged
+        Assert.True(w.SetNameTaken);
+        Assert.False(w.CanContinue);
+        w.Name = "jorge-studio";
+        w.RigName = "stands";
+        Assert.True(w.RigNameTaken);
+        Assert.False(w.CanContinue);
+        w.UseExistingRig = true;
+        w.ExistingRig = "stands";
+        Assert.False(w.RigNameTaken);
+        Assert.True(w.CanContinue);
+    }
+
+    [Fact]
+    public void AFixtureMadeHereIsPlannedInItsMode()
+    {
+        var w = new WizardModel(new Defaults(null, []));
+        var d = new FixtureDefinition
+        {
+            Manufacturer = "Starshine", Model = "X36", Kind = "par",
+            Modes = new Dictionary<string, IReadOnlyList<IReadOnlyDictionary<string, JSONValue>>>
+            {
+                ["14CH"] = [.. Enumerable.Range(0, 14).Select(_ => (IReadOnlyDictionary<string, JSONValue>)new Dictionary<string, JSONValue>())],
+                ["7CH"] = [.. Enumerable.Range(0, 7).Select(_ => (IReadOnlyDictionary<string, JSONValue>)new Dictionary<string, JSONValue>())],
+            },
+        };
+        w.AddMade("starshine/x36", "14CH", d);
+        var p = Assert.Single(w.Planned);
+        Assert.Equal("14CH", p.Mode);
+        Assert.Equal(14, p.Footprint);
+        Assert.Equal("X36", p.Entry.Model);
+        Assert.True(p.Entry.IsLocal);
     }
 
     [Fact]

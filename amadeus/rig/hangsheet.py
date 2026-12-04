@@ -66,7 +66,7 @@ def facing(f: dict, defn: dict, truss: dict | None) -> str:
     if fxlib.is_moving(defn):
         return f"base front towards {toward(*_front(f))}"
     stat = "smoke" if kind == "smoke" else role(defn)
-    az, el = f.get("aim") or geometry.STATIC_AIM.get(stat, (0.0, 80.0))
+    az, el = geometry.static_aim(f, stat)
     if el >= 85:
         return "points straight up"
     if el <= -85:

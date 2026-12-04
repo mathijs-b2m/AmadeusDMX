@@ -93,7 +93,9 @@ struct AppCommands: Commands {
             Link("Release Notes", destination: HelpLinks.releaseNotes)
         }
         CommandGroup(after: .newItem) {
-            Button("New Set…") { openWindow(id: "wizard") }
+            Button("New Empty Set…") { model.section = .set; model.askEmptySet = true }
+                .disabled(model.workspace == nil)
+            Button("New Set with the Assistant…") { openWindow(id: "wizard") }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("New Rig…") { model.section = .rig; model.showNewRig = true }
                 .keyboardShortcut("n", modifiers: [.command, .option])
@@ -101,7 +103,7 @@ struct AppCommands: Commands {
         }
         CommandMenu("Show") {
             Button(model.engineRunning ? "Stop Show" : "Start Live Show") {
-                model.engineRunning ? model.stopShow() : model.startLive()
+                if model.engineRunning { model.stopShow() } else { model.takeEdited(); model.startLive() }
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(model.workspace == nil)
@@ -148,6 +150,7 @@ enum PlayPanel {
         case .looks: "Choose a track to play with the lights"
         }
         p.prompt = "Play"
+        model.takeEdited()   // the set and rig being edited, as the message says
         if p.runModal() == .OK, let url = p.url { model.play(url, as: program) }
     }
 }

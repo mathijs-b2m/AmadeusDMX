@@ -46,7 +46,10 @@ public sealed class RigStep(AppModel model, WizardModel w)
             s.Children.Add(cards);
             var rows = new List<UIElement?>
             {
-                Form.Row(L("Rig name"), UI.Field(L("Rig name"), w.RigName, v => w.RigName = v).MinWidth(200)),
+                Form.Row(L("Rig name"), UI.VStack(4, UI.Field(L("Rig name"), w.RigName, v => w.RigName = v).MinWidth(200),
+                    UI.Live(w, () => w.RigNameTaken
+                        ? UI.Text(L("You have a rig called “{0}” already: give this one another name, or choose “A rig I have”.", WizardModel.Safe(w.RigName)), Font.Caption).Foreground(Tint.Orange).Wrap()
+                        : null, nameof(WizardModel.RigNameTaken), nameof(WizardModel.RigName)))),
                 SizeRow.Build(L("Stage width"), w.Width, 2, 30, 0.5, v => w.Width = v),
                 w.Template != RigTemplate.Floor ? SizeRow.Build(L("Truss height"), w.Height, 2, 12, 0.5, v => w.Height = v) : null,
                 Form.Row(L("LED wall behind the DJ"), UI.Toggle("", w.LedWall, v => w.LedWall = v)),

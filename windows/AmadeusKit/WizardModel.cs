@@ -115,13 +115,13 @@ public sealed class WizardModel : Observable
 
     // the rig: a new one from a template, or one there is already; and how the set goes on it
     bool _useExistingRig;
-    public bool UseExistingRig { get => _useExistingRig; set { if (Set(ref _useExistingRig, value)) Changed(nameof(CanContinue)); } }
+    public bool UseExistingRig { get => _useExistingRig; set { if (Set(ref _useExistingRig, value)) Changed(nameof(CanContinue), nameof(RigNameTaken)); } }
     string _existingRig = "";
     public string ExistingRig { get => _existingRig; set { if (Set(ref _existingRig, value)) Changed(nameof(CanContinue)); } }
     RigTemplate _template = RigTemplate.Club;
     public RigTemplate Template { get => _template; set { if (Set(ref _template, value)) ApplyTemplate(); } }
     string _rigName = "club";
-    public string RigName { get => _rigName; set { if (Set(ref _rigName, value)) Changed(nameof(CanContinue)); } }
+    public string RigName { get => _rigName; set { if (Set(ref _rigName, value)) Changed(nameof(CanContinue), nameof(RigNameTaken)); } }
     double _width = 10, _height = 4.5, _depth = 15;
     public double Width { get => _width; set => Set(ref _width, value); }
     public double Height { get => _height; set => Set(ref _height, value); }
@@ -138,7 +138,9 @@ public sealed class WizardModel : Observable
 
     // create
     string _name = "my-set";
-    public string Name { get => _name; set { if (Set(ref _name, value)) Changed(nameof(CanContinue)); } }
+    public string Name { get => _name; set { if (Set(ref _name, value)) Changed(nameof(CanContinue), nameof(SetNameTaken)); } }
+    // the names there are already: proposed names never clash with them
+    HashSet<string> _takenSets = [], _takenRigs = [];
     bool _creating;
     public bool Creating { get => _creating; private set => Set(ref _creating, value); }
     string _progress = "";
@@ -160,8 +162,32 @@ public sealed class WizardModel : Observable
     {
         (Width, Height, Depth) = Template.Size();
         LedWall = Template is RigTemplate.Club or RigTemplate.Stage or RigTemplate.Festival;
-        if (RigTemplates.IsDefaultName(RigName)) RigName = Template.RawValue();
+        if (RigTemplates.IsDefaultName(RigName)) RigName = Free(Template.RawValue(), _takenRigs);
     }
+
+    /// `name`, or name-2, name-3…: the first that isn't taken.
+    public static string Free(string name, IReadOnlySet<string> taken)
+    {
+        var n = name;
+        for (var i = 2; taken.Contains(n); i++) n = $"{name}-{i}";
+        return n;
+    }
+
+    /// The sets and rigs there are: a proposed name that is taken becomes a free one (a name you typed stays: it is
+    /// flagged instead).
+    public void KnowNames(IEnumerable<string> sets, IEnumerable<string> rigs)
+    {
+        var proposedSet = Name == "my-set" || Name.StartsWith("my-set-", StringComparison.Ordinal);
+        var proposedRig = RigTemplates.IsDefaultName(RigName);
+        _takenSets = [.. sets];
+        _takenRigs = [.. rigs];
+        if (proposedSet) Name = Free("my-set", _takenSets);
+        if (proposedRig) RigName = Free(Template.RawValue(), _takenRigs);
+        Changed(nameof(CanContinue), nameof(SetNameTaken), nameof(RigNameTaken));
+    }
+
+    public bool SetNameTaken => _takenSets.Contains(Safe(Name));
+    public bool RigNameTaken => !UseExistingRig && _takenRigs.Contains(Safe(RigName));
 
     void OutputChanged() => Changed(nameof(CanContinue), nameof(OutputText), nameof(ArtnetIP), nameof(Node), nameof(UniversesAvailable), nameof(HasSomethingToSave));
 
@@ -169,10 +195,11 @@ public sealed class WizardModel : Observable
 
     public bool CanContinue => Step switch
     {
-        WizardStep.Fixtures => _planned.Count > 0,
-        WizardStep.Rig => UseExistingRig ? ExistingRig.Length > 0 : RigName.Trim().Length > 0,
+        WizardStep.Fixtures => true,  // none is fine: they are added on the Sets page later
+        WizardStep.Rig => UseExistingRig ? ExistingRig.Length > 0 : Safe(RigName).Length > 0 && !RigNameTaken,
         WizardStep.Network => (OutputKind != Output.Node || ChosenNodes.Count > 0) && (OutputKind != Output.Usb || Usb.Count > 0 || UsbPort == "auto"),
-        WizardStep.Review => Name.Trim().Length > 0,
+        WizardStep.Review => Safe(Name).Length > 0 && !SetNameTaken
+                              && (UseExistingRig ? ExistingRig.Length > 0 : Safe(RigName).Length > 0 && !RigNameTaken),
         _ => true,
     };
 
@@ -207,6 +234,21 @@ public sealed class WizardModel : Observable
         try { Results = await api.Catalog(q, 30); }
         catch (Exception e) when (IsApiError(e)) { Results = []; }
         finally { Searching = false; }
+    }
+
+    /// A fixture just made in your library (from its manual, a GDTF file or a common layout): one of it, in its mode.
+    public void AddMade(string key, string mode, FixtureDefinition? d)
+    {
+        var channels = d?.Modes.ToDictionary(p => p.Key, p => p.Value.Count) ?? [];
+        var modes = channels.OrderByDescending(p => p.Value).Select(p => p.Key).ToList();
+        if (modes.Count == 0) modes.Add(mode);
+        var entry = new CatalogEntry
+        {
+            Key = key, Manufacturer = d?.Manufacturer ?? "", Model = d?.Model ?? key, Source = "local",
+            Type = d is null ? null : d.Kind == "head" ? "moving head" : d.Kind, Modes = channels,
+        };
+        _planned.Add(new PlannedFixture(entry, modes) { Mode = mode, Count = 1, Channels = channels });
+        PlannedChanged();
     }
 
     public async Task Add(CatalogEntry e, SetupAPI api)
@@ -359,7 +401,7 @@ public sealed class WizardModel : Observable
                 starts.AddRange(p.Addresses);
             }
             Progress = L("Patching addresses…");
-            Compose(layout, WithStarts(await Autopatch(api, items), starts));
+            Compose(layout, items.Count == 0 ? [] : WithStarts(await Autopatch(api, items), starts));
             if (OutputKind != Output.Visualiser)
             {
                 Progress = L("Adding your DMX devices…");
@@ -367,7 +409,7 @@ public sealed class WizardModel : Observable
                     layout["dmx"] = JSONValue.Of(dmx);
             }
             await api.SaveRig(layout, rig, setName);
-            if (AutoMount)
+            if (AutoMount && _planned.Count > 0)
             {
                 Progress = L("3/3 · Mounting the fixtures on {0}…", rig);
                 await api.Automount(rig, setName);

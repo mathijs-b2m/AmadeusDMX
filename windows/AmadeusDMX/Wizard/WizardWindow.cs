@@ -58,7 +58,7 @@ public sealed class WizardView(AppModel model, WizardModel w, Action dismiss)
         var scroll = UI.Scroll(_content.Padding(new Thickness(36, 40, 36, 20)));
         var bottom = UI.Live(w, BottomBar, nameof(WizardModel.Step), nameof(WizardModel.Creating), nameof(WizardModel.Error),
                              nameof(WizardModel.Progress), nameof(WizardModel.CanContinue), nameof(WizardModel.AutoMount),
-                             nameof(WizardModel.HasSomethingToSave))
+                             nameof(WizardModel.HasSomethingToSave), nameof(WizardModel.Planned))
             .Bind(model, nameof(AppModel.Workspace), c => c.Content = BottomBar());
         var right = new Grid();
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -132,6 +132,15 @@ public sealed class WizardView(AppModel model, WizardModel w, Action dismiss)
                 main = UI.Button(w.AutoMount ? L("Create and Mount") : L("Create"), () => _ = w.Create(new AppWizardHost(model)))
                     .Disabled(!w.CanContinue || w.Creating);
                 break;
+            case WizardStep.Done when w.Planned.Count == 0:
+                main = UI.Button(L("Add Fixtures"), () =>  // made without them: Add Fixtures on the Sets page, all its ways
+                {
+                    model.Section = Section.Set;
+                    model.EditingSet = w.Name;
+                    model.OpenAddFixtures = true;
+                    dismiss();
+                });
+                break;
             case WizardStep.Done:
                 main = UI.Button(w.AutoMount ? L("Open the Show") : L("Place the Fixtures"), () =>
                 {
@@ -140,7 +149,8 @@ public sealed class WizardView(AppModel model, WizardModel w, Action dismiss)
                 });
                 break;
             default:
-                main = UI.Button(w.Step == WizardStep.Welcome ? L("Get Started") : L("Continue"), Next)
+                main = UI.Button(w.Step == WizardStep.Welcome ? L("Get Started")
+                                 : w.Step == WizardStep.Fixtures && w.Planned.Count == 0 ? L("Continue without Fixtures") : L("Continue"), Next)
                     .Disabled(!w.CanContinue || (w.Step == WizardStep.Engine && model.Workspace is null));
                 break;
         }
@@ -181,6 +191,7 @@ public sealed class WizardView(AppModel model, WizardModel w, Action dismiss)
     async Task Enter(WizardStep s)
     {
         w.Error = null;
+        w.KnowNames(model.Sets.Select(x => x.Name), model.Rigs.Select(r => r.Name));
         if (s is not (WizardStep.Fixtures or WizardStep.Network or WizardStep.Director)) return;
         await model.EnsureSetupService();
         if (s == WizardStep.Director && w.Directors.Count == 0)

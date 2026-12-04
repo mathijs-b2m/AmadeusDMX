@@ -171,7 +171,7 @@ public sealed class EngineButton(AppModel model, MainWindow window)
         if (model.EngineRunning)
             return UI.Button(L("Stop"), model.StopShow, "stop.fill").Tooltip(L("Stop the show (the lights black out) Ctrl+R"));
         var start = new SplitButton { Content = UI.Label("play.fill", L("Start")) };
-        start.Click += (_, _) => model.StartLive();
+        start.Click += (_, _) => { model.TakeEdited(); model.StartLive(); };
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) =>
         {
@@ -179,18 +179,25 @@ public sealed class EngineButton(AppModel model, MainWindow window)
             foreach (var dj in model.Workspace?.DJSources() ?? [])
             {
                 var untested = dj.Verified.StartsWith("not yet", StringComparison.Ordinal);
-                flyout.Items.Add(UI.Item(untested ? L("Start Live Show ({0}, untested)", dj.App) : L("Start Live Show ({0})", dj.App), () => model.StartLive(source: dj.Name), "dot.radiowaves.left.and.right"));
+                flyout.Items.Add(UI.Item(untested ? L("Start Live Show ({0}, untested)", dj.App) : L("Start Live Show ({0})", dj.App), () => { model.TakeEdited(); model.StartLive(source: dj.Name); }, "dot.radiowaves.left.and.right"));
             }
             flyout.Items.Add(UI.Item(L("Start with a DJ Laptop…"), () => DJLinkSheet.Present(model, window), "laptopcomputer.and.arrow.down"));
             flyout.Items.Add(UI.Item(L("Play a Track…"), () => PlayPanel.Choose(model, window), "music.note"));
             flyout.Items.Add(UI.Item(L("Play a Track as Timecode Show…"), () => PlayPanel.Choose(model, window, PlayProgram.Timecode), "metronome"));
+            if (model.EditedShow is { } edited)  // Start plays what is being edited; the show chosen before stays at hand
+            {
+                flyout.Items.Add(UI.Separator());
+                flyout.Items.Add(new MenuFlyoutItem { Text = L("Plays {0}, the one being edited", edited.Label), IsEnabled = false });
+                flyout.Items.Add(UI.Item(L("Start Live Show with {0} Instead", model.ShowLabel), () => model.StartLive(), "clock.arrow.circlepath"));
+            }
         };
         start.Flyout = flyout;
-        return start.Bind(model, [nameof(AppModel.Workspace), nameof(AppModel.SelectedSet), nameof(AppModel.ShowState)], b =>
+        return start.Bind(model, [nameof(AppModel.Workspace), nameof(AppModel.SelectedSet), nameof(AppModel.ShowState), nameof(AppModel.Section),
+                                  nameof(AppModel.EditingRig), nameof(AppModel.EditingRigSet), nameof(AppModel.EditingSet)], b =>
         {
             b.IsEnabled = model.Workspace is not null && model.SelectedSet.Length > 0 && model.ShowState.Kind != ShowStateKind.Attached;
             b.Tooltip(model.ShowState.Kind == ShowStateKind.Attached ? L("An engine is already running outside the app")
-                : L("Start the live show: the lights follow {0} Ctrl+R", model.NextSourceName));
+                : L("Start the live show with {0}: the lights follow {1} Ctrl+R", model.EditedShow?.Label ?? model.ShowLabel, model.NextSourceName));
         });
     }
 }

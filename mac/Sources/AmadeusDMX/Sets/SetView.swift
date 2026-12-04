@@ -34,10 +34,10 @@ struct SetView: View {
                     HStack {  // as on the Rigs page: a + by the title, the big button under the list
                         Text("Your Sets")
                         Spacer()
-                        Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Menu("New Set…", systemImage: "plus") { NewSetItems() }
+                            .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                             .disabled(model.engineRunning)
-                            .help("Make a new set with the set-up assistant")
+                            .help("Make a new set: an empty one, or with the set-up assistant")
                     }
                 }
                 if model.sets.contains(where: \.isExample) {
@@ -51,10 +51,10 @@ struct SetView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button { openWindow(id: "wizard") } label: {
+                Menu { NewSetItems() } label: {
                     Label("New Set…", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(model.engineRunning)
                 .padding(10)
             }
@@ -155,7 +155,12 @@ struct SetView: View {
         }
         .alert("Couldn’t Change the Set", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: { Text(error ?? "") }
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            if model.openAddFixtures { model.openAddFixtures = false; showAdd = true }
+        }
+        .onChange(of: model.openAddFixtures) { if model.openAddFixtures { model.openAddFixtures = false; showAdd = true } }
+        .modifier(EmptySetPrompt())
         .onDisappear { switchOffTests() }
         .onChange(of: model.editingSet) { old, _ in switchOffTests(set: old); selection = []; load() }
         .onChange(of: model.engineRunning) { if model.engineRunning { switchOffTests() } }
@@ -359,7 +364,7 @@ private struct SetHeader: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Menu {
-                    Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
+                    NewSetItems(long: true)
                     Button("Duplicate", systemImage: "plus.square.on.square") { run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet) } }
                     Button("Rename…", systemImage: "pencil") { renaming = model.editingSet }
                     Divider()
@@ -412,7 +417,7 @@ private struct SetHeader: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Add fixtures to the example “\(model.editingSet)”?", isPresented: $confirmExample, titleVisibility: .visible) {
-            Button("New Set…") { openWindow(id: "wizard") }
+            NewSetItems(long: true)
             Button("Add to the Example") { showAdd = true }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -469,8 +474,8 @@ private struct ExampleNotice: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
-                .buttonStyle(.borderedProminent)
+            Menu("New Set…", systemImage: "plus") { NewSetItems() }
+                .menuStyle(.button).buttonStyle(.borderedProminent).fixedSize()
                 .disabled(model.engineRunning)
         }
         .padding(12)

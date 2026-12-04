@@ -5,17 +5,19 @@ import SwiftUI
 struct FixturesStep: View {
     @Environment(AppModel.self) private var model
     @Bindable var w: WizardModel
+    @State private var made: String?   // a fixture just made here: what it was made from
+    @State private var busy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             StepHeader(symbol: "light.overhead.right.fill", title: "Your Fixtures",
-                       text: "The gear you bring to every gig: your set. Search our library, QLC+, the Open Fixture Library and DMXControl by brand or model. Where they hang comes next.")
+                       text: "The gear you bring to every gig: your set. Search our library, QLC+, the Open Fixture Library and DMXControl by brand or model, or make one from its manual. Where they hang comes next. No fixtures yet? Continue: you add them on the Sets page later.")
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("e.g. beamz fuze, mac encore, laserworld", text: $w.query)
                     .textFieldStyle(.plain)
                     .onSubmit { Task { await w.search(model.api) } }
-                if w.searching { ProgressView().controlSize(.small) }
+                if w.searching || busy { ProgressView().controlSize(.small) }
             }
             .padding(9)
             .background(.background.secondary, in: .rect(cornerRadius: 9))
@@ -45,6 +47,13 @@ struct FixturesStep: View {
                 }
                 .background(.background.secondary, in: .rect(cornerRadius: 9))
             }
+            FixtureSources(brand: w.query.count >= 2 && w.results.isEmpty ? w.query : "",
+                           madeNote: made.map { "Made for you\($0): it is in the list below. Check its channels on the fixture once (Sets page › Map Channels › Check Channels)." },
+                           error: $w.error, busy: $busy) { k, m, from in
+                w.addMade(k, mode: m, model.workspace?.definition(k))
+                made = from
+                w.query = ""; w.results = []
+            }
             if !w.planned.isEmpty {
                 VStack(spacing: 8) {
                     ForEach($w.planned) { $p in
@@ -70,8 +79,6 @@ struct FixturesStep: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     capacity
                 }
-            } else if w.results.isEmpty {
-                Text("No fixtures yet.").foregroundStyle(.secondary)
             }
         }
     }
