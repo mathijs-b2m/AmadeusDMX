@@ -202,3 +202,18 @@ def test_an_effect_light_is_drawn_as_one(library):
     assert fxlib.effect_light({"kind": "par", "model": "Derby 4-in-1", "modes": {}})
     assert not fxlib.effect_light({"kind": "par", "model": "LED Par 64", "modes": {}})
     assert not fxlib.effect_light({"kind": "moving_head", "model": "Laser Beam 7R", "modes": {}})
+
+
+def test_a_live_show_through_the_mixer_keeps_it_lit():
+    # a live show mixes the decks (show/mixer.py): the dominant deck's party laser goes out as it is, never dropped
+    from amadeus.show.mixer import Mixer
+
+    rig = {"elements": [{"id": "x36", "kind": "par", "fixture": "x36"}], "fixtures": [{"id": "x36", "fixture": "generic/par-64"}]}
+    deck = lambda n: SimpleNamespace(deck=n)
+    loud, quiet = {"x36": State(dimmer=1.0, laser=1.0)}, {"x36": State(dimmer=1.0)}
+    states, _ = Mixer(rig).mix([(1.0, loud, deck(1), None, 0.0, 0)])
+    assert states["x36"].laser == 1.0
+    states, _ = Mixer(rig).mix([(1.0, loud, deck(1), None, 0.0, 0), (0.4, quiet, deck(2), None, 0.0, 0)])
+    assert states["x36"].laser == 1.0  # the deck the show follows wins: no half-lit laser
+    states, _ = Mixer(rig).mix([(0.3, loud, deck(1), None, 0.0, 0), (1.0, quiet, deck(2), None, 0.0, 0)])
+    assert states["x36"].laser == 0.0

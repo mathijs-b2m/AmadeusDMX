@@ -1,4 +1,5 @@
-"""Several decks at once: brightness and colour blend by volume; heads and lasers follow one deck."""
+"""Several decks at once: brightness and colour blend by volume; heads and lasers follow one deck, and so does an
+effect light's party laser (on or off, never half: engine/party_lasers.py)."""
 
 from __future__ import annotations
 
@@ -45,6 +46,8 @@ class Mixer:
                 src = dom[1][eid]
                 for f in fields:
                     setattr(states[eid], f, getattr(src, f))
+        for eid, s in states.items():  # a party laser: on or off with the deck the show follows
+            s.laser = dom[1][eid].laser
         total = sum(p[0] for p in parts) or 1.0
         for eid in self.heads + self.strobes:  # strobing with the dominant deck: its flash stays one flash
             src, s = dom[1][eid], states[eid]
