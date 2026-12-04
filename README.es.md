@@ -87,6 +87,26 @@ desde un warm-up tranquilo hasta los últimos temazos de la fiesta, exacto al be
 
 ---
 
+## Novedades en 1.10.1
+
+Arreglos y deseos de nuestros primeros reportes beta. Lo más destacado:
+
+- 🪩 **Luces de fiesta con láseres.** Una luz de efectos barata con puntos láser rojos y verdes (una magic ball
+  "4 en 1", un derby) hecha con **Desde el manual** deja sus láseres apagados. Dales el rol **Laser** en el
+  mapeador DMX y el show los enciende solo en drops enteros y en los momentos más fuertes de la canción, también
+  en vivo. El escenario 3D ahora dibuja una luz de efectos como tal (una caja con una cúpula), no como un PAR, y
+  un PAR colgado de un truss ilumina hacia abajo, no al techo.
+- 🧰 **Arma tu set a tu manera.** **Nuevo set** ofrece un set vacío o el asistente. En el asistente agregas
+  fixtures desde su manual, un archivo GDTF o una distribución común, igual que en Agregar fixtures, o sigues
+  sin ninguno. Propone nombres de set y de rig que están libres, y puedes cambiar ambos.
+- ▶️ **Empieza el show en el que trabajas.** *Iniciar show en vivo* toca el set y el rig que estás editando,
+  no el último par que sonó.
+- 🌅 **Un warm-up con más colores.** El look tranquilo del warm-up toma los colores de cada canción en versión
+  calma: cálidos y dorados alternan con azul, turquesa y violeta. En un rig sin cabezas móviles, **Respuesta al
+  beat** decide si el warm-up queda como un baño de color tranquilo o se mueve con el beat.
+- 🖥️ **Pantallas pequeñas.** Las ventanas se abren dentro de la pantalla y la tarjeta de la noche tiene
+  scroll, así todos los controles del Arco del show quedan a mano en una laptop.
+
 ## Novedades en 1.10
 
 La versión más grande hasta ahora. Lo más destacado:

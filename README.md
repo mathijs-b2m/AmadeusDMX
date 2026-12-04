@@ -77,6 +77,26 @@ from a gentle warm-up to the final party bangers, beat-exact, phrase by phrase.
 
 ---
 
+## New in 1.10.1
+
+Fixes and wishes from our first beta reports. Highlights:
+
+- 🪩 **Party lights with lasers.** A cheap effect light with red and green laser dots (a "4-in-1" magic ball,
+  a derby) made with **Add from Manual** gets its lasers held off. Give them the DMX mapper's **Laser** role
+  and the show lights them for whole drops and the song's heaviest moments only, in live shows too. The 3D
+  stage now draws an effect light as one (a box with a dome), not as a par, and a par hung from a truss shines
+  down, not into the ceiling.
+- 🧰 **Set up your own way.** **New Set** offers an empty set or the set-up assistant. In the assistant, add
+  fixtures from their manual, a GDTF file or a common layout, just like Add Fixtures, or go on without any.
+  It proposes set and rig names that are free, and you can change both.
+- ▶️ **Start the show you're working on.** Start Live Show plays the set and rig you're editing, not the
+  pair played last.
+- 🌅 **A warm-up in more colours.** The calm warm-up look takes each song's colours made calm, warm and gold
+  taking turns with blue, turquoise and violet. On a rig without moving heads, **Beat Response** decides whether
+  the warm-up stays a calm wash or plays with the beat.
+- 🖥️ **Small screens.** Windows open inside the screen and the night card scrolls, so every Show Arc control
+  is in reach on a laptop.
+
 ## New in 1.10
 
 The biggest release yet. Highlights:
