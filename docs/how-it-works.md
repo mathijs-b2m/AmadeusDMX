@@ -42,8 +42,9 @@ peaks, deeper breathers against fatigue, a finale and an outro.
   has a calm dinner and slow dances, fewer lasers and less smoke than a club.
 - **Fewer lights, not dimmer ones.** A club night runs at full intensity; a warm-up is quieter because fewer
   groups play, the biggest groups and the special effects (lasers, strobes, blinders) stay in the box until the
-  moments that earn them. With an empty floor, the warm-up is a cosy static wash with slow heads projecting
-  gobos on the floor. Only real calm phases (a wedding dinner, the goodnight) dim.
+  moments that earn them. With an empty floor, the warm-up is a calm static wash with slow heads projecting
+  gobos on the floor, in the song's colours made calm (warm, gold or cool blue and violet), cozy and cool taking
+  turns every eight phrases. Calm head movement keeps it; on a rig without heads, a low beat response does. Only real calm phases (a wedding dinner, the goodnight) dim.
 - **A countdown is rare.** The LED wall's 3-2-1 DROP! is granted by the arc, not played into every drop: in a
   peak or the finale (a few minutes into the night), into a track's first main drop after a build or a
   breakdown, at most twice a night and well apart. The engine names that drop in the feed's hello

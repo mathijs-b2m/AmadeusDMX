@@ -612,3 +612,41 @@ def test_last_nights_night_is_over(tmp_path):
     arc.observe(10.0, playing, 126)
     arc.observe(10.0 + 3 * 3600, playing, 126)
     assert arc.started is None and STAGE_KEYS[arc.stage] == "finale"
+
+
+def test_warmup_ambience_isnt_yellow_and_orange_all_night():
+    """The warm-up's colours follow the song made calm, and turn between cozy and cool every eight phrases: Jorge's
+    beta report (blues, turquoise and violet next to the yellows and oranges)."""
+    from types import SimpleNamespace
+
+    from amadeus.show.arc import AMBIENT_PALETTES, ambient_palette
+
+    phrase = lambda palette, i: SimpleNamespace(palette=palette, phrase=i)  # noqa: E731
+    assert ambient_palette(phrase("ice", 0)) == "cool" and ambient_palette(phrase("fire", 0)) == "warm"
+    assert ambient_palette(phrase("disco", 0)) == "gold" and ambient_palette(phrase("cool", 3)) == "cool"
+    assert ambient_palette(phrase("warm", 8)) == "cool"  # the other side, eight phrases on
+    assert ambient_palette(phrase("cool", 8)) in ("warm", "gold")
+    for palette in ("warm", "fire", "gold", "neon", "unknown"):
+        seen = {ambient_palette(phrase(palette, i)) for i in range(32)}
+        assert seen <= set(AMBIENT_PALETTES) and "cool" in seen and seen & {"warm", "gold"}, palette
+
+
+def test_a_rig_without_heads_leaves_the_warmup_ambience_by_its_reaction(tmp_path):
+    """Two pars and a magic ball have no heads to move: the head movement knob would do nothing but switch the
+    warm-up's static wash. There the reaction knob decides."""
+    from amadeus.rig.loader import load_rig_dict
+
+    fixtures = [
+        {"id": f"p{n}", "fixture": "generic/par-64", "universe": 1, "address": 1 + 10 * n, "x": 0.3 + 0.4 * n}
+        for n in range(2)
+    ]
+    rig = load_rig_dict({"stage": {"width_m": 5}, "fixtures": fixtures})
+    arc = ShowArc(rig, tmp_path / "arc.json", now=0.0)
+    arc.control({"stage": "warmup", "lock": True, "knob": {"response": 0.1, "movement": 0.9}}, now=0.0)
+    assert arc.ambient()  # head movement up: nothing to move, still the calm wash
+    arc.control({"knob": {"response": 0.6, "movement": 0.1}}, now=1.0)
+    assert not arc.ambient()  # the lights react: the director's looks and colours
+
+    heads = ShowArc(load_rig(RIG), tmp_path / "heads.json", now=0.0)  # with heads, the movement knob as before
+    heads.control({"stage": "warmup", "lock": True, "knob": {"response": 0.9, "movement": 0.1}}, now=0.0)
+    assert heads.ambient()

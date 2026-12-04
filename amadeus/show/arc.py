@@ -153,7 +153,15 @@ MODERATE_GROUPING = {"chase": "per_group", "solo": "per_group"}
 CALM_BEAM = {"prism": "open", "prism_spin": "open", "gobo_shake": "gobo", "gobo_spin": "gobo"}
 # The warm-up with calm heads (dinner and drinks, an empty floor): a static wash of cozy colour as the base, the
 # heads very slow, projecting gobos onto the floor (on an empty floor people actually look at them).
-AMBIENT_PALETTES = ("warm", "gold")  # cozy; any other palette becomes one of them (they take turns, per 8 phrases)
+# Its colours follow the song: the director's palette turned into its calm cousin (AMBIENT_OF), cozy or cool, and
+# every other eight phrases the other way round, so a warm-up isn't yellow and orange all night, nor blue
+AMBIENT_PALETTES = ("warm", "gold", "cool")
+AMBIENT_OF = {  # reds and oranges: warm; gold and amber with violet or pink: gold; blues and greens: cool
+    **dict.fromkeys(("fire", "prydz"), "warm"),
+    **dict.fromkeys(("stage", "disco", "fiesta", "rave"), "gold"),
+    **dict.fromkeys(("ice", "neon", "toxic", "tropical", "prydz_blue", "prydz_green"), "cool"),
+}
+AMBIENT_TURN = 8  # phrases before the other side (cozy / cool) takes over
 AMBIENT_PATH = {  # (after CALM_PATH) the slowest, longest paths
     "nod": "sweep",
     "figure8": "circle",
@@ -362,6 +370,16 @@ def calm_plan(plan: list, level: int, ambient: bool = False) -> list:
     return out
 
 
+def ambient_palette(d) -> str:
+    """The warm-up's palette for a phrase: the song's own one made calm (warm, gold or cool), and every other eight
+    phrases the other side: cool after cozy, cozy (warm or gold, in turn) after cool."""
+    block = d.phrase // AMBIENT_TURN
+    own = d.palette if d.palette in AMBIENT_PALETTES else AMBIENT_OF.get(d.palette, AMBIENT_PALETTES[block % 3])
+    if block % 2 == 0:
+        return own
+    return ("warm", "gold")[block // 2 % 2] if own == "cool" else "cool"
+
+
 def ambient_look(d):
     """The warm-up's look: the pars a static wash in a cozy palette (no hits), the heads steady beams in its
     colour, very slow (the calmest pace, the longest paths), a gobo (turning, where the director turned one)
@@ -370,7 +388,7 @@ def ambient_look(d):
 
     return replace(
         d,
-        palette=d.palette if d.palette in AMBIENT_PALETTES else AMBIENT_PALETTES[d.phrase // 8 % 2],
+        palette=ambient_palette(d),
         par_base="full",
         par_accent="none",
         head_light="steady" if d.head_light != "off" else "off",
@@ -814,8 +832,14 @@ class ShowArc:
         return move, self.hold(), drops, self.ambient(), self.level
 
     def ambient(self) -> bool:
-        """The warm-up's ambient look (shape_plan): in the warm-up while the heads are calm."""
-        return self.enabled and self.movement_level() == 0 and STAGE_KEYS[self.stage] == "warmup"
+        """The warm-up's ambient look (shape_plan): in the warm-up while the heads are calm. A rig without heads (a
+        few pars and an effect light) has no head movement to turn up: there the reaction knob decides, as the
+        look's static wash is what it gives up (low: the cozy wash; up: the lights hit with the music)."""
+        if not (self.enabled and STAGE_KEYS[self.stage] == "warmup"):
+            return False
+        if self.heads:
+            return self.movement_level() == 0
+        return self._level("response", MOVE_LEVELS) == 0
 
     def drop_strength(self) -> float | None:
         """For the engines (looks.py, the drop moment): None lands drops in full."""
