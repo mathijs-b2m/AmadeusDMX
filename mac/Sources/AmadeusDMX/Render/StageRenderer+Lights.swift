@@ -100,6 +100,28 @@ extension StageRenderer {
                                           extra: [glare > 0.6 ? 1 : 0.3, 0, 0, 0]))
         }
 
+        // a laser's beams: thin lines in the haze, a dot where each lands, its aperture glowing in their colours
+        func laserBeams(_ p: SIMD3<Float>, _ beamsLZ: [LaserBeam], dim: Float) {
+            let thin = 1 / max(1, (Float(beamsLZ.count) / 6).squareRoot())
+            var hot = SIMD3<Float>(repeating: 0)
+            for b in beamsLZ {
+                let a = b.bright * dim
+                if a <= 0.02 { continue }
+                let d = simd_normalize(b.dir)
+                let (len, surf) = room.hit(p, d, maxLen: 40)
+                let end = p + d * len
+                lines.append(LineInstance(p0Width: SIMD4(p, 0.05 * thin), p1: SIMD4(end, 0), color: SIMD4(b.color, a * 0.22 * thin)))
+                lines.append(LineInstance(p0Width: SIMD4(p, 0.008), p1: SIMD4(end, 0), color: SIMD4(b.color, a * 2.6)))
+                if lands(surf) {
+                    decals.append(DecalInstance(centerRadius: SIMD4(end, 0.06), normal: SIMD4(Room.normal(surf), 1),
+                                                color: SIMD4(b.color, a * 3)))
+                }
+                hot += b.color * a / Float(beamsLZ.count)
+            }
+            let hm = max(hot.max(), 0.01)
+            sprites.append(SpriteInstance(centerSize: SIMD4(p, 0.22), color: SIMD4(hot / hm, min(1, dim) * 2.5), extra: [1, 0, 0, 0]))
+        }
+
         // gobos turn and shake with the renderer's own clock (smooth between the show's frames)
         let gdt = min(0.2, max(0, t - goboT))
         goboT = t
@@ -119,6 +141,10 @@ extension StageRenderer {
             if highlight.contains(fx.id) { dim = max(dim, 0.9); col = [1, 1, 1] }
             let cm = max(col.max(), 1)
             col /= cm
+            // an effect light's party laser, while the show lights it: its dots, whatever its LEDs do (dark or not)
+            if fx.kind != .laser, let party = frame.flatMap({ i < $0.lz.count ? $0.lz[i] : nil }), !party.isEmpty {
+                laserBeams(p, party, dim: 1)
+            }
             if dim <= 0.01 || fx.kind == .smoke { continue }   // a dark fixture: its model shows it (dark glass in the lens)
             lightSum += col * dim
 
@@ -198,24 +224,7 @@ extension StageRenderer {
                     }
                     continue
                 }
-                let thin = 1 / max(1, (Float(beamsLZ.count) / 6).squareRoot())
-                var hot = SIMD3<Float>(repeating: 0)
-                for b in beamsLZ {
-                    let a = b.bright * dim
-                    if a <= 0.02 { continue }
-                    let d = simd_normalize(b.dir)
-                    let (len, surf) = room.hit(p, d, maxLen: 40)
-                    let end = p + d * len
-                    lines.append(LineInstance(p0Width: SIMD4(p, 0.05 * thin), p1: SIMD4(end, 0), color: SIMD4(b.color, a * 0.22 * thin)))
-                    lines.append(LineInstance(p0Width: SIMD4(p, 0.008), p1: SIMD4(end, 0), color: SIMD4(b.color, a * 2.6)))
-                    if lands(surf) {
-                        decals.append(DecalInstance(centerRadius: SIMD4(end, 0.06), normal: SIMD4(Room.normal(surf), 1),
-                                                    color: SIMD4(b.color, a * 3)))
-                    }
-                    hot += b.color * a / Float(beamsLZ.count)
-                }
-                let hm = max(hot.max(), 0.01)
-                sprites.append(SpriteInstance(centerSize: SIMD4(p, 0.22), color: SIMD4(hot / hm, min(1, dim) * 2.5), extra: [1, 0, 0, 0]))
+                laserBeams(p, beamsLZ, dim: dim)
             case .blinder:
                 let bd = fx.dir.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) } ?? SIMD3(0, 1, 0.12)
                 beam(p, simd_normalize(bd), spreadDeg: 70, color: col, intensity: dim * 0.5, maxLen: 5, spot: false)

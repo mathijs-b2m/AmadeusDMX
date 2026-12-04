@@ -38,6 +38,9 @@ ROLES = [
     {"role": "pan_fine", "label": "Pan (fine)", "group": "Position", "cell": False, "light": False, "check": 0},
     {"role": "tilt", "label": "Tilt", "group": "Position", "cell": False, "light": False, "check": 128},
     {"role": "tilt_fine", "label": "Tilt (fine)", "group": "Position", "cell": False, "light": False, "check": 0},
+    # the laser dots of a party effect light: off unless chosen here, then lit by the show in the big moments
+    # (engine/party_lasers.py); off while another channel is checked
+    {"role": fxlib.PARTY_LASER, "label": "Laser", "group": "Effect", "cell": False, "light": False, "check": 0},
 ]
 ROLE = {r["role"]: r for r in ROLES}
 HOLD = "hold"  # not played: held at its value
@@ -68,6 +71,7 @@ CHECK = [
     {"answer": "Prism", "role": "hold", "attr": "prism", "value": 0},
     {"answer": "Focus", "role": "hold", "attr": "focus", "value": 128},
     {"answer": "Strobes or flashes", "role": "hold", "attr": "strobe", "value": 0},
+    {"answer": "A laser (dots or beams)", "role": "hold", "attr": "laser", "value": 0},
     {"answer": "Opens or closes the light", "role": "hold", "attr": "shutter", "value": 255},
     {"answer": "Changes the speed", "role": "hold", "attr": "pan_tilt_speed", "value": 0},
     {"answer": "Starts programs", "role": "hold", "attr": "auto", "value": 0},

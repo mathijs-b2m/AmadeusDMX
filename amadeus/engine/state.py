@@ -30,6 +30,7 @@ class State:
     # flashes with it on its dimmer, and the visualisers show it (`lit`); the show arc holds a head steady at gate 1
     dmx_pan: float | None = None  # pan/tilt sent as DMX (the target, slightly ahead); pan/tilt above is the
     dmx_tilt: float | None = None  # predicted real position, used by the visualiser
+    laser: float = 0.0  # a party laser in an effect light (the mapper's "Laser" role): on (1) or off (0)
 
     @property
     def lit(self) -> float:
@@ -42,6 +43,7 @@ class State:
         out.fx, out.gobo, out.fx_speed, out.fx_reverse = src.fx, src.gobo, src.fx_speed, src.fx_reverse
         out.size, out.spin, out.lcolor, out.phase = src.size, src.spin, src.lcolor, src.phase
         out.dmx_pan, out.dmx_tilt, out.strobe_hz, out.gate = src.dmx_pan, src.dmx_tilt, src.strobe_hz, src.gate
+        out.laser = src.laser
         # two shows' motors: the head travels from one target to the other, but only when both aim on the same turn.
         # The same aim can sit a whole pan turn away, or with the tilt flipped over; sliding the DMX between those
         # sweeps the beam round the back of the room, so those switch halfway and the motor takes its one move

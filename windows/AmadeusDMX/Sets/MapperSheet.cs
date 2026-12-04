@@ -175,7 +175,26 @@ public sealed class MapperSheet
                 ? Form.Note("checkmark.circle.fill", L("Every channel checked: save it."), Tint.Green)
                 : UI.Text(L("Give each channel what the show plays on it, or hold it at a value (programs off, a shutter open, a macro on a colour). Every {0} in your sets plays by it.", m?.Name ?? L("fixture of this model")),
                           Font.Caption).Secondary().Wrap();
-        _header.Content = UI.VStack(8, title, line, buttons, note).Margin(0, 0, 0, 10);
+        Attention();
+        _header.Content = UI.VStack(8, title, line, buttons, _attention, note).Margin(0, 0, 0, 10);
+    }
+
+    // a laser that lights: said at the top as well, it is the one setting here that can hurt someone (follows the
+    // edits: the header isn't rebuilt for those)
+    readonly ContentControl _attention = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+    bool _watching;
+
+    void Attention()
+    {
+        if (!_watching)
+        {
+            _watching = true;
+            _m.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MapperModel.Mapping)) Attention(); };
+        }
+        var lit = _m.Mapping?.Channels.FirstOrDefault(c => c.LaserNote is { Warn: true });
+        _attention.Content = lit is null ? null
+            : Form.Note("exclamationmark.triangle.fill", L("Needs your attention: channel {0} lights a laser. Check where this fixture points before a show.", lit.N), Tint.Orange);
+        _attention.Visible(lit is not null);  // (Visible: the stack re-measures)
     }
 
     /// Which fixture the values and the check go to. The mapping itself is the model's: every one plays by it.
@@ -532,8 +551,17 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
             SetValue(Math.Clamp(v, 0, 255), fromField: true);
         };
         Cell();
-        return UI.HStack(12, number, name, role, _cell, _slider.Grow(), _value);
+        Note();
+        return UI.VStack(4, UI.HStack(12, number, name, role, _cell, _slider.Grow(), _value), _note);
     }
+
+    // a laser: what it does now, in orange when it lights (follows the role and the value)
+    readonly ContentControl _note = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false, Margin = new Thickness(56, 0, 0, 0) };
+
+    void Note() => _note.Content = Channel.LaserNote is { } n
+        ? n.Warn ? Form.Note("exclamationmark.triangle.fill", n.Text, Tint.Orange)
+                 : UI.Label("rays", n.Text, Font.Caption).Secondary()
+        : null;
 
     /// Hold at value, keep (as converted), then the roles by group.
     ComboBox RolePicker()
@@ -560,6 +588,7 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
             {
                 m.SetRole(index, role);
                 Cell();
+                Note();
                 _slider?.Tooltip(role == "hold" ? L("The value it is held at") : L("A value to try on the lights (the show plays this channel)"));
                 if (_value is not null) _value.Opacity = role == "hold" ? 1 : 0.6;
             }
@@ -586,6 +615,7 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
     void SetValue(int v, bool fromField = false)
     {
         m.SetValue(index, v);
+        Note();
         _quiet = true;
         try
         {

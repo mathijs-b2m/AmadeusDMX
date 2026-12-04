@@ -211,7 +211,15 @@ def chart(found: dict) -> dict:
     for n, c in enumerate(found["channels"], 1):
         fn = c.get("function", OTHER)
         name = str(c.get("name") or f"Channel {n}")[:60]
-        if fn in mapper.ROLE and fn not in used | {OTHER}:
+        if fxlib.LASER_WORDS.search(name):  # a party light's laser (or its motor): held off, whatever the AI called
+            # it (a "Red laser dimmer" read as red or as the dimmer would light the laser); the mapper's "Laser" role
+            # lets the show play it
+            role, cell, value = mapper.HOLD, 0, 0
+            attr, k = "laser", 2
+            while attr in used:
+                attr, k = f"laser_{k}_held", k + 1
+            used.add(attr)
+        elif fn in mapper.ROLE and fn not in used | {OTHER}:
             role, attr, value = fn, fn, 0
             cell = max(int(c.get("cell") or 0), 0) if mapper.ROLE[fn]["cell"] else 0
             if not cell:
@@ -248,6 +256,7 @@ def _level(out: list[dict], given: list[dict]) -> str:
         i
         for i, (c, g) in enumerate(zip(out, given, strict=True))
         if c["role"] == mapper.HOLD
+        and not fxlib.LASER_WORDS.search(c["name"])  # never a laser: it stays off
         and g.get("function", OTHER) in (OTHER, "shutter")
         and len(c["ranges"]) <= 1
         and all(r[0] <= 5 and r[1] >= 250 for r in c["ranges"])

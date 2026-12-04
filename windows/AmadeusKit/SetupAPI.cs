@@ -676,6 +676,18 @@ public sealed record FixtureMapping
         public IReadOnlyList<Range> Ranges { get; init; } = [];
         public int Id => N;
 
+        /// A laser in an effect light (its name or what it is says so, or the show plays it as one): a setting that
+        /// needs the user's attention (amadeus/engine/party_lasers.py).
+        public bool IsLaser => Role == "party_laser" || Attr.Contains("laser") || Name.Contains("laser", StringComparison.OrdinalIgnoreCase);
+
+        /// What the mapper says about it: null for a channel that isn't a laser; Warn when it lights.
+        public (string Text, bool Warn)? LaserNote =>
+            !IsLaser ? null
+            : Role == "party_laser" ? (Strings.L("The show lights this laser in drops and the heaviest moments. A party laser has no scan safety: aim the fixture above the audience’s heads, never into eyes."), true)
+            : Role == "hold" && Value > 0 ? (Strings.L("This laser is on for the whole show, whatever the music. Hold it at 0, or choose Laser so the show lights it in the big moments only."), true)
+            : Role == "hold" ? (Strings.L("Laser: off. Choose Laser to let the show light it in drops and the heaviest moments."), false)
+            : null;
+
         public static Channel From(JsonElement c) => new()
         {
             N = J.Req(c, "n", J.Int), Attr = J.Req(c, "attr", J.String), Role = J.Req(c, "role", J.String),
