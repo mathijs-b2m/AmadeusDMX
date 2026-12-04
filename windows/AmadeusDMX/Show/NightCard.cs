@@ -21,6 +21,8 @@ public sealed class NightCard(AppModel model)
     readonly List<Action<ArcStatus>> _updates = [];
     readonly Stack _body = UI.VStack(10);
     Border? _card;
+    ScrollViewer? _scroll;
+    double _room = double.PositiveInfinity;
     // said for a few seconds when the night starts: the stage it went to
     readonly TextBlock _noticeText = UI.Text("", Font.Caption).Bold().Foreground(Tint.Orange).Wrap();
     Stack? _notice;
@@ -69,8 +71,28 @@ public sealed class NightCard(AppModel model)
         noticeIcon.Margin = new Thickness(0, 2, 0, 0);
         _notice = UI.HStack(6, noticeIcon, _noticeText.Grow());
         _notice.Visible(false);
-        _card = ShowUI.Glass(UI.VStack(10, header, _notice, _body));
+        // the header stays; what's under it scrolls when the page is shorter than the open card (a laptop screen):
+        // the Show page says how tall the card may be (Room), the body gets what's left under the header
+        _scroll = UI.Scroll(_body);
+        header.SizeChanged += (_, _) => FitBody();
+        _notice.SizeChanged += (_, _) => FitBody();
+        _card = ShowUI.Glass(UI.VStack(10, header, _notice, _scroll));
         return _card.Bind(model.Feed, nameof(LiveFeed.Arc), _ => Refresh());
+    }
+
+    /// How tall the card may be (the Show page's room above the timeline): its body scrolls in what's left.
+    public double Room
+    {
+        get => _room;
+        set { if (Math.Abs(value - _room) < 0.5) return; _room = value; FitBody(); }
+    }
+
+    void FitBody()
+    {
+        if (_scroll is null || _header is null) return;
+        // the glass's padding (14) and border (1) above and below, the header, the notice and the gaps (10)
+        var used = 30 + _header.ActualHeight + 10 + (_notice is { Visibility: Visibility.Visible } n ? n.ActualHeight + 10 : 0);
+        _scroll.MaxHeight = Math.Max(80, _room - used);
     }
 
     void Refresh()

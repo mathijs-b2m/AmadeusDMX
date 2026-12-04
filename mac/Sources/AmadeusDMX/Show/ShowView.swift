@@ -53,6 +53,7 @@ struct ShowView: View {
                         DecksCard()
                     }
                 }
+                .layoutPriority(1)   // the cards take the room before the spacer: a tall night card scrolls in it
                 Spacer()
                 HStack(alignment: .bottom, spacing: 12) {
                     if let h = model.feed.hello, model.feed.state == .connected {

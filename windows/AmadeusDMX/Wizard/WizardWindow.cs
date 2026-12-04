@@ -19,18 +19,11 @@ public sealed partial class WizardWindow : Window
         var icon = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "AmadeusDMX.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         SystemBackdrop = new MicaBackdrop();
-        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;  // Resize is in pixels
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(820 * scale), (int)(600 * scale)));
-        if (AppWindow.Presenter is OverlappedPresenter p)
-        {
-            p.IsResizable = false;
-            p.IsMaximizable = false;
-        }
+        // resizable: on a small screen it opens smaller than its pages, which scroll
+        WindowFit.Open(this, 820, 600, 640, 420);
+        if (AppWindow.Presenter is OverlappedPresenter p) p.IsMaximizable = false;
         Content = new WizardView(model, _w, Close).Build();
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern uint GetDpiForWindow(IntPtr hwnd);
 }
 
 /// What the app gives the wizard (the kit's IWizardHost).
