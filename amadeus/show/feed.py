@@ -50,7 +50,13 @@ def element_info(rig: dict, e: dict, real=None) -> dict:
         # how to draw it: the fixture it belongs to, its housing, how it is turned, where a static one shines
         "fixture": fx["id"],
         # cells tilting on their own; a party effect light (a box with a dome lens, not a par can)
-        "body": "curve_bar" if fxlib.cell_motors(defn, fx["mode"]) else "effect" if fxlib.effect_light(defn) else defn["kind"],
+        "body": (
+            "curve_bar"
+            if fxlib.cell_motors(defn, fx["mode"])
+            else "effect"
+            if fxlib.effect_light(defn)
+            else defn["kind"]
+        ),
         "rot": fx.get("rot_deg", 0.0),
         "truss": fx.get("truss"),
         "size": [round(v / 1000, 3) for v in defn["physical"].get("size_mm", [])] or None,

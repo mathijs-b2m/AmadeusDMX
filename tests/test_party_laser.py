@@ -37,7 +37,14 @@ X36 = [
 
 def _answer(channels, value=255):
     rows = [
-        {"name": n, "function": f, "cell": 0, "value": value, "ranges": [{"from": 0, "to": 255, "what": n}], "colours": []}
+        {
+            "name": n,
+            "function": f,
+            "cell": 0,
+            "value": value,
+            "ranges": [{"from": 0, "to": 255, "what": n}],
+            "colours": [],
+        }
         for n, f in channels
     ]
     return {"manufacturer": "Starshine", "model": "X36", "type": "par", "modes": [{"name": "14CH", "channels": rows}]}
@@ -208,7 +215,10 @@ def test_a_live_show_through_the_mixer_keeps_it_lit():
     # a live show mixes the decks (show/mixer.py): the dominant deck's party laser goes out as it is, never dropped
     from amadeus.show.mixer import Mixer
 
-    rig = {"elements": [{"id": "x36", "kind": "par", "fixture": "x36"}], "fixtures": [{"id": "x36", "fixture": "generic/par-64"}]}
+    rig = {
+        "elements": [{"id": "x36", "kind": "par", "fixture": "x36"}],
+        "fixtures": [{"id": "x36", "fixture": "generic/par-64"}],
+    }
     deck = lambda n: SimpleNamespace(deck=n)
     loud, quiet = {"x36": State(dimmer=1.0, laser=1.0)}, {"x36": State(dimmer=1.0)}
     states, _ = Mixer(rig).mix([(1.0, loud, deck(1), None, 0.0, 0)])

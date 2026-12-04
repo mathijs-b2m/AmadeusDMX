@@ -66,6 +66,7 @@ def party_laser(defn: dict) -> bool:
     """Does the show play a laser in this effect light (the mapper's "Laser" role on one of its channels)?"""
     return any(c["attr"] == PARTY_LASER for m in defn.get("modes", {}).values() for c in m)
 
+
 # Lasers from the QLC+ / Open Fixture Library come without the hand-made mapping the show needs to drive them
 # safely: they are "inert", every channel held at its off value (the visualisers draw them dark). So is a smoke
 # machine whose output channel the converter couldn't find.

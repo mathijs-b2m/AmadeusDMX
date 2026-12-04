@@ -89,7 +89,8 @@ def position(rig: dict, element: dict, fx: dict) -> tuple[float, float, float]:
 STATIC_AIM = {"par": (0.0, 80.0), "blinder": (0.0, 7.0), "strobe": (0.0, 8.0), "smoke": (0.0, 10.0)}
 
 
-HUNG_PAR_AIM = (0.0, -40.0)  # a par hanging from a truss or bar: down over the floor in front (an uplighter's aim is up)
+# a par hanging from a truss or bar: down over the floor in front (an uplighter's aim is up)
+HUNG_PAR_AIM = (0.0, -40.0)
 
 
 def static_aim(fx: dict, kind: str) -> tuple[float, float]:

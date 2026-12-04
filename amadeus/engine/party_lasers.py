@@ -87,7 +87,8 @@ class PartyLasersMixin:
         self.party_laser_ids = [
             e["id"] for f in rig["fixtures"] if fxlib.party_laser(fxlib.get(f["fixture"])) for e in fxlib.expand(f)
         ]
-        self.party_heavy = {i for i in heavy_phrases(self.a.phrases) if i < len(self.plan)} if self.party_laser_ids else set()
+        heavy = heavy_phrases(self.a.phrases) if self.party_laser_ids else []
+        self.party_heavy = {i for i in heavy if i < len(self.plan)}
 
     def party_laser_on(self, i: int, d: Decision) -> bool:
         """Does the show light its party lasers in this phrase?"""
