@@ -80,6 +80,52 @@ enum EditorSelfTest {
         let f = fx("sharpy1")
         check("attach to back truss", f.truss == "back" && f.mount == "hang" && abs(f.zM - (back.zM - 0.42)) < 0.01,
               "truss \(f.truss ?? "-") z \(f.zM)")
+        // 7b. seen from front of house: a fixture on the floor dragged up to where the front truss shows on screen
+        //     (the pointer is above the horizon, far from where the truss stands on the floor) hangs on it there
+        let onBack = fx("sharpy1").position(width: W)   // back down onto the floor first
+        _ = e.pick(origin: above(onBack.x, onBack.y), dir: down, extend: false)
+        e.drag(origin: above(s1.x + 4.5, s1.y + 4), dir: down, free: false)
+        e.endDrag()
+        let foh = SIMD3<Float>(Float(W / 2), 14, 1.7)
+        func look(_ p: SIMD3<Double>) -> SIMD3<Float> { simd_normalize(SIMD3<Float>(p) - foh) }
+        let onFloor = fx("sharpy1").position(width: W)
+        let ft0 = tr("front"), aim = ft0.point(1.0)
+        check("picked from FOH", e.pick(origin: foh, dir: look(onFloor), extend: false) && e.selection == .fixture("sharpy1"))
+        e.drag(origin: foh, dir: look(aim + [0, 0, 0.15]), free: false)
+        check("lit truss while dragging over it", e.stageInput().selected.contains("truss:front"))
+        e.endDrag()
+        check("FOH drag onto a truss overhead", fx("sharpy1").truss == "front" && abs((fx("sharpy1").trussPos ?? 0) - 1.0) < 0.13,
+              "truss \(fx("sharpy1").truss ?? "-") pos \(fx("sharpy1").trussPos ?? .nan)")
+        check("no truss lit after the drop", !e.stageInput().selected.contains("truss:front"))
+        //     dragged down off it to the floor in front of the stage: it lands where the pointer meets the floor
+        _ = e.pick(origin: foh, dir: look(fx("sharpy1").position(width: W)), extend: false)
+        let floorSpot = SIMD3(aim.x + 3, aim.y + 5, 0.0)
+        e.drag(origin: foh, dir: look(floorSpot), free: false)
+        e.endDrag()
+        let landed = fx("sharpy1").position(width: W)
+        check("FOH drag off it: on the floor under the pointer", fx("sharpy1").truss == nil && fx("sharpy1").mount == "floor"
+              && simd_length(SIMD2(landed.x - floorSpot.x, landed.y - floorSpot.y)) < 0.2,
+              "truss \(fx("sharpy1").truss ?? "-") at \(String(format: "%.2f, %.2f", landed.x, landed.y))")
+        // 7c. rectangle selection: what is inside (the test stands in for the screen), ⇧ adds to it
+        e.selection = nil
+        let onFront = Set(e.doc.fixtures.filter { $0.truss == "front" }.map(\.id))
+        let frontAt = onFront.map { SIMD3<Float>(fx($0).position(width: W)) }
+        e.band(inside: { p in frontAt.contains { simd_distance($0, p) < 0.01 } }, extend: false)
+        e.bandEnded()
+        check("rectangle selects what is in it", !onFront.isEmpty && e.selectedFixtures == onFront, e.selectedFixtures.sorted().joined(separator: ","))
+        e.band(inside: { abs($0.x - Float(fx("sharpy1").position(width: W).x)) < 0.05 && $0.z < 1 }, extend: true)
+        check("⇧-rectangle adds", e.selectedFixtures == onFront.union(["sharpy1"]))
+        e.band(inside: { _ in false }, extend: true)
+        check("⇧-rectangle shrunk back keeps what was selected", e.selectedFixtures == onFront)
+        e.bandEnded()
+        e.band(inside: { _ in false }, extend: false)
+        e.bandEnded()
+        check("an empty rectangle selects nothing", e.selection == nil && e.selectedFixtures.isEmpty)
+        // back onto the back truss, where the rest of the test expects it
+        let bk = tr("back")
+        _ = e.pick(origin: above(fx("sharpy1").position(width: W).x, fx("sharpy1").yM), dir: down, extend: false)
+        e.drag(origin: above(bk.xM + 0.6, bk.yM + 0.2), dir: down, free: false)
+        e.endDrag()
         // 8. a new truss with two Katanas on it
         e.addTruss(length: 3)
         guard case .truss(let newID) = e.selection else { check("add truss", false); return finish(out) }
@@ -201,6 +247,14 @@ enum EditorSelfTest {
         e.endDrag()
         check("raise the tower by its top", raised && abs(tr(tower.id).lengthM - 5.5) < 0.01 && abs(tr(tower.id).zM - 2.75) < 0.01,
               "\(tr(tower.id).lengthM) m")
+        // 13c. a fixture dragged onto the tower from the audience: at the height the pointer is at
+        let tw = tr(tower.id), twEye = SIMD3<Float>(Float(tw.xM), 12, 1.7)
+        let s4 = fx("sharpy4").position(width: W)
+        _ = e.pick(origin: twEye, dir: simd_normalize(SIMD3<Float>(s4) - twEye), extend: false)
+        e.drag(origin: twEye, dir: simd_normalize(SIMD3<Float>(Float(tw.xM), Float(tw.yM) + 0.3, 3.0) - twEye), free: false)
+        e.endDrag()
+        check("onto a tower at the pointer's height", fx("sharpy4").truss == tower.id && abs(fx("sharpy4").zM - 3.0) < 0.2
+              && fx("sharpy4").side == "front", "truss \(fx("sharpy4").truss ?? "-") z \(fx("sharpy4").zM) side \(fx("sharpy4").side ?? "-")")
         // 14. save (through the engine: the rig and the set files) and read back; a waiting fixture stays unmounted
         e.unmount(["sharpy4"])
         do {

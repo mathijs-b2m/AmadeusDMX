@@ -22,6 +22,10 @@ protocol StageEditing: AnyObject {
     func dropEnded()
     /// The pointer moved over the stage (no button down).
     func hover(origin: SIMD3<Float>, dir: SIMD3<Float>)
+    /// A selection rectangle drawn over the stage: select what `inside` says is in it (`extend`: ⇧ held, add to
+    /// what was selected when the rectangle started). `bandEnded` when the button goes up.
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool)
+    func bandEnded()
 }
 
 extension StageEditing {
@@ -29,6 +33,8 @@ extension StageEditing {
     func drop(_ payload: String, origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool { false }
     func dropEnded() {}
     func hover(origin: SIMD3<Float>, dir: SIMD3<Float>) {}
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool) {}
+    func bandEnded() {}
 }
 
 final class StageMTKView: MTKView {
@@ -37,6 +43,17 @@ final class StageMTKView: MTKView {
     weak var controller: StageController?
     private var last: NSPoint = .zero
     private var dragging = false
+    /// A selection rectangle being drawn: where it started (view points), whether it adds (⇧), and its outline.
+    private var band: (start: NSPoint, extend: Bool, moved: Bool)?
+    private lazy var bandView: NSView = {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor
+        v.layer?.borderColor = NSColor.controlAccentColor.cgColor
+        v.layer?.borderWidth = 1
+        v.isHidden = true
+        return v
+    }()
     private var responderWatch: NSKeyValueObservation?
 
     override var acceptsFirstResponder: Bool { true }
@@ -126,7 +143,13 @@ final class StageMTKView: MTKView {
         last = e.locationInWindow
         window?.makeFirstResponder(self)
         if let editor, let (o, d) = ray(e) {
-            if editor.pick(origin: o, dir: d, extend: e.modifierFlags.contains(.shift)) { dragging = true; return }
+            let shift = e.modifierFlags.contains(.shift)
+            if editor.pick(origin: o, dir: d, extend: shift) { dragging = true; return }
+            // empty space: ⇧-drag (in the Plan view any drag) draws a selection rectangle; a click clears
+            if e.clickCount == 1, shift || (renderer?.preset == .plan && e.modifierFlags.isDisjoint(with: [.option, .command])) {
+                band = (convert(e.locationInWindow, from: nil), shift, false)
+                return
+            }
             if e.clickCount == 1 { editor.clickedEmpty() }
         }
         if e.clickCount == 2, let r = renderer { r.setPreset(r.preset) }
@@ -134,6 +157,27 @@ final class StageMTKView: MTKView {
 
     override func mouseUp(with e: NSEvent) {
         if dragging { editor?.endDrag(); dragging = false }
+        if let b = band {
+            band = nil
+            bandView.isHidden = true
+            if !b.moved && !b.extend { editor?.clickedEmpty() }
+            editor?.bandEnded()
+        }
+    }
+
+    /// The rectangle from where it started to the pointer: outline it, and select what is in it.
+    private func dragBand(to windowPoint: NSPoint) {
+        guard let b = band, let renderer, let editor else { return }
+        let p = convert(windowPoint, from: nil)
+        let rect = NSRect(x: min(b.start.x, p.x), y: min(b.start.y, p.y), width: abs(p.x - b.start.x), height: abs(p.y - b.start.y))
+        guard b.moved || rect.width > 3 || rect.height > 3 else { return }   // not a shaky click
+        band?.moved = true
+        if bandView.superview == nil { addSubview(bandView) }
+        bandView.frame = rect
+        bandView.isHidden = false
+        let size = bounds.size
+        editor.band(inside: { renderer.project($0, in: size).map(rect.contains) ?? false }, extend: b.extend)
+        renderer.wake()
     }
 
     override func keyDown(with e: NSEvent) {
@@ -169,6 +213,7 @@ final class StageMTKView: MTKView {
     }
 
     override func mouseDragged(with e: NSEvent) {
+        if band != nil { dragBand(to: e.locationInWindow); return }
         if dragging, let (o, d) = ray(e) {
             editor?.drag(origin: o, dir: d, free: e.modifierFlags.contains(.option))
             return
