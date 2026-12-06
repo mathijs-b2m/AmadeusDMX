@@ -10,8 +10,9 @@ struct FavoritesSection: View {
     @Environment(AppModel.self) private var model
     let key: String
     let name: String
-
-    @State private var favs: Favorites?
+    /// Loaded by the inspector (PatchInspector): a section that shows nothing until it has loaded is never drawn,
+    /// so it couldn't load them itself.
+    @Binding var favs: Favorites?
     @State private var problems: [String] = []
     @State private var busy = false
 
@@ -43,7 +44,6 @@ struct FavoritesSection: View {
                 }
             }
         }
-        .task(id: key) { await load() }
     }
 
     private func colourChip(_ c: Favorites.Colour) -> some View {
@@ -91,11 +91,6 @@ struct FavoritesSection: View {
             Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(.yellow)
                 .shadow(color: .black.opacity(0.6), radius: 1)
         }
-    }
-
-    private func load() async {
-        problems = []
-        do { favs = try await model.api.favorites(key: key) } catch { favs = nil }
     }
 
     private func toggle(colour index: Int) {
