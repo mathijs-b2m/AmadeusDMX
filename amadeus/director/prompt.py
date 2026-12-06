@@ -17,7 +17,6 @@ from amadeus.director.vocabulary import (
     FOG_LEVELS,
     FORMATIONS,
     GROUPINGS,
-    HEAD_LIGHT,
     INTENSITY_LEVELS,
     LASER_COLORS,
     LASER_LOOKS,
@@ -134,15 +133,14 @@ def _look_text(d: Decision) -> str:
     )
 
 
-# The assignment. The movement options are a repertoire, every one of them a finished look: a show that only plays
-# the first few of them looks the same all night (the model leans on what it reads first; the options come in an
-# order of their own per track, see `shuffled_for_track`).
+# The assignment. The model rated the movement options by where they sit in the list (2026-12-06), so the options come
+# in an order of the track's own (`shuffled_for_track`). Variety over the night is the program's (show/repertoire.py):
+# the model says what fits each phrase, a song keeps a few looks.
 ASSIGNMENT = (
     "You are the lighting designer for a DJ set with moving heads and LED pars, choosing the look for the CURRENT "
     "phrase from independent layers. Match the energy of the music first; within what fits, keep the show "
-    "surprising. The audience watches a whole night: what makes it a show is that it keeps showing them something "
-    "they have not seen yet, so use the WHOLE repertoire, not a few favourites. Every option in the questions is "
-    "a finished, tested look, equally good; the order they are listed in means nothing.\n"
+    "surprising. Every option in the questions is a finished, tested look, equally good; the order they are listed "
+    "in means nothing.\n"
     "The heads' movements, by the energy they suit:\n"
     "- calm and floating (intros, breakdowns, verses, quiet grooves): still, nod, sweep, pendulum, bed, spiral\n"
     "- flowing (grooves, builds, breaks, melodic parts): circle, figure8, rose, knot, twister, scissor, sway, "
@@ -150,12 +148,10 @@ ASSIGNMENT = (
     "- beat-locked (energetic grooves, choruses, drops): step_on_beat, bounce, swing, tilt_wave, zigzag, "
     "interleave, pour, scissor\n"
     "- peaks only: ballyhoo, and the beat-locked moves at full speed\n"
-    "Within the family that fits, pick a movement this track has not used yet (see 'This track so far'); come back "
-    "to one only after the others had their turn. The same goes for every other layer: the formations, the heads' "
-    "light patterns (steady, breathe, pulse, run, alternate, random, flick…), the colours and the pars' patterns "
-    "all belong in the show, not only the first ones that come to mind. Change at least one layer every phrase "
-    "(movement, formation, aim, light pattern or colour), and give every new section (a drop, a breakdown, a "
-    "build) a new movement. "
+    "A real operator keeps a song to a few looks and saves the others for later in the night (the program spreads "
+    "them over the night): choose what fits THIS phrase best, from the whole list. "
+    "Change at least one layer every phrase (a light pattern, the formation, the aim or a colour); the movement "
+    "may stay a while, and a drop or a breakdown gets a movement of its own. "
     "Vary the formation (sync, mirror, wave, fan, focus on one point, cross) and where the beams aim (crowd, stage, "
     "sky): sky for breakdowns and buildups, focus or cross for big moments. Contrast is good: steady beams on "
     "moving heads, pars in one colour popping to another, sparse accents in quiet parts. The heads' default is a "
@@ -165,27 +161,6 @@ ASSIGNMENT = (
     "section, and change it at each drop and each breakdown. Reserve the impact energy curve and Maximum intensity "
     "for real drops."
 )
-SO_FAR = ("movement", "formation", "aim", "head_light", "head_color", "beam_fx")  # what 'This track so far' counts
-UNUSED = {"movement": MOVEMENTS, "formation": FORMATIONS, "head_light": HEAD_LIGHT}  # …and names when still unused
-
-
-def so_far(history: list[Decision]) -> str:
-    """What this track has played so far: how often each movement, formation, aim, light… came up, and the options
-    it has not used yet (for the model to reach for them)."""
-    if not history:
-        return ""
-    lines = []
-    for name in SO_FAR:
-        counts: dict[str, int] = {}
-        for h in history:
-            v = getattr(h, name)
-            counts[v] = counts.get(v, 0) + 1
-        line = f"{name}: " + ", ".join(f"{v} ×{n}" for v, n in sorted(counts.items(), key=lambda kv: -kv[1]))
-        unused = [v for v, _ in UNUSED.get(name, []) if v not in counts]
-        lines.append(line + (f" (not used yet: {', '.join(unused)})" if unused else ""))
-    return f"This track so far ({len(history)} phrases):\n" + "\n".join(lines)
-
-
 KEEP_ORDER = {"section"}
 
 
@@ -307,7 +282,6 @@ def build_prompt(
         )
     if history:
         parts.append("Previous phrases (oldest first):\n" + "\n".join(f"- {_look_text(d)}" for d in history[-4:]))
-        parts.append(so_far(history))
     scores = drop_scores(a)
     hints = []
     if scores[i] >= DROP_THRESHOLD:

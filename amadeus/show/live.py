@@ -253,7 +253,7 @@ async def run(
     mixer, bands = Mixer(rig), Bands()
     arc = ShowArc(rig)  # the night: its stages and the operator's knobs
     pad_taps = PadTaps(shows)  # the expressive pads: taps that train the song's show (show/padlive.py)
-    looks = LookLog()  # the look counter: every phrase played, written down (`amadeus looks`)
+    looks = LookLog(listener=shows.repertoire.played)  # every phrase played, written down; the repertoire counts
 
     def on_message(m: dict):
         if m.get("type") == "arc":
@@ -399,6 +399,7 @@ async def run(
                     pad_taps.playing(None, 0.0, 1.0, 0, now)
                     looks.playing(None, "", "", None)
                 wall = time.time()
+                shows.repertoire.set_night(arc.started)  # Start Night: the repertoire's memory starts again
                 shows.set_shape(arc.plan_shape())  # calmer heads, fewer look changes (rebuilt in the background)
                 shows.set_lightshow(arc.lightshow)  # the operator's show piece (every track rebuilt in the background)
                 shows.set_named(arc.named)  # the DJ's named show (every track rebuilt in its style, in the background)

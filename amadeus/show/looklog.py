@@ -30,8 +30,9 @@ def log_path() -> Path:
 class LookLog:
     """Writes down the phrases the live show plays (one at a time: the deck the heads follow)."""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, listener=None):
         self.path = path or log_path()
+        self.listener = listener  # told every phrase written down (show/repertoire.py counts the night)
         self.current: dict | None = None
         self.key = None
 
@@ -64,6 +65,11 @@ class LookLog:
         entry["seconds"] = round(now - entry["at"], 1)
         if entry["seconds"] < MIN_SECONDS:
             return
+        if self.listener:
+            try:
+                self.listener(entry)
+            except Exception as e:  # noqa: BLE001 - the count is a help, never a reason for the show to stop
+                print(f"  ⚠ look counter: {e}")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as fh:
