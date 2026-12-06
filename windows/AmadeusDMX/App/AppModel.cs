@@ -141,6 +141,13 @@ public sealed class AppModel : Observable
     /// The sets placed on a rig.
     public IReadOnlyList<string> SetsOn(string rig) => Combinations.Where(c => c.Rig == rig).Select(c => c.Set).ToList();
 
+    /// <summary>The rig the set being edited hangs on: the show's rig when it is placed there, else the first rig it
+    /// is placed on (else the show's). A light test, check or calibration must use it: on a rig where the set isn't
+    /// placed its fixtures don't take part, so they can't be found.</summary>
+    public string EditingSetRig =>
+        SetsOn(SelectedRig).Contains(EditingSet) ? SelectedRig
+            : Combinations.FirstOrDefault(x => x.Set == EditingSet).Rig is { Length: > 0 } r ? r : SelectedRig;
+
     /// The set on the rig the page in front edits, when it isn't the show's own choice: what Start plays. The Rigs
     /// page: its rig with the set shown on it; the Sets page: its set on the show's rig when it hangs there, else on
     /// the first rig it is placed on. Null elsewhere, or when it is the show's choice already.

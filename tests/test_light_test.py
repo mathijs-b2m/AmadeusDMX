@@ -129,3 +129,39 @@ def _last_frame(sock) -> bytes:
         pass
     assert last is not None
     return last
+
+
+def test_a_fixture_waiting_on_the_floor_is_still_tried(uv_bar, monkeypatch, tmp_path):
+    """Not mounted on the rig, it never plays in a show, but it can be tested, checked and its colours named
+    (the mapper's Colours… closed at once with "The set has no fixture called …")."""
+    monkeypatch.setattr(artnet, "HOLD_FILE", tmp_path / "dmx-hold")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.settimeout(1.0)
+    rig = json.loads((ROOT / "tests" / "sets" / "small.json").read_text(encoding="utf-8"))
+    rig["artnet"] = {"ip": "127.0.0.1", "port": sock.getsockname()[1], "fps": 40}
+    rig.pop("output", None)
+    rig.pop("dmx", None)
+    rig["fixtures"].append(
+        {"id": "buv1", "fixture": "beamz/buv-463-led-uv", "mode": "Default", "universe": 1, "address": 300, "x": 0.5,
+         "_unplaced": {"x": 0.5, "y_m": -0.3, "z_m": 0.25, "mount": "floor"}}
+    )  # fmt: skip
+
+    class Req:
+        def __init__(self, body):
+            self._body = body
+
+        def body(self):
+            return self._body
+
+    try:
+        out = web_rig.test_light(Req({"fixture": "buv1", "rig": rig, "on": True}))
+        assert not isinstance(out, tuple), out
+        assert out["channels"] == [300, 307]
+        assert _frame(sock)[299] == 255
+    finally:
+        web_rig.test_light(Req({"fixture": "buv1", "rig": rig, "on": False}))
+        deadline = time.monotonic() + 2
+        while web_rig._test["thread"] is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        sock.close()

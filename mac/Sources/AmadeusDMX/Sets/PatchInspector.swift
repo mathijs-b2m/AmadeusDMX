@@ -5,6 +5,7 @@ import AmadeusKit
 import SwiftUI
 
 struct PatchInspector: View {
+    @Environment(AppModel.self) private var model
     let ids: Set<String>
     let fixtures: [[String: Any]]                       // the set's fixtures, as in its file
     let definition: (String) -> FixtureDefinition?
@@ -20,12 +21,21 @@ struct PatchInspector: View {
     /// The text field being edited: what is typed there is saved on Return, on leaving it or on Save.
     @FocusState private var focus: Field?
     enum Field { case name, address }
+    @State private var favourites: Favorites?   // the one selected fixture's model's favourite colours and gobos
     @State private var sent = ""   // the last change sent ("id:address" or "id>name"): sent once, not on every blur
 
     private func string(_ f: [String: Any], _ k: String) -> String { f[k] as? String ?? "" }
     private func int(_ f: [String: Any], _ k: String, _ d: Int) -> Int { (f[k] as? NSNumber)?.intValue ?? d }
     /// The start address, nil when it has none yet (added fixtures wait for you to give them one).
     private func addr(_ f: [String: Any]) -> Int? { (f["address"] as? NSNumber)?.intValue }
+
+    /// The model whose favourites are shown: one fixture selected, not smoke or a laser.
+    private var favouritesKey: String? {
+        guard selected.count == 1, let f = selected.first else { return nil }
+        let key = string(f, "fixture")
+        guard let def = definition(key), ![FixtureKind.smoke, .laser].contains(def.elementKind) else { return nil }
+        return key
+    }
 
     private var selected: [[String: Any]] {
         fixtures.filter { ids.contains(string($0, "id")) }
@@ -63,6 +73,11 @@ struct PatchInspector: View {
         }
         .formStyle(.grouped)
         .onAppear(perform: sync)
+        .task(id: favouritesKey) {
+            favourites = nil
+            guard let key = favouritesKey else { return }
+            favourites = try? await model.api.favorites(key: key)
+        }
         .onChange(of: ids) { old, _ in commit(old); sync() }   // another fixture picked: keep what was typed
         .onChange(of: focus) { old, _ in if old != nil { commit(ids) } }
     }
@@ -164,6 +179,7 @@ struct PatchInspector: View {
         }
         if let def, ![FixtureKind.smoke, .laser].contains(def.elementKind) {
             LensSection(key: key, definition: def, saved: redefined)
+            if favourites?.key == key { FavoritesSection(key: key, name: def.name, favs: $favourites) }
         }
         if def?.isMoving == true {
             SwiftUI.Section("Motion") {

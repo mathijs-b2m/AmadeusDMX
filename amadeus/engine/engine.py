@@ -220,6 +220,11 @@ class Engine(
         self.gobo_groups = [gobos.groups(defn) for _, defn in self.head_fx]  # hand-made, else from the pictures
         self.gobo_needles = [gobos.needles(defn) for _, defn in self.head_fx]  # the ones that look like lasers
         self.gobo_all = [gobos.usable(defn) for _, defn in self.head_fx]  # a style the fixture hasn't: any of these
+        n_gobos = [fxlib.gobo_count(defn) for _, defn in self.head_fx]
+        self.gobo_favs = [  # the user's favourite gobos of each head's model (fxlib.favorites): preferred
+            [g for g in fxlib.favorites(defn, "gobo") if 1 <= g <= n] for (_, defn), n in zip(self.head_fx, n_gobos)
+        ]
+        self._gobo_turns: dict[tuple[int, str], list[int]] = {}
         self.drop_idx = {i for i, d in enumerate(plan) if getattr(d, "drop_score", 0) >= DROP_THRESHOLD}
         on = analysis.onsets
         self.fill_t = np.sort(np.concatenate([on["snare"][0], on["accent"][0]])) if on else np.zeros(0)  # fill hits

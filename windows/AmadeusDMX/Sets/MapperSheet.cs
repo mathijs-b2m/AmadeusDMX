@@ -217,7 +217,7 @@ public sealed class MapperSheet
     void SwitchTo(string id)
     {
         if (id == _on) return;
-        var (old, rig, set) = (_on, _model.SelectedRig, _model.EditingSet);
+        var (old, rig, set) = (_on, _model.EditingSetRig, _model.EditingSet);
         var lit = _trying || _checkLoop is not null;
         _on = id;
         if (lit)
@@ -427,7 +427,7 @@ public sealed class MapperSheet
         var cts = _checkLoop = new CancellationTokenSource();
         Header();
         Body();
-        var (id, rig, set) = (_on, _model.SelectedRig, _model.EditingSet);
+        var (id, rig, set) = (_on, _model.EditingSetRig, _model.EditingSet);
         var up = true;
         while (!cts.IsCancellationRequested && (_checking ? _check.Index : _colours) is { } i && _m.Mapping is { } m)
         {
@@ -460,7 +460,7 @@ public sealed class MapperSheet
         _checking = false;
         _checkLoop?.Cancel();
         _checkLoop = null;
-        var (id, rig, set) = (_on, _model.SelectedRig, _model.EditingSet);
+        var (id, rig, set) = (_on, _model.EditingSetRig, _model.EditingSet);
         _ = Task.Run(async () =>
         {
             try { await _model.Api.TestLight(id, false, rig: rig, set: set); }
@@ -483,7 +483,7 @@ public sealed class MapperSheet
         if (!_trying) return;
         _trying = false;
         _sending?.Cancel();
-        var (id, rig, set) = (_on, _model.SelectedRig, _model.EditingSet);
+        var (id, rig, set) = (_on, _model.EditingSetRig, _model.EditingSet);
         _ = Task.Run(async () =>
         {
             try { await _model.Api.TestLight(id, false, rig: rig, set: set); }
@@ -498,7 +498,7 @@ public sealed class MapperSheet
     {
         _sending?.Cancel();
         var cts = _sending = new CancellationTokenSource();
-        var (values, lit, id, rig, set) = (_m.Raw, _m.Light, _on, _model.SelectedRig, _model.EditingSet);
+        var (values, lit, id, rig, set) = (_m.Raw, _m.Light, _on, _model.EditingSetRig, _model.EditingSet);
         try { await Task.Delay(50, cts.Token); }
         catch (TaskCanceledException) { return; }
         if (!_trying) return;

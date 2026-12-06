@@ -601,31 +601,92 @@ def _chroma(rgb):
     return tuple(v / m for v in rgb) if m > 1e-6 else (0.0, 0.0, 0.0)
 
 
-# Per wheel (its slots list): the slots' colours as they were read, their chromas, and the answers given so far.
-# nearest_slot runs for every wheel head every frame, mostly for the same few palette colours.
+# ---------------------------------------------------------------- favourites
+
+# The colours and gobos the user likes best on a model, marked in the apps (Fixtures › Favourites) and kept in
+# their copy of its definition: {"favorites": {"color": [colour-wheel slot index, 0 = open], "gobo": [gobo number,
+# 1-based like gobo_groups]}}. The show prefers them, it isn't limited to them: a wheel takes a favourite colour
+# when it is near enough the colour wanted (FAVORITE_PULL), a gobo look turns up a favourite more often
+# (gobos.rotation), and a phrase's palette leans to one with a favourite colour in it (engine/looks.py).
+FAVORITE_KINDS = ("color", "gobo")
+# a favourite slot's distance to the wanted colour counts this much (squared): it wins while it is within about
+# 1.4× the nearest slot's distance, so blue may become a favourite cyan, never a favourite red
+FAVORITE_PULL = 0.5
+
+
+def favorites(defn: dict, kind: str) -> list[int]:
+    """The favourite colour-wheel slots (kind "color", 0-based) or gobos (kind "gobo", 1-based) of a model."""
+    out = defn.get("favorites", {}).get(kind, [])
+    return [int(v) for v in out if isinstance(v, (int, float)) and not isinstance(v, bool)]
+
+
+def gobo_count(defn: dict) -> int:
+    """How many gobos the "gobo" effect can put in the beam (a bee eye: its lens patterns)."""
+    if bee_eye(defn):
+        return len(BEE_PATTERNS)
+    vals = next((v for v in defn.get("beam_fx", {}).get("gobo", {}).values() if isinstance(v, list)), [])
+    return len(vals)
+
+
+def set_favorites(key: str, kind: str, values: list[int]) -> list[str]:
+    """Mark a model's favourite colours (wheel slots, 0-based) or gobos (1-based), into your copy of its
+    definition; an empty list clears them. Every fixture of that model, in every set, prefers them. Returns the
+    problems (nothing saved if any)."""
+    if kind not in FAVORITE_KINDS:
+        return [f"Favourites are for {' or '.join(FAVORITE_KINDS)}, not {kind!r}"]
+    defn = json.loads(json.dumps(get(key)))
+    defn.pop("key", None)
+    if kind == "color":
+        n = len(defn.get("color_wheel", {}).get("slots", []))
+        if n < 2:
+            return ["This fixture has no colour wheel"]
+        lo, hi, what = 1, n - 1, "a colour-wheel slot"
+    else:
+        n = gobo_count(defn)
+        if n < 1:
+            return ["This fixture has no gobos the show plays"]
+        lo, hi, what = 1, n, "a gobo"
+    bad = [v for v in values if not lo <= int(v) <= hi]
+    if bad:
+        return [f"{bad[0]} is not {what} of this fixture ({lo}–{hi})"]
+    fav = defn.setdefault("favorites", {})
+    fav[kind] = sorted({int(v) for v in values})
+    if not fav[kind]:
+        fav.pop(kind)
+    if not fav:
+        defn.pop("favorites")
+    save(key, defn)
+    return []
+
+
+# Per wheel (its slots list): the slots' colours and favourites as they were read, their chromas with the weight
+# their distance counts, and the answers given so far. nearest_slot runs for every wheel head every frame, mostly
+# for the same few palette colours.
 _WHEELS: dict[int, tuple[list, tuple, list, dict]] = {}
 
 
-def _wheel(slots: list) -> tuple[list, dict]:
-    rgbs = tuple(tuple(s["rgb"]) for s in slots)
+def _wheel(slots: list, fav: tuple = ()) -> tuple[list, dict]:
+    rgbs = (tuple(tuple(s["rgb"]) for s in slots), fav)
     w = _WHEELS.get(id(slots))
     if w is None or w[0] is not slots or w[1] != rgbs:  # new, or the wheel was edited: read it again
         if len(_WHEELS) > 256:
             _WHEELS.clear()
-        w = _WHEELS[id(slots)] = (slots, rgbs, [(s, _chroma(s["rgb"])) for s in slots[1:]], {})
+        chromas = [(s, _chroma(s["rgb"]), FAVORITE_PULL if k in fav else 1.0) for k, s in enumerate(slots) if k]
+        w = _WHEELS[id(slots)] = (slots, rgbs, chromas, {})
     return w[2], w[3]
 
 
 def nearest_slot(defn: dict, rgb, white: float = 0.0) -> dict:
-    """Pick the colour-wheel slot closest to the wanted colour (white flash → open)."""
+    """Pick the colour-wheel slot closest to the wanted colour (white flash → open); a favourite slot near enough
+    wins over a slightly closer one (FAVORITE_PULL)."""
     slots = defn["color_wheel"]["slots"]
     if white > 0.5 or max(rgb) - min(rgb) < 0.2 or len(slots) < 2:  # unsaturated (or only open) → open/white
         return slots[0]
-    chromas, seen = _wheel(slots)
+    chromas, seen = _wheel(slots, tuple(favorites(defn, "color")) if "favorites" in defn else ())
     want = _chroma(rgb)
     best = seen.get(want)
     if best is None:
-        best = min(chromas, key=lambda sc: sum((a - b) ** 2 for a, b in zip(sc[1], want)))[0]
+        best = min(chromas, key=lambda sc: sc[2] * sum((a - b) ** 2 for a, b in zip(sc[1], want)))[0]
         if len(seen) > 4096:  # (a long crossfade passes many colours)
             seen.clear()
         seen[want] = best

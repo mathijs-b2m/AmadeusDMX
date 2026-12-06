@@ -165,6 +165,35 @@ def save_lens(req):
     return {"saved": not problems, "problems": problems}
 
 
+def get_favorites(req):
+    """A model's colour-wheel slots and gobos, each marked favourite or not (library/favorites.py)."""
+    from amadeus.library import favorites
+
+    try:
+        return favorites.describe(req.query["key"])
+    except SystemExit as e:  # an unknown fixture
+        return {"error": str(e)}, 400
+
+
+def save_favorites(req):
+    """{"key", "colors"?: [slot index], "gobos"?: [gobo number]}: a model's favourites (a list given replaces that
+    kind's; empty clears it), saved into your copy of its definition: the show prefers them on every fixture of
+    that model."""
+    b = req.body()
+    problems: list[str] = []
+    try:
+        for kind, field in (("color", "colors"), ("gobo", "gobos")):
+            if field in b:
+                problems += fxlib.set_favorites(b["key"], kind, [int(v) for v in b[field] or []])
+    except SystemExit as e:
+        return {"error": str(e)}, 400
+    except (TypeError, ValueError):
+        return {"error": "Favourites are slot and gobo numbers"}, 400
+    if not problems:
+        event(f"{req.client} marked favourites of {b['key']}: colours {b.get('colors')}, gobos {b.get('gobos')}")
+    return {"saved": not problems, "problems": problems}
+
+
 def fixture_templates(req):
     """The common layouts a new fixture is made from, closest to `type` and `channels` first."""
     from amadeus.library import generic
@@ -227,6 +256,7 @@ GET = {
     "/api/fixture/map": get_mapping,
     "/api/label/engines": label_engines,
     "/api/fixture/templates": fixture_templates,
+    "/api/fixture/favorites": get_favorites,
 }
 POST = {
     "/api/catalog/add": add_to_library,
@@ -238,4 +268,5 @@ POST = {
     "/api/fixture/manual": read_manual,
     "/api/fixture/new": new_fixture,
     "/api/fixture/lens": save_lens,
+    "/api/fixture/favorites": save_favorites,
 }

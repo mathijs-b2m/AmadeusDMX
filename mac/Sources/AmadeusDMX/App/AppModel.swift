@@ -89,6 +89,14 @@ final class AppModel {
     /// The sets placed on a rig.
     func setsOn(_ rig: String) -> [String] { combinations.filter { $0.rig == rig }.map(\.set) }
 
+    /// The rig the set being edited hangs on: the show's rig when it is placed there, else the first rig it is placed
+    /// on (else the show's). A light test, check or calibration must use it: on a rig where the set isn't placed its
+    /// fixtures don't take part, so they can't be found.
+    var editingSetRig: String {
+        setsOn(selectedRig).contains(editingSet) ? selectedRig
+            : combinations.first { $0.set == editingSet }?.rig ?? selectedRig
+    }
+
     /// The set on the rig the page in front edits, when it isn't the show's own choice: what Start plays. The Rigs
     /// page: its rig with the set shown on it; the Sets page: its set on the show's rig when it hangs there, else on
     /// the first rig it is placed on. Nil elsewhere, or when it is the show's choice already.

@@ -70,6 +70,30 @@ public struct DirectorOption: Decodable, Sendable, Identifiable, Hashable {
     public var id: String { value }
 }
 
+/// A model's favourites (GET /api/fixture/favorites): its colour-wheel slots (the open slot left out) and the gobos
+/// its gobo effect plays, each marked. The show prefers favourites; it isn't limited to them.
+public struct Favorites: Decodable, Sendable {
+    public struct Colour: Decodable, Sendable, Identifiable, Equatable {
+        public var index: Int
+        public var name: String
+        public var rgb: [Double]
+        public var favorite: Bool
+        public var id: Int { index }
+    }
+    public struct Gobo: Decodable, Sendable, Identifiable, Equatable {
+        public var number: Int
+        public var name: String
+        public var picture: String      // base64 PNG/JPEG ("" for a bee eye's lens patterns)
+        public var style: String
+        public var favorite: Bool
+        public var id: Int { number }
+    }
+    public var key: String
+    public var model: String
+    public var colors: [Colour]
+    public var gobos: [Gobo]
+}
+
 public struct SaveResult: Decodable, Sendable {
     public var saved: Bool?
     public var problems: [String]?
@@ -506,6 +530,21 @@ public struct SetupAPI: Sendable {
         if let zoomTo { body["beam_deg_max"] = zoomTo }
         if let lumens { body["lumens"] = lumens }
         let r: SaveResult = try await post("api/fixture/lens", body)
+        return r.problems ?? (r.error.map { [$0] } ?? [])
+    }
+
+    /// A model's colour-wheel slots and gobos, each marked favourite or not.
+    public func favorites(key: String) async throws -> Favorites {
+        try await get("api/fixture/favorites", query: ["key": key])
+    }
+
+    /// Marks a model's favourite colours (wheel slot indices) and gobos (gobo numbers), into your copy of it: the
+    /// show prefers them on every fixture of that model. A list given replaces that kind's; nil leaves it as it is.
+    public func saveFavorites(key: String, colors: [Int]?, gobos: [Int]?) async throws -> [String] {
+        var body: [String: Any] = ["key": key]
+        if let colors { body["colors"] = colors }
+        if let gobos { body["gobos"] = gobos }
+        let r: SaveResult = try await post("api/fixture/favorites", body)
         return r.problems ?? (r.error.map { [$0] } ?? [])
     }
 

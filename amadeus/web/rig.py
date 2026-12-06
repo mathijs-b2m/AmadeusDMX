@@ -388,7 +388,7 @@ def _identify(rig: dict, fixture_id: str, seconds: float = 2.0):
     from amadeus.engine.state import State
     from amadeus.rig.loader import load_rig_dict
 
-    rig = load_rig_dict(rig)
+    rig = load_rig_dict(rig, keep_unplaced=True)  # (one waiting on the floor is still named)
     sender = open_output(rig, owner=True)
     hold(seconds + 0.5)
     states = {e["id"]: State(pan=0.0, tilt=0.0) for e in rig["elements"]}  # the others stay where a blackout left them
@@ -437,7 +437,8 @@ def test_light(req):
             if still:
                 _test["lit"][body["fixture"]] = time.monotonic() + TEST_SECONDS
         return {"on": still, "seconds": TEST_SECONDS}
-    rig, fixture_id, on = load_rig_dict(body["rig"]), body["fixture"], bool(body.get("on", True))
+    # a fixture waiting on the floor (not mounted on this rig) is still tried: checked, its colours named, calibrated
+    rig, fixture_id, on = load_rig_dict(body["rig"], keep_unplaced=True), body["fixture"], bool(body.get("on", True))
     st = geometry.stage(rig)
     fx = next((f for f in rig["fixtures"] if f["id"] == fixture_id), None)
     if fx is None:
