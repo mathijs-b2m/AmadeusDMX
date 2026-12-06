@@ -19,8 +19,9 @@ Groups come from the rig ("group" on a fixture), else from the trusses and posit
   on one lying truss always together (two short trusses end to end at one height and depth are one row).
 Each group gets a class the director talks about: overhead, ring, back, front, towers (or "all").
 
-A group the rig marks as the main character (`"groups": {name: {"lead": true}}`, rig/group_settings.py) gets class
-"lead": the show is told around it (engine/lead.py). Give the heads a hand-made group to mark just them.
+The rig's main character (`"main_character"`, rig/group_settings.py: one model, or one group by name) gets class
+"lead": the show is told around it (engine/lead.py). Chosen by model, its heads without a hand-made group are a group
+of their own named after the model; a hand-made group of only that model is the main character too.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import numpy as np
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import barrows, geometry
 from amadeus.rig import trusses as T
-from amadeus.rig.group_settings import lead_names
+from amadeus.rig.group_settings import lead_model, lead_names, model_name, plays_model
 from amadeus.rig.uplights import is_uplight
 
 CLASSES = {
@@ -67,9 +68,12 @@ def head_groups(rig: dict) -> list[dict]:
         if h[2].get("truss") in walls and not h[2].get("group"):
             key = (h[2]["truss"], h[2].get("truss_lift"))
             lifts[key] = lifts.get(key, 0) + 1
+    star = lead_model(rig)  # (the main character by model: its heads a group of their own, named after it)
     for h in heads:
         if h[2].get("group"):
             named.setdefault(h[2]["group"], []).append(h)
+        elif star and plays_model(h[2]) == star:
+            named.setdefault(model_name(star), []).append(h)
         elif h[2].get("truss") in rings:
             named.setdefault(f"ring:{h[2]['truss']}", []).append(h)
         elif lifts.get((h[2].get("truss"), h[2].get("truss_lift")), 0) >= 3:
@@ -155,8 +159,9 @@ def head_groups(rig: dict) -> list[dict]:
     for g, name in zip(out, names):
         g["name"] = name
     leads = lead_names(rig)  # (marked by name, as the user sees it)
+    model_of = {e["id"]: plays_model(f) for e, _, f in heads}
     for g in out:
-        if g["name"] in leads:
+        if g["name"] in leads or (star and all(model_of.get(i) == star for i in g["ids"])):
             g["cls"] = "lead"
     out.sort(key=lambda g: g["cls"] != "lead")
     if len(out) == 1:

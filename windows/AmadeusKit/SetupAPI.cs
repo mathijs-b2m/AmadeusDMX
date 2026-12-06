@@ -93,6 +93,13 @@ public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> I
             J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1);
 }
 
+/// Something the show can be built around: the heads of one model, or a hand-made group.
+public sealed record MainChoice(string Id, string Label, string Kind, IReadOnlyList<string> Ids)
+{
+    public static MainChoice From(JsonElement c) =>
+        new(J.Req(c, "id", J.String), J.Req(c, "label", J.String), J.Req(c, "kind", J.String), J.Req(c, "ids", J.ArrayOf(J.String)));
+}
+
 public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error)
 {
     public static SaveResult From(JsonElement c) =>
@@ -233,6 +240,16 @@ public sealed class SetupAPI
     /// The rig's groups of lights and what is set for each.
     public Task<LightGroup[]> LightGroups(string rig, string set, CancellationToken ct = default) =>
         Get("api/groups", c => J.Req(c, "groups", J.ArrayOf(LightGroup.From)), new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct);
+
+    /// What the show can be built around on this rig (a model, a hand-made group), and what it is ("" nobody).
+    public Task<(string Current, MainChoice[] Choices)> MainCharacter(string rig, string set, CancellationToken ct = default) =>
+        Get("api/main-character", c => (J.Ref(c, "current", J.String) ?? "", J.Req(c, "choices", J.ArrayOf(MainChoice.From))),
+            new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct);
+
+    /// The rig's one main character ("model:<key>", "group:<name>", "" nobody), saved in the rig.
+    public Task SetMainCharacter(string rig, string set, string choice, CancellationToken ct = default) =>
+        Post("api/main-character", new Dictionary<string, object> { ["choice"] = choice }, AnyObject,
+             new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct: ct);
 
     /// One group as the main character, or its ceiling (0.05..1), saved in the rig; a running show follows.
     public async Task SetLightGroup(string rig, string set, string name, bool? lead = null, double? max = null, CancellationToken ct = default)

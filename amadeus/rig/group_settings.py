@@ -6,6 +6,9 @@ in another venue is lit differently. A group is known by its name, as `light_gro
 - the head groups (rig/groups.py): a hand-made group's own name, else the one where they stand (overhead, back, …);
 - every other light: its hand-made group, else its kind (pars, blinders, strobes, uplighters, lasers).
 
+The main character is one choice per rig (`"main_character": {"model": key}` or `{"group": name}`): the heads of one
+model, or one group by its name; heads of the chosen model without a hand-made group are a group of their own,
+named after the model (rig/groups.py). The older `lead` flag per group still counts.
 `lead` marks a head group as the main character (engine/lead.py tells the show around it); `max` (0.05..1) is a
 ceiling on the group's light, like the brightness limiter (dmx/limiter.py) but for one group: it limits, it doesn't
 scale, so the group still plays everything under it. A running show follows a change to `max` within a second
@@ -21,6 +24,8 @@ KIND_GROUPS = {"par": "pars", "blinder": "blinders", "strobe": "strobes", "laser
 UPLIGHTERS = "uplighters"
 
 _live: dict | None = None  # the rig's groups as last saved, while a show follows the file (show/live.py)
+_UNSET = object()
+_live_main: object = _UNSET  # …and its main character
 
 
 def _clamp(v) -> float:
@@ -41,14 +46,51 @@ def settings(rig: dict) -> dict[str, dict]:
     return out
 
 
+def main_character(rig: dict) -> dict | None:
+    """The rig's one main character: {"model": library key} or {"group": name}; None: nobody (or only the older
+    per-group flags, lead_names)."""
+    raw = rig.get("main_character") if _live_main is _UNSET else _live_main
+    if isinstance(raw, dict):
+        for k in ("model", "group"):
+            if isinstance(raw.get(k), str) and raw[k].strip():
+                return {k: raw[k].strip()}
+    return None
+
+
+def lead_model(rig: dict) -> str | None:
+    mc = main_character(rig)
+    return mc["model"] if mc and "model" in mc else None
+
+
+def model_name(key: str) -> str:
+    """A model as people call it: its library name, else its key's last part."""
+    try:
+        name = str(fxlib.get(key).get("model") or "").strip()
+    except (KeyError, ValueError, OSError):
+        name = ""
+    return name or key.rsplit("/", 1)[-1].replace("-", " ").title()
+
+
+def plays_model(f: dict) -> str:
+    """The model a fixture plays as (a spare standing in for another: `plays_as`)."""
+    return f.get("plays_as") or f["fixture"]
+
+
 def lead_names(rig: dict) -> set[str]:
-    return {n for n, s in settings(rig).items() if s["lead"]}
+    """The head groups the main character is, by name (rig/groups.py adds the chosen model's own group)."""
+    names = {n for n, s in settings(rig).items() if s["lead"]}
+    mc = main_character(rig)
+    if mc and "group" in mc:
+        names.add(mc["group"])
+    return names
 
 
-def follow(groups: dict | None) -> None:
-    """A running show's rig was saved: its group settings from now on (None: back to the rig as loaded)."""
-    global _live
+def follow(groups: dict | None, main=_UNSET) -> None:
+    """A running show's rig was saved: its group settings (and main character) from now on (None: back to the rig
+    as loaded)."""
+    global _live, _live_main
     _live = dict(groups or {}) if groups is not None else None
+    _live_main = _UNSET if groups is None and main is _UNSET else main
 
 
 def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
@@ -85,7 +127,7 @@ def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
         out.append({"name": name if name not in names else f"{name} (other)", "heads": False, "cls": "", "ids": ids})
     s = settings(rig)
     for g in out:
-        g["lead"] = bool(g["heads"] and s.get(g["name"], {}).get("lead"))
+        g["lead"] = bool(g["heads"] and (s.get(g["name"], {}).get("lead") or g["cls"] == "lead"))
         g["max"] = s.get(g["name"], {}).get("max", 1.0)
     return out
 
@@ -94,6 +136,64 @@ def element_groups(rig: dict, heads: list[dict] | None = None) -> dict[str, str]
     """{element id: its group's name} for every light in a group."""
     group_of = {fid: g["name"] for g in light_groups(rig, heads) for fid in g["ids"]}
     return {e["id"]: group_of[e["fixture"]] for e in rig.get("elements", []) if e["fixture"] in group_of}
+
+
+def current_choice(rig: dict) -> str:
+    """The picker's value: "model:<key>", "group:<name>", or "" for nobody."""
+    mc = main_character(rig)
+    if mc:
+        return f"model:{mc['model']}" if "model" in mc else f"group:{mc['group']}"
+    legacy = sorted(n for n, s in settings(rig).items() if s["lead"])
+    return f"group:{legacy[0]}" if legacy else ""
+
+
+def choices(rig: dict) -> list[dict]:
+    """What the show can be built around on this rig: [{id, label, kind, ids (fixture ids)}], the models of the
+    mounted moving heads first (most heads first), then the hand-made head groups."""
+    from amadeus.rig.uplights import is_uplight
+
+    models: dict[str, list[str]] = {}
+    hand: dict[str, list[str]] = {}
+    for f in rig["fixtures"]:
+        if f.get("_unplaced"):
+            continue
+        try:
+            defn = fxlib.get(f["fixture"])
+        except (KeyError, ValueError, OSError):
+            continue
+        if not fxlib.is_moving(defn) or is_uplight(rig, f):
+            continue
+        models.setdefault(plays_model(f), []).append(f["id"])
+        if f.get("group"):
+            hand.setdefault(str(f["group"]), []).append(f["id"])
+    out = [{"id": f"model:{k}", "label": model_name(k), "kind": "model", "ids": ids}
+           for k, ids in sorted(models.items(), key=lambda kv: (-len(kv[1]), model_name(kv[0])))]  # fmt: skip
+    out += [{"id": f"group:{n}", "label": n, "kind": "group", "ids": ids} for n, ids in sorted(hand.items())]
+    cur = current_choice(rig)
+    if cur.startswith("group:") and not any(c["id"] == cur for c in out):  # (an automatic group marked before)
+        name = cur[6:]
+        g = next((g for g in light_groups(rig) if g["heads"] and g["name"] == name), None)
+        if g:
+            out.append({"id": cur, "label": name, "kind": "group", "ids": g["ids"]})
+    return out
+
+
+def set_main(rig_doc: dict, choice: str) -> dict | None:
+    """The rig's one main character from the picker ("model:<key>", "group:<name>", "": nobody), in a rig document
+    (as the store keeps it). The older per-group flags go: one main character per rig."""
+    kind, _, value = (choice or "").partition(":")
+    for s in (rig_doc.get("groups") or {}).values():
+        if isinstance(s, dict):
+            s.pop("lead", None)
+    if rig_doc.get("groups"):
+        rig_doc["groups"] = {n: s for n, s in rig_doc["groups"].items() if s}
+        if not rig_doc["groups"]:
+            rig_doc.pop("groups")
+    if kind in ("model", "group") and value.strip():
+        rig_doc["main_character"] = {kind: value.strip()}
+    else:
+        rig_doc.pop("main_character", None)
+    return rig_doc.get("main_character")
 
 
 def change(rig_doc: dict, name: str, lead: bool | None = None, max_level: float | None = None) -> dict:
