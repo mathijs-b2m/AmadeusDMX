@@ -114,3 +114,76 @@ def test_a_ddf_fixture_keeps_its_licence_and_authors(monkeypatch, tmp_path):
     finally:
         catalog._candidates_cached.cache_clear()
         fxlib.library.cache_clear()
+
+
+def _qlc_channel(name: str, group: str, caps: list[tuple[int, int, str]], preset: str = ""):
+    import xml.etree.ElementTree as ET
+
+    ns = qlc.NS["q"]
+    ch = ET.Element(f"{{{ns}}}Channel", {"Name": name, **({"Preset": preset} if preset else {})})
+    ET.SubElement(ch, f"{{{ns}}}Group", {"Byte": "0"}).text = group
+    for lo, hi, text in caps:
+        ET.SubElement(ch, f"{{{ns}}}Capability", {"Min": str(lo), "Max": str(hi)}).text = text
+    return ch
+
+
+def test_held_channels_rest_quiet():
+    """The values a converted fixture holds its unplayed channels at: never a pulse, a running effect or the
+    motors' slowest speed (the MAC 700 Profile held its iris pulsing and its heads at their slowest)."""
+    held = lambda *a, **k: qlc._classify(_qlc_channel(*a, **k))["default"]  # noqa: E731
+    pt = [
+        (0, 2, "Tracking"),
+        (3, 242, "Fast->slow (vector control)"),
+        (243, 245, "Tracking, PTSP = SLOW (menu override)"),
+        (252, 255, "Blackout while moving"),
+    ]
+    assert held("Pan/tilt speed", "Speed", pt) == 0
+    delayed = [(0, 3, "Movement in real time"), (4, 255, "Movement delayed (fast - slow)")]
+    assert held("Pan/Tilt Speed", "Speed", delayed) == 0
+    assert held("Speed", "Speed", [(0, 255, "Speed pan/tilt fast-slow")]) == 0  # no tracking: the fast end
+    assert held("Speed", "Speed", [(0, 255, "Speed, slow -> fast")]) == 255
+    turning = [(0, 126, "Effect reversed, fast to slow"), (127, 129, "Effect stops"), (130, 255, "Effect forward")]
+    assert held("FX1 Speed", "Speed", turning) == 127
+    indexed = [(0, 127, "Rotation 0-360"), (128, 191, "Rotation Forward Fast -> Slow")]
+    assert held("Gobo Rotation", "Speed", indexed) == 0
+    iris = [(0, 199, "Open -> Closed"), (200, 215, "Closed"), (216, 229, "Opening pulse, fast->slow")]
+    assert held("Iris (MSB)", "Beam", iris) == 0
+    aperture = [(0, 127, "Minimum aperture"), (128, 131, "Maximum aperture"), (132, 171, "pulse")]
+    assert held("Iris", "Beam", aperture) == 128
+    frost = [(0, 99, "No frost->frost (linear)"), (100, 124, "Pulse opening effect (fast->slow)")]
+    assert held("Frost", "Beam", frost) == 0
+    shutter = [
+        (0, 4, "closed"),
+        (40, 69, "Pulse opening slow → fast"),
+        (200, 250, "Strobe sync all pixels slow → fast"),
+        (251, 255, "open"),
+    ]
+    caps = qlc._caps(_qlc_channel("Shutter", "Shutter", shutter))
+    caps[2]["preset"] = caps[3]["preset"] = "ShutterOpen"  # (the library calls the strobe range open too)
+    assert qlc._quiet_default(caps, 0) == 253
+    assert held("Strobe", "Shutter", [(0, 5, "Strobe open"), (6, 255, "Strobe slow -> fast")]) == 0
+
+
+def test_a_library_copy_from_before_gets_the_quiet_holds(monkeypatch):
+    monkeypatch.setattr(fxlib, "_holds_12", lambda: {"a/b.qxf": {"m": {"1": [216, 0], "2": [242, 0]}}})
+    chans = [{"attr": "dimmer"}, {"attr": "iris", "default": 216}, {"attr": "pan_tilt_speed", "default": 242}]
+    old = {"qlc": {"key": "a/b.qxf", "converter": 11}, "modes": {"m": chans}}
+    fxlib._holds_from_catalogue(old)
+    assert [c.get("default") for c in chans] == [None, 0, 0]
+    own = [{"attr": "dimmer"}, {"attr": "iris", "default": 216}, {"attr": "pan_tilt_speed", "default": 100}]
+    fxlib._holds_from_catalogue({"qlc": {"key": "a/b.qxf", "converter": 11}, "modes": {"m": own}})
+    assert [c.get("default") for c in own] == [None, 0, 100]  # set by hand: its own value stays
+
+
+def test_the_mac_700_profile_on_file_plays_its_iris_open_and_moves_at_full_speed():
+    old = {"qlc": {"key": "Martin/Martin-MAC-700-Profile.qxf", "converter": 11}, "modes": {}}
+    fresh = shadow.get("qlc:Martin/Martin-MAC-700-Profile.qxf")
+    for mode, chans in fresh["modes"].items():  # as converter 11 saved it
+        held = {"iris_msb": 216, "pan_tilt_speed": 242}
+        old["modes"][mode] = [{**c, "default": held[c["attr"]]} if c["attr"] in held else dict(c) for c in chans]
+    fxlib._holds_from_catalogue(old)
+    for chans in old["modes"].values():
+        assert {c["attr"]: c["default"] for c in chans if c["attr"] in ("iris_msb", "pan_tilt_speed")} == {
+            "iris_msb": 0,
+            "pan_tilt_speed": 0,
+        }
