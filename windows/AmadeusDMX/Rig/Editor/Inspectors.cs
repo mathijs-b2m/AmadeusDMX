@@ -16,11 +16,7 @@ public sealed class EditorInspector(AppModel model, RigEditorModel editor)
     {
         var body = EditorUI.Keyed(editor, Key, Panel);
         var scroll = UI.Scroll(new Border { Child = body, Padding = new Thickness(14) });
-        return new Border
-        {
-            Child = scroll, Background = Theme.Brush("LayerFillColorDefaultBrush"), BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1, 0, 0, 0), MinWidth = 300,
-        };
+        return new Border { Child = scroll, MinWidth = 300 };  // (the editor's right column draws its background and line)
     }
 
     Truss? TrussOf(PlacedFixture f) => f.Truss is { } t ? editor.Doc.Trusses.FirstOrDefault(x => x.Id == t) : null;

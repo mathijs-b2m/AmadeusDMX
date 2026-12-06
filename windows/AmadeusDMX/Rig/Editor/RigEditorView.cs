@@ -47,7 +47,7 @@ public sealed class RigEditorView(AppModel model, RigEditorModel editor)
         bottom.Children.Add(cameras);
         stage.Children.Add(bottom);
 
-        var inspector = new EditorInspector(model, editor).Build();
+        var inspector = RightColumn();
         var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
@@ -78,6 +78,41 @@ public sealed class RigEditorView(AppModel model, RigEditorModel editor)
         };
         _root = root;
         return root;
+    }
+
+    const string PaneKey = "rigEditorPane";  // the right column: the inspector or the groups (remembered)
+
+    /// The right column: a switch at the top between the inspector for what is selected and the group table.
+    FrameworkElement RightColumn()
+    {
+        string[] panes = ["inspector", "groups"];
+        var pane = Defaults.Standard.String(PaneKey) == "groups" ? "groups" : "inspector";
+        var body = new ContentControl
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, IsTabStop = false,
+        };
+        FrameworkElement? inspector = null, groups = null;  // each built once, kept while the other is shown
+        void Show(string p) => body.Content = p == "groups"
+            ? groups ??= new GroupTable(model, editor).Build()
+            : inspector ??= new EditorInspector(model, editor).Build();
+        var picker = UI.Segmented(panes, pane, p => p == "groups" ? L("Groups") : L("Inspector"), p =>
+        {
+            Defaults.Standard.Set(PaneKey, p);
+            Show(p);
+        }).Tooltip(L("The inspector for what is selected, or the groups the show plays the lights in"));
+        picker.Margin = new Thickness(12, 8, 12, 8);
+        Show(pane);
+        var column = new Grid();
+        column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        column.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(body, 1);
+        column.Children.Add(picker);
+        column.Children.Add(body);
+        return new Border
+        {
+            Child = column, Background = Theme.Brush("LayerFillColorDefaultBrush"), BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1, 0, 0, 0), MinWidth = 300,
+        };
     }
 
     /// A shortcut over the whole editor; `inText: false`: not while typing in a field (it has its own undo).

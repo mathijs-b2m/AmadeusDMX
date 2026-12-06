@@ -94,7 +94,8 @@ def follow(groups: dict | None, main=_UNSET) -> None:
 
 
 def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
-    """Every group of lights on the rig: [{name, heads (a head group), cls, ids (fixture ids), lead, max}], the head
+    """Every group of lights on the rig: [{name, heads (a head group), cls, ids (fixture ids), auto (formed by where
+    they stand or what they are, not by hand), how (why, in words), lead, max}], the head
     groups first in their order (rig/groups.py), then the other lights. Fixtures not mounted on the rig are left out,
     and so is smoke (it isn't light)."""
     from amadeus.rig.groups import head_groups
@@ -109,8 +110,18 @@ def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
     for g in heads:
         ids = list(dict.fromkeys(fixture_of.get(e, e) for e in g["ids"]))
         taken |= set(ids)
-        out.append({"name": g["name"], "heads": True, "cls": g["cls"], "ids": ids})
+        out.append(
+            {
+                "name": g["name"],
+                "heads": True,
+                "cls": g["cls"],
+                "ids": ids,
+                "auto": g.get("auto", True),
+                "how": g.get("how", ""),
+            }
+        )
     rest: dict[str, list[str]] = {}
+    how_of: dict[str, str] = {}
     for f in rig["fixtures"]:
         if f["id"] in taken or f.get("_unplaced"):
             continue
@@ -122,9 +133,25 @@ def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
             continue
         name = f.get("group") or (UPLIGHTERS if is_uplight(rig, f) else KIND_GROUPS.get(kind, "pars"))
         rest.setdefault(name, []).append(f["id"])
+        how_of.setdefault(
+            name,
+            "Grouped by hand"
+            if f.get("group")
+            else ("Bars lighting a wall from beside it" if name == UPLIGHTERS else f"All {name} not grouped by hand"),
+        )
     names = {g["name"] for g in out}
     for name, ids in rest.items():
-        out.append({"name": name if name not in names else f"{name} (other)", "heads": False, "cls": "", "ids": ids})
+        hand = how_of[name] == "Grouped by hand"
+        out.append(
+            {
+                "name": name if name not in names else f"{name} (other)",
+                "heads": False,
+                "cls": "",
+                "ids": ids,
+                "auto": not hand,
+                "how": how_of[name],
+            }
+        )
     s = settings(rig)
     for g in out:
         g["lead"] = bool(g["heads"] and (s.get(g["name"], {}).get("lead") or g["cls"] == "lead"))

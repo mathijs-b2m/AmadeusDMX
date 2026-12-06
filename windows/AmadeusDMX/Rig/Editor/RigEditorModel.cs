@@ -728,6 +728,127 @@ public sealed class RigEditorModel : Observable, IStageEditing
         Change(n.Length == 0 ? L("Group Automatically") : L("Group as {0}", n), d => d.SetGroup(ids, n));
     }
 
+    // MARK: - the group table (GroupTable.cs)
+
+    IReadOnlyList<LightGroup> _lightGroups = [];
+    /// The groups of lights on the layout as it is now, saved or not (amadeus/rig/group_settings.py light_groups).
+    public IReadOnlyList<LightGroup> LightGroups { get => _lightGroups; private set => Set(ref _lightGroups, value); }
+    string? _groupsProblem;
+    public string? GroupsProblem { get => _groupsProblem; private set => Set(ref _groupsProblem, value); }
+
+    int _groupsAsked;
+
+    /// The groups asked of the engine for the layout as it is now (an answer to an older layout that comes later is dropped).
+    public async Task LoadGroups(IRigEditorHost host)
+    {
+        var asked = ++_groupsAsked;
+        if (SetName.Length == 0) { LightGroups = []; return; }
+        try
+        {
+            if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
+            var before = Doc.Clone();
+            var fresh = await host.Api.LayoutGroups(LayoutDict());
+            if (asked != _groupsAsked || !Same(Doc, before)) return;  // changed again meanwhile: the next load answers that
+            LightGroups = KeepPlaces(fresh, LightGroups);
+            GroupsProblem = null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            if (asked == _groupsAsked) GroupsProblem = Error(e);
+        }
+    }
+
+    /// The engine sorts groups by kind and place, and numbers automatic names in that order: after a move the table
+    /// would jump. Each group keeps the place of the one it shares most fixtures with (by name when even); a group
+    /// made new goes last.
+    public static IReadOnlyList<LightGroup> KeepPlaces(IReadOnlyList<LightGroup> fresh, IReadOnlyList<LightGroup> old)
+    {
+        if (old.Count == 0) return fresh;
+        int Place(LightGroup g)
+        {
+            var ids = g.Ids.ToHashSet();
+            int bestShared = 0, best = old.Count;
+            for (var i = 0; i < old.Count; i++)
+            {
+                var shared = old[i].Ids.Count(ids.Contains) * 2 + (old[i].Name == g.Name ? 1 : 0);
+                if (shared > bestShared) { bestShared = shared; best = i; }
+            }
+            return best;
+        }
+        return [.. fresh.Select((g, i) => (g, i, place: Place(g))).OrderBy(x => x.place).ThenBy(x => x.i).Select(x => x.g)];
+    }
+
+    /// A move shown in the table at once, before the engine has answered: the fixtures out of their groups, into
+    /// `name` (a group that isn't there yet goes last); a group left empty goes.
+    void ShowMove(IReadOnlySet<string> ids, string? name, bool heads)
+    {
+        var sorted = ids.Order(StringComparer.Ordinal).ToList();
+        var groups = LightGroups.Select(g => g with { Ids = [.. g.Ids.Where(id => !ids.Contains(id))] }).ToList();
+        if (name is not null)
+        {
+            var i = groups.FindIndex(g => g.Name == name);
+            if (i >= 0) groups[i] = groups[i] with { Ids = [.. groups[i].Ids, .. sorted] };
+            else groups.Add(new LightGroup(name, heads, sorted, Auto: false, How: L("Grouped by hand")));
+        }
+        LightGroups = [.. groups.Where(g => g.Ids.Count > 0)];
+    }
+
+    /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
+    /// one the whole group becomes one by hand under its name (else the engine would sort them back where they
+    /// stand). Heads and the other lights play in groups of their own kind.
+    public void Regroup(IEnumerable<string> ids, LightGroup g)
+    {
+        var moving = ids.Except(g.Ids).ToHashSet();
+        if (moving.Count == 0) return;
+        var heads = new Dictionary<string, bool>();
+        foreach (var grp in LightGroups)
+            foreach (var id in grp.Ids) heads.TryAdd(id, grp.Heads);
+        if (!moving.All(id => heads.TryGetValue(id, out var h) && h == g.Heads))
+        {
+            Message = g.Heads ? L("Only moving heads go in a group of heads") : L("Moving heads play in head groups, not with these lights");
+            return;
+        }
+        Change(L("Move to {0}", g.Name), d => d.SetGroup(g.Auto ? g.Ids.Union(moving).ToList() : moving, g.Name));
+        ShowMove(moving, g.Name, g.Heads);
+    }
+
+    /// Fixtures dropped on New Group: a group by hand of their own.
+    public void NewGroup(IEnumerable<string> ids)
+    {
+        var taken = LightGroups.Select(g => g.Name).Union(Doc.GroupNames).ToHashSet();
+        var name = Enumerable.Range(1, int.MaxValue - 1).Select(n => $"group {n}").First(n => !taken.Contains(n));
+        var list = ids.ToHashSet();
+        Change(L("New Group"), d => d.SetGroup(list, name));
+        var heads = LightGroups.FirstOrDefault(g => g.Ids.Any(list.Contains))?.Heads ?? true;
+        ShowMove(list, name, heads);
+    }
+
+    /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
+    public void RenameGroup(LightGroup g, string name)
+    {
+        var n = name.Trim();
+        if (n.Length == 0 || (n == g.Name && !g.Auto)) return;
+        Change(L("Rename Group"), d => d.SetGroup(g.Ids, n));
+        LightGroups = [.. LightGroups.Select(o => o.Name == g.Name ? o with { Name = n, Auto = false } : o)];
+    }
+
+    /// Fixtures back to being grouped by where they stand (the table's Automatic).
+    public void Ungroup(IEnumerable<string> ids)
+    {
+        var hand = ids.Where(id => Doc.Group(id) is not null).ToList();
+        if (hand.Count == 0) { Message = L("These are grouped automatically already"); return; }
+        SetGroup(hand, null);
+    }
+
+    /// The fixture the pointer is over in the table, lit a little on the stage.
+    public void Hover(string? fixture)
+    {
+        var key = fixture is null ? null : $"fixture:{fixture}";
+        if (key == _hovered) return;
+        _hovered = key;
+        Refresh();
+    }
+
     public void Attach(string id, string? trussID)
     {
         if (Doc.Trusses.FirstOrDefault(t => t.Id == trussID) is { IsCase: true } c && OnCaseNow(Doc, c, [id]).Count >= Truss.CaseMax)

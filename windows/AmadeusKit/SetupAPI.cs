@@ -83,14 +83,16 @@ public sealed record DirectorOption(string Value, string Label, bool Available, 
 }
 
 /// A group of lights on a rig (amadeus/rig/group_settings.py): a head group (where they hang, or a hand-made group) or
-/// the other lights by kind; whether it is the main character and its ceiling.
-public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> Ids, bool Lead, double Max)
+/// the other lights by kind; whether it is the main character and its ceiling. `Auto`: formed by where the lights
+/// stand or what they are (false: grouped by hand), and `How`, why, in words.
+public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> Ids, bool Lead = false, double Max = 1, bool Auto = true,
+                                string How = "")
 {
     public string Id => Name;
 
     public static LightGroup From(JsonElement c) =>
         new(J.Req(c, "name", J.String), J.Req(c, "heads", J.Bool), J.Req(c, "ids", J.ArrayOf(J.String)),
-            J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1);
+            J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1, J.Val(c, "auto", J.Bool) ?? true, J.Ref(c, "how", J.String) ?? "");
 }
 
 /// Something the show can be built around: the heads of one model, or a hand-made group.
@@ -250,6 +252,10 @@ public sealed class SetupAPI
     public Task SetMainCharacter(string rig, string set, string choice, CancellationToken ct = default) =>
         Post("api/main-character", new Dictionary<string, object> { ["choice"] = choice }, AnyObject,
              new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct: ct);
+
+    /// The groups of lights on a layout as the rig editor has it, saved or not, and how each was formed.
+    public Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout, CancellationToken ct = default) =>
+        Post("api/groups/layout", new { rig = layout }, c => J.Req(c, "groups", J.ArrayOf(LightGroup.From)), ct: ct);
 
     /// One group as the main character, or its ceiling (0.05..1), saved in the rig; a running show follows.
     public async Task SetLightGroup(string rig, string set, string name, bool? lead = null, double? max = null, CancellationToken ct = default)

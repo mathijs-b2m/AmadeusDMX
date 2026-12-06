@@ -64,6 +64,8 @@ public static class Symbols
         ["lamp.floor"] = "\uEA80", ["square"] = "\uE739", ["star.circle"] = "\uE734", ["star.circle.fill"] = "\uE735",
         // the groups panel
         ["star"] = "\uE734", ["star.fill"] = "\uE735", ["square.3.layers.3d"] = "\uE81E",
+        // the rig editor's group table
+        ["plus.rectangle.on.rectangle"] = "\uE8C8", ["ellipsis.circle"] = "\uE712",
     };
 
     public static string Glyph(string symbol) =>

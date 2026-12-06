@@ -603,6 +603,19 @@ def get_groups(req=None):
     return {"rig": getattr(req.show, "rig", ""), "groups": group_settings.light_groups(rig)}
 
 
+def layout_groups(req):
+    """{"rig": <combined dict>}: the groups of lights on a layout as the rig editor has it, saved or not (the editor's
+    group table): {"groups": [{name, heads, cls, ids, auto, how, lead, max}]}."""
+    from amadeus.rig import group_settings
+    from amadeus.rig.loader import load_rig_dict
+
+    try:
+        rig = load_rig_dict(req.body()["rig"])
+    except (OSError, ValueError, KeyError, TypeError, SystemExit) as e:
+        return {"groups": [], "problem": str(e)}
+    return {"groups": group_settings.light_groups(rig)}
+
+
 def set_groups(req):
     """{"name", "lead"?: bool, "max"?: 0.05..1}: one group's settings, saved in the rig; a running show follows."""
     from amadeus.rig import group_settings, store
@@ -691,4 +704,5 @@ POST = {
     "/api/limiter": set_limiter,
     "/api/groups": set_groups,
     "/api/main-character": set_main,
+    "/api/groups/layout": layout_groups,
 }
