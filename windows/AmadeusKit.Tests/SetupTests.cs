@@ -577,6 +577,34 @@ public class DJSourceWindowsTests
     }
 }
 
+public class LightGroupTests
+{
+    static LightGroup Decode(string json) => J.DecodeOrThrow(J.Utf8(json), LightGroup.From);
+
+    [Fact]
+    public void AGroupSaysWhetherItIsAutomaticAndWhy()
+    {
+        var g = Decode("""{"name": "front", "heads": true, "cls": "Head", "ids": ["h1", "h2"], "lead": true, "max": 0.6, "auto": false, "how": "grouped by hand"}""");
+        Assert.Equal("front", g.Name);
+        Assert.True(g.Heads);
+        Assert.Equal(["h1", "h2"], g.Ids);
+        Assert.True(g.Lead);
+        Assert.Equal(0.6, g.Max);
+        Assert.False(g.Auto);
+        Assert.Equal("grouped by hand", g.How);
+    }
+
+    [Fact]
+    public void AnOlderEnginesGroupIsAutomaticWithoutWords()
+    {
+        var g = Decode("""{"name": "pars", "heads": false, "ids": ["p1"]}""");
+        Assert.False(g.Lead);
+        Assert.Equal(1, g.Max);
+        Assert.True(g.Auto);
+        Assert.Equal("", g.How);
+    }
+}
+
 public class FavoritesTests
 {
     [Fact]

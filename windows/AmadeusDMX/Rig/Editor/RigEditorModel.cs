@@ -728,6 +728,79 @@ public sealed class RigEditorModel : Observable, IStageEditing
         Change(n.Length == 0 ? L("Group Automatically") : L("Group as {0}", n), d => d.SetGroup(ids, n));
     }
 
+    // MARK: - the group table (GroupTable.cs)
+
+    IReadOnlyList<LightGroup> _lightGroups = [];
+    /// The groups of lights on the layout as it is now, saved or not (amadeus/rig/group_settings.py light_groups).
+    public IReadOnlyList<LightGroup> LightGroups { get => _lightGroups; private set => Set(ref _lightGroups, value); }
+    string? _groupsProblem;
+    public string? GroupsProblem { get => _groupsProblem; private set => Set(ref _groupsProblem, value); }
+
+    int _groupsAsked;
+
+    /// The groups asked of the engine for the layout as it is now (an answer to an older layout that comes later is dropped).
+    public async Task LoadGroups(IRigEditorHost host)
+    {
+        var asked = ++_groupsAsked;
+        if (SetName.Length == 0) { LightGroups = []; return; }
+        try
+        {
+            if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
+            var groups = await host.Api.LayoutGroups(LayoutDict());
+            if (asked != _groupsAsked) return;
+            LightGroups = groups;
+            GroupsProblem = null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            if (asked == _groupsAsked) GroupsProblem = Error(e);
+        }
+    }
+
+    /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
+    /// one the whole group becomes one by hand under its name (else the engine would sort them back where they
+    /// stand). Heads and the other lights play in groups of their own kind.
+    public void Regroup(IEnumerable<string> ids, LightGroup g)
+    {
+        var moving = ids.Except(g.Ids).ToHashSet();
+        if (moving.Count == 0) return;
+        var heads = new Dictionary<string, bool>();
+        foreach (var grp in LightGroups)
+            foreach (var id in grp.Ids) heads.TryAdd(id, grp.Heads);
+        if (!moving.All(id => heads.TryGetValue(id, out var h) && h == g.Heads))
+        {
+            Message = g.Heads ? L("Only moving heads go in a group of heads") : L("Moving heads play in head groups, not with these lights");
+            return;
+        }
+        Change(L("Move to {0}", g.Name), d => d.SetGroup(g.Auto ? g.Ids.Union(moving).ToList() : moving, g.Name));
+    }
+
+    /// Fixtures dropped on New Group: a group by hand of their own.
+    public void NewGroup(IEnumerable<string> ids)
+    {
+        var taken = LightGroups.Select(g => g.Name).Union(Doc.GroupNames).ToHashSet();
+        var name = Enumerable.Range(1, int.MaxValue - 1).Select(n => $"group {n}").First(n => !taken.Contains(n));
+        var list = ids.ToList();
+        Change(L("New Group"), d => d.SetGroup(list, name));
+    }
+
+    /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
+    public void RenameGroup(LightGroup g, string name)
+    {
+        var n = name.Trim();
+        if (n.Length == 0 || (n == g.Name && !g.Auto)) return;
+        Change(L("Rename Group"), d => d.SetGroup(g.Ids, n));
+    }
+
+    /// The fixture the pointer is over in the table, lit a little on the stage.
+    public void Hover(string? fixture)
+    {
+        var key = fixture is null ? null : $"fixture:{fixture}";
+        if (key == _hovered) return;
+        _hovered = key;
+        Refresh();
+    }
+
     public void Attach(string id, string? trussID)
     {
         if (Doc.Trusses.FirstOrDefault(t => t.Id == trussID) is { IsCase: true } c && OnCaseNow(Doc, c, [id]).Count >= Truss.CaseMax)

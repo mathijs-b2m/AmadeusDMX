@@ -109,6 +109,15 @@ public sealed class FakeHost : IRigEditorHost, IRigEditorAPI
         return Task.CompletedTask;
     }
 
+    // the group table's groups
+    public LightGroup[] Groups = [];
+    public Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout)
+    {
+        Calls.Add("groups");
+        LastLayout = layout;
+        return Task.FromResult(Groups);
+    }
+
     // the drawings under the rig
     public Underlay[] UnderlayList = [];
     public Task<Underlay[]> Underlays(string rig)
@@ -687,6 +696,60 @@ public class RigEditorTests(ITestOutputHelper output)
         Assert.False(u.CanRedo);  // a new step forgets the redo
         u.Undo();
         Assert.Equal(14, e.Doc.Width);
+    }
+
+    [Fact]
+    public async Task TheGroupTableMovesFixturesBetweenGroupsAsUndoableChanges()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var host = new FakeHost
+        {
+            Groups =
+            [
+                new("front", true, ["sharpy1", "sharpy2"], How: "a row at one depth and height"),
+                new("back", true, ["sharpy3", "sharpy4"]),
+                new("pars", false, ["aura1", "aura2"]),
+            ],
+        };
+        await e.LoadGroups(host);
+        Assert.Equal(["groups"], host.Calls);
+        Assert.Equal(3, e.LightGroups.Count);
+        Assert.Null(e.GroupsProblem);
+        var front = e.LightGroups[0];
+
+        // into an automatic group: the whole group becomes one by hand under its name
+        e.Regroup(["sharpy3"], front);
+        Assert.Equal(["front", "front", "front", null], new[] { "sharpy1", "sharpy2", "sharpy3", "sharpy4" }.Select(e.Doc.Group));
+        Assert.Equal("Move to front", e.UndoManager!.UndoActionName);
+        e.UndoManager.Undo();
+        Assert.Null(e.Doc.Group("sharpy1"));
+
+        // into a group by hand: only the ones moved take its name
+        e.Regroup(["sharpy3"], front with { Auto = false });
+        Assert.Equal([null, null, "front", null], new[] { "sharpy1", "sharpy2", "sharpy3", "sharpy4" }.Select(e.Doc.Group));
+        e.UndoManager.Undo();
+
+        // heads and the other lights keep to groups of their own kind
+        e.Regroup(["aura1"], front);
+        Assert.Equal("Only moving heads go in a group of heads", e.Message);
+        e.Regroup(["sharpy1"], e.LightGroups[2]);
+        Assert.Equal("Moving heads play in head groups, not with these lights", e.Message);
+        Assert.Null(e.Doc.Group("aura1"));
+        Assert.Null(e.Doc.Group("sharpy1"));
+
+        // New Group: a free name; a rename keeps the name on the fixtures, also for an automatic group
+        e.NewGroup(["sharpy4"]);
+        Assert.Equal("group 1", e.Doc.Group("sharpy4"));
+        e.RenameGroup(e.LightGroups[1], "  upstage ");
+        Assert.Equal("upstage", e.Doc.Group("sharpy3"));
+        Assert.Equal("Rename Group", e.UndoManager.UndoActionName);
+
+        // the engine down: said, the groups kept
+        host.Up = false;
+        await e.LoadGroups(host);
+        Assert.Equal("The engine's setup service is not running.", e.GroupsProblem);
+        Assert.Equal(3, e.LightGroups.Count);
     }
 
     [Fact]
