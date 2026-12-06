@@ -18,7 +18,9 @@ def load_rig(source) -> dict:
     return load_rig_dict(json.loads(Path(source).read_text(encoding="utf-8")))
 
 
-def load_rig_dict(rig: dict) -> dict:
+def load_rig_dict(rig: dict, keep_unplaced: bool = False) -> dict:
+    """A set on a rig as the show reads it. A fixture not mounted on the rig never plays and is left out, unless
+    `keep_unplaced` (the light test and Identify: one waiting on the floor is still tried and named by hand)."""
     rig = json.loads(json.dumps(rig))  # private copy
     rig.setdefault("safety", {"max_flash_hz": 4.0, "master": 1.0})
     rig.setdefault("artnet", {"ip": "127.0.0.1", "port": 6454, "fps": 40})
@@ -32,7 +34,8 @@ def load_rig_dict(rig: dict) -> dict:
         print(f"⚠ patch problem: {problem}")
     if unpatched := [f["id"] for f in rig["fixtures"] if not fxlib.patched(f)]:
         print(f"⚠ no start address yet (visualiser only): {', '.join(unpatched)}")
-    if waiting := [f["id"] for f in rig["fixtures"] if f.get(UNPLACED)]:  # not mounted on this rig: never plays
+    waiting = [] if keep_unplaced else [f["id"] for f in rig["fixtures"] if f.get(UNPLACED)]
+    if waiting:  # not mounted on this rig: never plays
         print(f"  ⇢ not mounted on this rig, left out of the show: {', '.join(waiting)}")
         rig["fixtures"] = [f for f in rig["fixtures"] if not f.get(UNPLACED)]
     w = geometry.stage(rig)["width_m"]
