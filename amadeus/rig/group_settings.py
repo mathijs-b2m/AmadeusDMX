@@ -144,6 +144,9 @@ def current_choice(rig: dict) -> str:
     if mc:
         return f"model:{mc['model']}" if "model" in mc else f"group:{mc['group']}"
     legacy = sorted(n for n, s in settings(rig).items() if s["lead"])
+    if len(legacy) > 1 and rig.get("fixtures"):  # several stars from before: the first that names a group of heads
+        heads = {g["name"] for g in light_groups(rig) if g["heads"]}
+        legacy.sort(key=lambda n: n not in heads)
     return f"group:{legacy[0]}" if legacy else ""
 
 
