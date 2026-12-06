@@ -60,7 +60,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 16  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 17  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -250,6 +250,7 @@ class TimecodeMixin(LightshowMixin):
             [round(float(p), 3) for pos in self.head_pos for p in pos],
             round(self.tc_hz, 3),  # (the flash limits as the set and the app have them now)
             round(self.tc_gap, 4),
+            sorted(getattr(self, "lead_ids", ())),  # (the rig's main character: cast around it)
         ]
         return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:12]
 
@@ -383,7 +384,7 @@ class TimecodeMixin(LightshowMixin):
         self._tc_say(2, "casting the rig")
         fams = self._tc_beams(self.cine_sections)
         x_of = {e["id"]: float(e.get("x", 0.0)) for e in self.rig["elements"]}
-        roles = choreo.roles(sc, fams, x_of)
+        roles = choreo.roles(sc, fams, x_of, lead=set(getattr(self, "lead_ids", ())))
         sections = [(d.start, d.end, d.section) for d in self.plan]
         edges = self._tc_edges()
         loud = np.maximum(self.a.bands_db["mid"], self.a.bands_db["bass"])
@@ -697,7 +698,9 @@ class TimecodeMixin(LightshowMixin):
         if not groups or not any(p.wave for p in bars):
             return []
         n = len(groups)
-        walk = list(range(n)) + list(range(n - 2, 0, -1)) or [0]  # the lead moves across and back
+        mine = [g for g in roles.lead if g < n]  # (a main character: lit in every turn, the others join beside it)
+        rest = [g for g in range(n) if g not in mine] or list(range(n))
+        walk = rest + rest[-2:0:-1] or [0]  # the lead moves across and back
         turns: list[tuple[float, float, set[int], float, float]] = []  # (start, end, lit groups, level, bed)
         song = np.sort([p.rank for p in bars if p.wave])  # (how big a moment is: against the song itself)
 
@@ -717,7 +720,10 @@ class TimecodeMixin(LightshowMixin):
             big = share(float(np.mean([p.rank for p in run])))
             join = 1 + sum(big >= j for j in joins)
             lead = walk[q % len(walk)]
-            lit = set(sorted(range(n), key=lambda g: (abs(g - lead), g))[: min(join, n)])
+            if mine:  # the main character alone in the quietest turns; the others join it as the music swells
+                lit = set(mine) | set(sorted(rest, key=lambda g: (abs(g - lead), g))[: join - 1])
+            else:
+                lit = set(sorted(range(n), key=lambda g: (abs(g - lead), g))[: min(join, n)])
             lv = CALM_LEVEL[0] + (CALM_LEVEL[1] - CALM_LEVEL[0]) * big
             bed = beds[0] + (beds[1] - beds[0]) * big
             turns.append((a, run[-1].end, lit, lv, bed))
@@ -1001,7 +1007,9 @@ class TimecodeMixin(LightshowMixin):
         # 4. the melody, on the groups, as swells: a bowed or sung line is one light that fades in, holds while
         # it sounds and fades out, never a flash per note; its pitch picks the group (low outside, high in the
         # middle), and it moves to another group only once it has held on one a while
-        swells = self._tc_swells(sc, plan, groups, roles.pitch_range, dark, cols_of, count)
+        # (a main character on the rig: the melody is theirs, on their own groups)
+        sing = [groups[k] for k in roles.lead] or groups
+        swells = self._tc_swells(sc, plan, sing, roles.pitch_range, dark, cols_of, count)
         # 5. the chases: across the groups, there and back, in time; a build runs faster each quarter
         order = list(range(len(groups))) + list(range(len(groups) - 2, 0, -1))
         for p in plan:

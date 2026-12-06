@@ -74,6 +74,7 @@ MELODY_COVER = 0.12  # a melody that fills this much of a bar can be played (whe
 MELODY_FILLS = 0.25  # …and one that fills this much is played anyway (a riff, the hook)
 STEADY_KICK = 2  # kicks in a bar that make a steady beat under the melody
 MAX_GROUPS = 4
+LEAD_GROUPS = 2  # the main character plays in at most this many groups of its own
 MIRROR_TOL = 0.06  # a light's mirror image stands within this (share of the stage) of the mirrored place
 NARROW_DEG = 8.0  # heads this narrow (their tightest beam) play the hits…
 NARROW_SPAN = 1.5  # …and any within this much of the narrowest head's; wider ones carry the base
@@ -93,6 +94,7 @@ class Roles:
     groups: list[list[str]]  # the hit lights in groups: mirrored pairs from the outside in, element ids
     pitch_range: tuple[float, float] = (0.0, 1.0)  # the melody's notes (5th..95th percentile)
     white: list[int] = field(default_factory=list)  # wash families that can only show white (they join last)
+    lead: list[int] = field(default_factory=list)  # the main character's groups (indices into groups), first
 
 
 @dataclass
@@ -181,20 +183,26 @@ def mirrored_groups(
     return [[eid for pair in pairs[a:b] for eid in pair] for a, b in zip(cut, cut[1:])]
 
 
-def roles(score: Score, families: list[dict], x_of: dict[str, float]) -> Roles:
-    """Who carries the base and who plays: for the whole song."""
+def roles(score: Score, families: list[dict], x_of: dict[str, float], lead: set[str] = frozenset()) -> Roles:
+    """Who carries the base and who plays: for the whole song. `lead`: the main character's lights (the rig marks a
+    group of heads, rig/group_settings.py): they always play, never only carry the base, in groups of their own
+    that come first: the melody is theirs and calm music's waves are led by them."""
     real = [k for k, f in enumerate(families) if not f.get("line")]
     if not real:
         return Roles([], [], [])
     size = {k: sum(len(u) for u in families[k]["units"]) for k in real}
     heads = [k for k in real if families[k]["kind"] == "head"]
+    leads = [k for k in heads if any(i in lead for u in families[k]["units"] for i in u)]
     narrowest = min((families[k].get("beam_min", 25.0) for k in heads), default=25.0)
     # the hit lights: the narrowest heads (beams, spots); the wider heads and everything else carry the base
     beams = [k for k in heads if families[k].get("beam_min", 25.0) <= max(NARROW_DEG, NARROW_SPAN * narrowest)]
-    wash = [k for k in real if k not in beams]
+    wash = [k for k in real if k not in beams and k not in leads]
+    if not wash and any(k not in beams for k in leads):  # (only the main character was wide: it carries the base
+        wash = [k for k in leads if k not in beams]  # too, and plays over it; the beams stay beams)
+    beams += [k for k in leads if k not in beams]
     if not wash:  # beams only: the biggest family carries the base
         wash = [max(beams, key=lambda k: size[k])]
-        beams = [k for k in beams if k not in wash] or list(wash)
+        beams = [k for k in beams if k not in wash or k in leads] or list(wash)
     if not beams:  # no heads: the washes play the hits over their own base
         beams = list(wash)
     # the order they join in: colour first (the quiet parts are coloured, with room left for the heads), white-only
@@ -215,7 +223,15 @@ def roles(score: Score, families: list[dict], x_of: dict[str, float]) -> Roles:
     rng = (float(np.percentile(p, 5)), float(np.percentile(p, 95))) if len(p) else (0.0, 1.0)
     white = [k for k in wash if families[k].get("white")]
     fam_units = [[u for u in families[k]["units"] if all(i in x_of for i in u)] for k in playing]
-    return Roles(wash, beams, mirrored_groups(units, x_of=x_of, families=fam_units), rng, white)
+    leading = [k for k in playing if k in leads]
+    if not leading or len(leading) == len(playing):
+        return Roles(wash, beams, mirrored_groups(units, x_of=x_of, families=fam_units), rng, white)
+    # the main character in its own groups (mirrored pairs), first; the others as ever
+    mine = [fam_units[playing.index(k)] for k in leading]
+    rest = [fam_units[playing.index(k)] for k in playing if k not in leads]
+    lead_groups = mirrored_groups(line(leading), most=LEAD_GROUPS, x_of=x_of, families=mine)
+    others = mirrored_groups(line([k for k in playing if k not in leads]), x_of=x_of, families=rest)
+    return Roles(wash, beams, lead_groups + others, rng, white, list(range(len(lead_groups))))
 
 
 def kind_of(name: str) -> str:
