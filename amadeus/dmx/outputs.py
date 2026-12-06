@@ -34,7 +34,7 @@ import threading
 import time
 import uuid
 
-from amadeus.dmx import trace
+from amadeus.dmx import lamps, trace
 from amadeus.dmx.artnet import ArtNetSender, Reachability, held
 
 TYPES = ("artnet", "sacn", "enttec_pro", "enttec_open")
@@ -59,7 +59,11 @@ class Output:
     def _mine(self, universes: dict[int, bytes]) -> dict[int, bytes]:
         return universes if self.universes is None else {u: d for u, d in universes.items() if u in self.universes}
 
+    strike: lamps.Strike | None = None  # discharge lamps struck as the output starts (dmx/lamps.py)
+
     def send(self, universes: dict[int, bytes]):
+        if self.strike is not None and not self.strike.done:
+            universes = self.strike.apply(universes)
         if not self._paused():
             mine = self._mine(universes)
             trace.frame(mine)  # the DMX trace (dmx/trace.py): what really goes out, when it is switched on
@@ -414,6 +418,8 @@ class MultiOutput(Output):
         self.outputs = outputs
 
     def send(self, universes):
+        if self.strike is not None and not self.strike.done:
+            universes = self.strike.apply(universes)
         for o in self.outputs:
             o.send(universes)
 
@@ -444,6 +450,8 @@ def open_output(rig: dict, ip: str | None = None, owner: bool = False) -> Output
     specs = _specs(rig)
     outs = [_one(s, rig, ip, owner) for s in specs]
     out = outs[0] if len(outs) == 1 else MultiOutput(outs)
+    if not owner:  # the show's output (not the setup page's): it strikes the lamps as it starts
+        out.strike = lamps.Strike(rig)
     trace.describe(rig, out.describe())
     return out
 

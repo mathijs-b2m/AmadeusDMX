@@ -55,6 +55,11 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public static let carreSizes: [(Double, Double)] = [(3, 3), (4, 3), (4, 4), (6, 4)]
     public static let carreHeightM = 3.0
     public static let cornerClearM = 0.25
+    /// Flight cases as they are sold, length × depth × the lid's height (any other size works too), how many fixtures
+    /// one carries on its lid, and how far above the lid a fixture's centre is (as on the floor).
+    public static let caseSizes: [(Double, Double, Double)] = [(1.0, 0.6, 0.7), (1.2, 0.6, 0.9), (0.6, 0.6, 1.0)]
+    public static let caseMax = 2
+    public static let caseTop = 0.3
     /// Scaffold walls to start from, width × height (any other size works too).
     public static let scaffoldSizes: [(Double, Double)] = [(8, 5), (12, 7), (16, 9), (20, 11)]
 
@@ -137,6 +142,13 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
         return t
     }
 
+    /// A flight case on the floor, `length` × `depth`, its lid `height` above the floor.
+    public static func flightCase(id: String, length: Double, depth: Double, height: Double, xM: Double, yM: Double) -> Truss {
+        var t = Truss(id: id, lengthM: length, xM: xM, yM: yM, zM: height)
+        t.type = "case"; t.depthM = depth
+        return t
+    }
+
     /// A truss this far in front of the stage edge hangs over the crowd (amadeus/rig/trusses.py OVER_CROWD_M).
     public static let overCrowdM = 1.0
 
@@ -144,6 +156,7 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var lightAim: String? {
         if let aim, aim == "audience" || aim == "down" { return aim }
         if isScaffold { return "audience" }  // a wall: nothing to play behind it
+        if isCase { return nil }  // on the floor: plays like the floor heads
         return !vertical && yM >= Self.overCrowdM ? "down" : nil
     }
 
@@ -152,6 +165,17 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var isStand: Bool { (type == "bridge" || type == "tbar") && !vertical && !isLoop }
     /// A scaffold wall: tube, bays across and lifts up, standing on the floor.
     public var isScaffold: Bool { type == "scaffold" && !vertical && !isLoop }
+    /// A flight case on the floor: a riser for one or two fixtures standing on its lid.
+    public var isCase: Bool { type == "case" && !vertical && !isLoop }
+    public var caseDepth: Double { depthM ?? 0.6 }
+    /// Where on a case's lid a fixture dropped at `u` stands (amadeus/rig/trusses.py case_spot): in the middle when
+    /// alone, a quarter of the case from an end when it shares it (`others`: where the ones on it stand).
+    public func caseSpot(_ u: Double, others: [Double] = []) -> Double {
+        let q = lengthM / 4
+        guard let o = others.first else { return abs(u) < q / 2 ? 0 : (u < 0 ? -q : q) }
+        if abs(o) > 1e-3 { return o > 0 ? -q : q }
+        return u < 0 ? -q : q
+    }
     /// A bar fixtures clamp close to: a light stand's tube, or a ledger of a scaffold.
     /// A light stand whose bar is a triangle of deco truss.
     public var isDeco: Bool { isStand && bar == "deco" }

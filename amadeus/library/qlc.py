@@ -19,6 +19,7 @@ from functools import cache
 from pathlib import Path
 
 from amadeus import paths
+from amadeus.dmx import lamps
 from amadeus.library import beam_ranges, strobe
 from amadeus.library import fixtures as fxlib
 
@@ -28,7 +29,7 @@ FIXTURES_DIR = REPO_DIR / "resources" / "fixtures"
 REPO_URL = "https://github.com/mcallegari/qlcplus.git"
 RAW_URL = "https://raw.githubusercontent.com/mcallegari/qlcplus/master/resources/fixtures/{path}"
 NS = {"q": "http://www.qlcplus.org/FixtureDefinition"}
-CONVERTER_VERSION = 11
+CONVERTER_VERSION = 13
 
 PRESET_ATTR = {
     "IntensityMasterDimmer": "dimmer",
@@ -191,15 +192,61 @@ def _ranges(caps: list[dict]) -> list[tuple[int, int, str]]:
     return [(c["min"], c["max"], c["name"]) for c in caps]
 
 
+# a range that only opens: "Open", "Shutter open", "Max aperture", not "Opening pulse", "Open -> Closed" or
+# "Random open pulse"
+OPEN_ONLY = re.compile(r"\bopen\b|^\s*max\w*\.?\s+(?:aperture|diameter)\s*$", re.I)  # (an iris's widest)
+NOT_OPEN = re.compile(r"clos|puls|strob|random|shake|rotat|scroll|->|→", re.I)
+MISTAGGED = re.compile(r"puls|random|sync|(strob|flash).*(slow|fast)|(slow|fast).*(strob|flash)", re.I)
+# an iris closing over a range: open at its first value ("Open -> Closed", "Max. to min. diameter")
+IRIS_SWEEP = re.compile(
+    r"^\s*(?:open\w*|max\w*\.?(?:\s+(?:diameter|aperture))?)\s*(?:->|→|-|–|>|\bto\b)\s*(?:clos|min)", re.I
+)
+# a range running from open to closed (an iris): open at its first value
+OPEN_TO_CLOSED = re.compile(r"^\s*open\w*\s*(?:->|→|-|–|\bto\b)\s*clos", re.I)
+
+
 def _quiet_default(caps: list[dict], default: int) -> int:
     for c in caps:
-        if c["preset"] in QUIET_PRESETS or "open" in c["name"].lower() and "close" not in c["name"].lower():
+        quiet = c["preset"] in QUIET_PRESETS and not MISTAGGED.search(c["name"])  # (a strobe the library calls open)
+        if quiet or OPEN_ONLY.search(c["name"]) and not NOT_OPEN.search(c["name"]):
             return (c["min"] + c["max"]) // 2 if c["preset"] == "ShutterOpen" else c["min"]
+    for c in caps:
+        if OPEN_TO_CLOSED.search(c["name"]):
+            return c["min"]
     for c in caps:
         n = c["name"].lower()
         if "no function" in n or n in ("none", "off", "nothing"):
             return c["min"]
     return default
+
+
+MOTION = re.compile(r"pan|tilt|move|movement|motor|position|\bp/?t\b|vector", re.I)
+TRACKING = re.compile(
+    r"\s*(?:max\w*\s+speed\s*)?\(?(?:tracking(?:\s+mode)?|(?:effects?\s+|movement\s+)?in\s+real\s+time)\)?\s*", re.I
+)
+STOPPED = re.compile(r"\bstop\w*|no\s+rotation|no\s+function", re.I)
+
+
+def _speed_default(name: str, caps: list[dict], default: int) -> int:
+    """A speed channel the show doesn't play. One that turns something (a gobo, a barrel, an effect) stops it: a
+    turning held channel would spin all night. Else at full speed: plain tracking (the motors follow the DMX as fast
+    as they go, the engine times the moves itself) when it has it, else the fast end of its fast/slow range
+    ("Fast -> slow", "fast to slow", "slow - fast", …)."""
+    turning = re.compile(r"rotat|spin|revers|clockwise|effect", re.I)
+    turns = not MOTION.search(name) and (turning.search(name) or any(turning.search(c["name"]) for c in caps))
+    stop = next((c for c in caps if STOPPED.fullmatch(c["name"].strip()) or STOPPED.search(c["name"])), None)
+    if turns and stop:
+        return stop["min"]
+    index = next((c for c in caps if re.search(r"index|position|\d\s*-\s*360|°", c["name"], re.I)), None)
+    if turns and index:  # no stop, but a still angle
+        return index["min"]
+    track = next((c for c in caps if TRACKING.fullmatch(c["name"])), None)
+    if track:
+        return track["min"]
+    fast = next((c for c in caps if "fast" in c["name"].lower()), None)
+    if fast is None:
+        return default
+    return fast["min"] if strobe.FAST_FIRST.search(fast["name"]) else fast["max"]
 
 
 def _open_gobo(c: dict) -> bool:
@@ -213,14 +260,30 @@ def _gobo_image(c: dict) -> str:
     return "qlc/" + c["res"].rsplit(".", 1)[0] if c["res"] and "/" in c["res"] else ""
 
 
+CCW_WORDS = re.compile(r"\bccw\b|counter[\s-]*clockwise|anti[\s-]*clockwise|backward|reverse", re.I)
+CW_WORDS = re.compile(r"\bcw\b|clockwise|forward", re.I)
+SPEED_WORDS = re.compile(r"slow|fast", re.I)
+TURN_WORDS = re.compile(r"rotat|turn|spin", re.I)  # a turn that names no way round: the forward one
+
+
 def _rotation(caps: list[dict]) -> dict:
-    """A rotation's DMX ranges, always [slow, fast]: {range: clockwise, reverse: counter-clockwise}."""
+    """A rotation's DMX ranges, always [slow, fast]: {range: clockwise, reverse: counter-clockwise}. From the
+    library's presets, else from the ranges' names ("CW, slow -> fast", "CCW, fast -> slow")."""
     cw = next((c for c in caps if c["preset"].startswith("RotationClockwise")), None)
     ccw = next((c for c in caps if c["preset"].startswith("RotationCounterClockwise")), None)
     spin = {}
     for key, c in (("range", cw), ("reverse", ccw)):
         if c:
             spin[key] = [c["max"], c["min"]] if "FastToSlow" in c["preset"] else [c["min"], c["max"]]
+    if spin:
+        return spin
+    for c in caps:
+        n = c["name"]
+        if not SPEED_WORDS.search(n) or c["max"] - c["min"] < 8:
+            continue
+        key = "reverse" if CCW_WORDS.search(n) else "range" if CW_WORDS.search(n) or TURN_WORDS.search(n) else None
+        if key and key not in spin:
+            spin[key] = [c["max"], c["min"]] if strobe.FAST_FIRST.search(n) else [c["min"], c["max"]]
     return spin
 
 
@@ -309,8 +372,18 @@ def _classify(ch) -> dict:
         gobos = [c for c in caps if c["preset"] == "GoboMacro" and not _open_gobo(c)]
         open_c = next((c for c in caps if _open_gobo(c)), None)
         rot = [c for c in caps if "Rotation" in c["preset"]]
+        if (
+            not gobos
+            and not rot
+            and re.search(r"rotat|index", name, re.I)
+            and not re.search(r"gobo\s*\d", name, re.I)
+            and len(beam_ranges.gobo_words(_ranges(caps)).get("gobo", {}).get("gobo", [])) <= 1  # (no gobos named)
+        ):
+            rot = [c for c in caps if CW_WORDS.search(c["name"]) and SPEED_WORDS.search(c["name"])]  # by its words
         if not gobos and rot:  # turns the gobo in its slot (a rotating gobo wheel)
-            stop = next((c for c in caps if c["preset"] in ("RotationStop", "RotationIndexed")), None)
+            stop = next((c for c in caps if c["preset"] in ("RotationStop", "RotationIndexed")), None) or next(
+                (c for c in caps if STOPPED.search(c["name"])), None
+            )
             return {
                 "attr": "gobo_rotation",
                 "default": stop["min"] if stop else _quiet_default(caps, default),
@@ -358,8 +431,7 @@ def _classify(ch) -> dict:
             "_words": on is None,
         }
     if group == "Speed":  # pan/tilt speed: run the motors at full speed, the engine times the moves itself
-        fast = next((c for c in caps if "fast" in c["name"].lower()), None)
-        v = default if fast is None else fast["min"] if "fast to slow" in fast["name"].lower() else fast["max"]
+        v = _speed_default(name, caps, default)
         return {"attr": re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "speed", "default": v}
     if (
         group in ("Beam", "Effect")
@@ -376,6 +448,10 @@ def _classify(ch) -> dict:
         }
     if group == "Shutter":
         return {"attr": "shutter", "default": _quiet_default(caps, default)}
+    if re.search(r"\biris\b", name, re.I) and not re.search(r"fine|lsb|macro|speed|time|function", name, re.I):
+        sweep = next((c for c in caps if IRIS_SWEEP.search(c["name"])), None)
+        if sweep and sweep["max"] - sweep["min"] >= 16:  # open at its first value, closing towards its last
+            return {"attr": "iris", "open": sweep["min"], "closed": sweep["max"]}
     if group in ("Beam", "Effect") and re.search(r"barrel|roll|^rotat", name, re.I) and (roll := _roll(caps)):
         return roll
     attr = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "channel"
@@ -390,6 +466,23 @@ def _gobo_wheels(specs: list[dict]) -> dict | None:
     if any(s["attr"] == "gobo_rotation" and s.get("_rot") for s in specs):
         return next((w for w in wheels if w["_rotating"]), wheels[0] if wheels else None)
     return wheels[0] if wheels else None
+
+
+TURNING_GOBO = re.compile(r"continuous|rotat|rotating|turning|spin", re.I)
+
+
+def _split_turning(spec: dict) -> tuple[list[int], list[int]]:
+    """A wheel's gobos as (still, set to turn): a wheel that lists each gobo twice, once indexed and once set to turn
+    ("Gobo 1 - Indexed", "Gobo 1 - Continuous Rotation"), plays the first as a still gobo and the second rotating.
+    Any other: all still, none set apart."""
+    names = spec.get("_gobo_names") or []
+    if len(names) != len(spec["_gobos"]):
+        return list(range(len(spec["_gobos"]))), []
+    turning = [k for k, n in enumerate(names) if TURNING_GOBO.search(n)]
+    still = [k for k in range(len(names)) if k not in turning]
+    if not turning or len(turning) != len(still):
+        return list(range(len(names))), []
+    return still, turning
 
 
 def _rot_fx(rot: dict) -> dict:
@@ -454,6 +547,9 @@ def convert(rel: str) -> dict:
             spec = _classify(ch) if ch is not None else {"attr": "unused", "default": 0}
             if ch is not None:
                 strobe.mark(spec, _strobe_ranges(ch))
+                strike = lamps.lamp_on_value(_ranges(_caps(ch))) if not dark else None
+                if strike is not None and "default" in spec:  # a discharge lamp: struck as the show starts
+                    spec["lamp_on"] = strike
             if dark and ch is not None:
                 caps = [(c["min"], c["name"]) for c in _caps(ch)]
                 spec = {"attr": spec["attr"]}  # held at its off value
@@ -471,18 +567,36 @@ def convert(rel: str) -> dict:
             if spec.get("_slots"):
                 wheel_slots = wheel_slots or spec["_slots"]
             if spec is wheel:
-                beam_fx["gobo"] = {"gobo": spec["_gobos"]}
-                gobo_names = gobo_names or spec["_gobo_names"]
-                images.setdefault("gobo", spec["_gobo_images"])
+                still, turning = _split_turning(spec)
+                beam_fx["gobo"] = {"gobo": [spec["_gobos"][k] for k in still]}
+                gobo_names = gobo_names or [spec["_gobo_names"][k] for k in still if k < len(spec["_gobo_names"])]
+                images.setdefault("gobo", [spec["_gobo_images"][k] for k in still if k < len(spec["_gobo_images"])])
                 if spec.get("_shake"):
                     beam_fx["gobo_shake"] = {"gobo": spec["_shake"]}
                     images.setdefault("gobo_shake", spec["_shake_images"])
                 if spec.get("_spin"):
                     beam_fx["gobo_spin"] = {"gobo": {"range": spec["_spin"][0]}}
                 rot = next((r for r in specs if r["attr"] == "gobo_rotation" and r.get("_rot")), None)
-                if rot and (spec["_rotating"] or sum(1 for r in specs if r["attr"] == "gobo") == 1):
-                    beam_fx["gobo_rotate"] = {"gobo": spec["_gobos"], "gobo_rotation": _rot_fx(rot["_rot"])}
-                    images.setdefault("gobo_rotate", spec["_gobo_images"])
+                if rot and (spec["_rotating"] or turning or sum(1 for r in specs if r["attr"] == "gobo") == 1):
+                    pick = turning or still  # (a gobo the wheel sets to turn, when it says so)
+                    beam_fx["gobo_rotate"] = {
+                        "gobo": [spec["_gobos"][k] for k in pick],
+                        "gobo_rotation": _rot_fx(rot["_rot"]),
+                    }
+                    images.setdefault(
+                        "gobo_rotate", [spec["_gobo_images"][k] for k in pick if k < len(spec["_gobo_images"])]
+                    )
+            elif (
+                spec["attr"] == "gobo" and wheel and not spec.get("_words") and all(c["attr"] != "gobo2" for c in chans)
+            ):
+                # a second wheel of named gobos: a texture the show lays over the first wheel's gobo (State.layer)
+                firsts = list(dict.fromkeys(spec["_gobo_names"]))
+                values = [spec["_gobos"][spec["_gobo_names"].index(n)] for n in firsts]
+                if len(values) >= 2:
+                    beam_fx["gobo2"] = {"gobo2": values}
+                    spec = {"attr": "gobo2", "default": spec["default"]}
+                else:
+                    spec = {"attr": "gobo_wheel", "default": spec["default"]}
             elif spec["attr"] == "gobo":  # another wheel: left open
                 spec = {"attr": "gobo_wheel", "default": spec["default"]}
             if spec["attr"] == "prism" and spec.get("_on") is not None and not (spec["_words"] and "prism" in beam_fx):

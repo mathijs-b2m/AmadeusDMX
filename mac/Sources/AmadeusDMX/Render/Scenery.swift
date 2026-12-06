@@ -160,6 +160,8 @@ struct Scenery {
                     lightStand(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6 : hov ? 0.3 : 0)
                 } else if t.isScaffold {
                     scaffold(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6 : hov ? 0.3 : 0)
+                } else if t.isCase {
+                    flightCase(t, tint: sel ? pick : hov ? lit : nil, emissive: sel ? 0.6 : hov ? 0.3 : 0)
                 } else {
                     trussBeam(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6 : hov ? 0.3 : 0)
                 }
@@ -343,6 +345,31 @@ struct Scenery {
         var m = MeshBuilder()
         m.cylinder((a + b) / 2, simd_normalize(b - a), radius: 0.016, length: simd_length(b - a), color, emissive: emissive, segments: 5)
         vertices += m.v
+    }
+
+    /// A flight case on the floor: a black box up to its lid, aluminium edges and ball corners (`tint`: selected or
+    /// hovered).
+    private mutating func flightCase(_ t: Truss, tint: SIMD3<Float>?, emissive: Float) {
+        let L = Float(t.lengthM), D = Float(t.caseDepth), H = Float(t.zM), r = Float(t.rotDeg) * .pi / 180
+        let ex = SIMD3<Float>(cos(r), sin(r), 0), ey = SIMD3<Float>(-sin(r), cos(r), 0), ez = SIMD3<Float>(0, 0, 1)
+        let c = SIMD3<Float>(Float(t.xM), Float(t.yM), H / 2)
+        let body: SIMD3<Float> = tint.map { $0 * 0.45 } ?? [0.07, 0.07, 0.08]
+        let metal: SIMD3<Float> = tint ?? [0.55, 0.57, 0.6]
+        orientedBox(c, ex, ez, [L - 0.02, D - 0.02, H - 0.02], body, emissive: emissive * 0.5)
+        let e: Float = 0.025  // the aluminium angle along every edge
+        for i: Float in [-1, 1] {
+            for j: Float in [-1, 1] {
+                orientedBox(c + ex * (i * L / 2) + ey * (j * D / 2), ex, ez, [e, e, H], metal, emissive: emissive)
+                orientedBox(c + ey * (j * D / 2) + ez * (i * H / 2), ex, ez, [L, e, e], metal, emissive: emissive)
+                orientedBox(c + ex * (j * L / 2) + ez * (i * H / 2), ex, ez, [e, D, e], metal, emissive: emissive)
+            }
+        }
+        for i: Float in [-1, 1] {  // the lid's ball corners
+            for j: Float in [-1, 1] {
+                orientedBox(c + ex * (i * L / 2) + ey * (j * D / 2) + ez * (H / 2), ex, ez, [0.05, 0.05, 0.05], metal,
+                            emissive: emissive)
+            }
+        }
     }
 
     /// A light stand: its bar (a 40 mm tube, or a triangle of deco truss) and a tripod under each end of a bridge, under the middle of a T-bar,

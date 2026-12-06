@@ -82,6 +82,17 @@ public sealed record DirectorOption(string Value, string Label, bool Available, 
         new(J.Req(c, "value", J.String), J.Req(c, "label", J.String), J.Req(c, "available", J.Bool), J.Ref(c, "note", J.String));
 }
 
+/// A group of lights on a rig (amadeus/rig/group_settings.py): a head group (where they hang, or a hand-made group) or
+/// the other lights by kind; whether it is the main character and its ceiling.
+public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> Ids, bool Lead, double Max)
+{
+    public string Id => Name;
+
+    public static LightGroup From(JsonElement c) =>
+        new(J.Req(c, "name", J.String), J.Req(c, "heads", J.Bool), J.Req(c, "ids", J.ArrayOf(J.String)),
+            J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1);
+}
+
 public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error)
 {
     public static SaveResult From(JsonElement c) =>
@@ -218,6 +229,19 @@ public sealed class SetupAPI
     /// USB DMX interfaces plugged into this computer (probed for the DMX USB Pro protocol).
     public Task<USBInterface[]> UsbInterfaces(CancellationToken ct = default) =>
         Get("api/outputs", c => J.Req(c, "usb", J.ArrayOf(USBInterface.From)), ct: ct);
+
+    /// The rig's groups of lights and what is set for each.
+    public Task<LightGroup[]> LightGroups(string rig, string set, CancellationToken ct = default) =>
+        Get("api/groups", c => J.Req(c, "groups", J.ArrayOf(LightGroup.From)), new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct);
+
+    /// One group as the main character, or its ceiling (0.05..1), saved in the rig; a running show follows.
+    public async Task SetLightGroup(string rig, string set, string name, bool? lead = null, double? max = null, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object> { ["name"] = name };
+        if (lead is { } l) body["lead"] = l;
+        if (max is { } m) body["max"] = m;
+        await Post("api/groups", body, AnyObject, new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct: ct);
+    }
 
     public Task<DirectorOption[]> Directors(CancellationToken ct = default) => Get("api/directors", J.ArrayOf(DirectorOption.From), ct: ct);
 

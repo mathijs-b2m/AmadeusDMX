@@ -9,6 +9,7 @@ is used by the simulated node to show what a real fixture would do.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 import re
@@ -192,6 +193,8 @@ def library() -> dict[str, dict]:
             d["key"] = f"{path.parent.name}/{path.stem}"
             _strobes_from_catalogue(d)
             _wheels_from_catalogue(d)
+            _holds_from_catalogue(d)
+            _turning_from_catalogue(d)
             _beam_fx_from_ranges(d)
             lib[d["key"]] = d
     return lib
@@ -243,6 +246,77 @@ def _wheels_from_catalogue(d: dict):
             own[fx] = entry
     if fresh.get("gobo_names") and not d.get("gobo_names"):
         d["gobo_names"] = fresh["gobo_names"]
+
+
+HOLDS_12 = shadow.CATALOG_DIR / "qlc-holds-12.json.gz"
+
+
+@cache
+def _holds_12() -> dict:
+    """The held values QLC+ converter 12 changed: {qlc key: {mode: {channel index: [before, now]}}}."""
+    try:
+        return json.loads(gzip.decompress(HOLDS_12.read_bytes()))["fixtures"]
+    except OSError:
+        return {}
+
+
+def _holds_from_catalogue(d: dict):
+    """A QLC+ fixture added before converter 12 holds its unplayed channels where converter 12 does: a speed channel
+    at tracking (not its slowest vector speed), an iris, frost or shutter open (not pulsing), a turning effect
+    stopped. Only a channel still at converter 11's value changes: one set by hand keeps its own."""
+    if "qlc" not in d or d["qlc"].get("converter", 0) >= 12:
+        return
+    table = _holds_12().get(d["qlc"].get("key", ""), {})
+    for mode, changes in table.items():
+        chans = d.get("modes", {}).get(mode, [])
+        for i, (before, now) in changes.items():
+            c = chans[int(i)] if int(i) < len(chans) else {}
+            if c.get("default") == before:
+                c["default"] = now
+
+
+PLAYED_13 = ("gobo_rotation", "gobo2", "iris")  # channels QLC+ converter 13 plays that it held before
+
+
+def _turning_from_catalogue(d: dict):
+    """A QLC+ fixture added before converter 13 gets what that converter reads more: its lamp's "lamp on" (struck as
+    the show starts, dmx/lamps.py), a gobo rotation channel named
+    only in words (gobo_rotate), a second gobo wheel (gobo2, a texture over the first), an iris the show narrows, and
+    a wheel that lists each gobo still and turning plays them so. Modes mapped by hand or read from a manual keep
+    their channels; its other beam effects stay its own."""
+    if "qlc" not in d or d["qlc"].get("converter", 0) >= 13:
+        return
+    fresh = shadow.get(f"qlc:{d['qlc'].get('key', '')}") or {}
+    if not fresh:
+        return
+    own_modes = set(d.get("mapped", {}).get("modes", [])) | set(d.get("manual", {}).get("channels", {}))
+    for mode, chans in d.get("modes", {}).items():
+        new = fresh.get("modes", {}).get(mode, [])
+        if len(new) != len(chans) or mode in own_modes:
+            continue
+        for k, (c, n) in enumerate(zip(chans, new, strict=False)):
+            fresh_one = all(x["attr"] != n["attr"] for x in chans if x is not c)  # (one of its kind in the mode)
+            if n["attr"] in PLAYED_13 and "default" in c and fresh_one and (c["attr"] != n["attr"] or "closed" in n):
+                chans[k] = dict(n)
+            elif "lamp_on" in n and c["attr"] == n["attr"]:  # a lamp to strike (dmx/lamps.py)
+                c["lamp_on"] = n["lamp_on"]
+    own = d.setdefault("beam_fx", {"open": {}})
+    table = fresh.get("beam_fx", {})
+    still = table.get("gobo", {}).get("gobo")
+    if "gobo_rotate" in table and "gobo_rotate" not in own and still and own.get("gobo", {}).get("gobo") != still:
+        mine = own.get("gobo", {}).get("gobo", [])
+        if set(still) <= set(mine) or len(mine) == 2 * len(still):  # (its list held each gobo twice)
+            own["gobo"] = dict(table["gobo"])
+            if fresh.get("gobo_names"):
+                d["gobo_names"] = fresh["gobo_names"]
+    for fx in ("gobo_rotate", "gobo2"):
+        if fx in table and fx not in own:
+            own[fx] = table[fx]
+    spin, mine = table.get("prism_spin", {}).get("prism"), own.get("prism_spin", {}).get("prism")
+    same = isinstance(spin, dict) and isinstance(mine, dict)
+    same = same and all(sorted(spin.get(k, [])) == sorted(mine.get(k, [])) for k in set(spin) | set(mine))
+    if same and spin != mine:  # the same ranges, a turn read the wrong way round before
+        own["prism_spin"] = {"prism": spin}
 
 
 def _beam_fx_from_ranges(d: dict):
@@ -743,7 +817,8 @@ _PLANS: dict[tuple[int, int], tuple] = {}
 # what a channel plays, decided once from its definition (in patch's order of precedence, after the live strobe
 # and beam-effect values)
 (_ROLL, _FOG, _FAN, _UV, _DEFAULT, _PAN, _PAN_F, _CELL_TILT, _TILT, _TILT_F, _CELL_DIM, _DIM, _DIM_F, _CMY, _RGB,
- _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _PARTY_LASER, _ZERO) = range(22)  # fmt: skip
+ _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _PARTY_LASER, _ZERO, _IRIS) = range(23)  # fmt: skip
+IRIS_TIGHTEST = 0.75  # the most the show closes an iris (State.iris 1): a narrow beam, never a closed one
 
 
 def _op(c: dict, defn: dict, blacklight: bool) -> int:
@@ -786,6 +861,8 @@ def _op(c: dict, defn: dict, blacklight: bool) -> int:
         return _RING
     if a == "zoom" and "tight" in c:
         return _ZOOM
+    if a == "iris" and "closed" in c:
+        return _IRIS
     if a.startswith("laser_") and "laser" in defn:
         return _LASER
     if a == PARTY_LASER:
@@ -896,6 +973,12 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
             overrides[attr] = round(lo + (hi - lo) * min(max(getattr(first, "fx_speed", 0.5), 0.0), 1.0))
         else:
             overrides[attr] = val
+    layer = getattr(first, "layer", "")  # a texture from another wheel over the effect (State.layer)
+    if layer and shown != "open":
+        entry = defn.get("beam_fx", {}).get(layer, {})
+        if isinstance(entry, dict) and set(entry) <= {c["attr"] for c in chans}:
+            for attr, val in entry.items():
+                overrides[attr] = val[getattr(first, "gobo", 0) % len(val)] if isinstance(val, list) else val
 
     for off, op, c, a, head, lens in ops:
         addr = base + off
@@ -947,6 +1030,9 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
             mx = max(s.r, s.g, s.b) + s.white
             base_c = (s.r if a == "cyan" else s.g if a == "magenta" else s.b) + s.white
             v = 0 if mx < 1e-6 else round(min(max(1 - base_c / mx, 0), 1) * 255)
+        elif op == _IRIS:  # open, closing towards IRIS_TIGHTEST as the show narrows the beam
+            shut = min(max(getattr(s, "iris", 0.0), 0.0), 1.0) * IRIS_TIGHTEST
+            v = round(c["open"] + (c["closed"] - c["open"]) * shut)
         elif op == _ZOOM:  # the show's zoom between the lens's tightest and widest
             v = round(c["tight"] + (c["wide"] - c["tight"]) * zoom_of(s))
         elif op == _ROLL:  # a bee eye's barrel roll

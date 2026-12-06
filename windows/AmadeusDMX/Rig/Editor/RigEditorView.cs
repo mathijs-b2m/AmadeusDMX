@@ -185,6 +185,10 @@ public sealed class RigEditorView(AppModel model, RigEditorModel editor)
             UI.Note(L("Tower")),
             .. TowerLengths.Select(l => UI.Item(L("{0} m tower", (int)l), () => editor.AddTruss(l, vertical: true))),
             UI.Separator(),
+            UI.Note(L("Flight case (one or two heads on its lid)")),
+            .. Truss.CaseSizes.Select(c => UI.Item(L("Flight case {0} × {1} m, {2} m high", Strings.Number(c.L, "0.##"), Strings.Number(c.D, "0.##"),
+                                                     Strings.Number(c.H, "0.##")), () => editor.AddCase(c.L, c.D, c.H))),
+            UI.Separator(),
             UI.Note(L("Light stands (bar on tripods)")),
             .. Truss.StandPresets.Select(p => UI.Item(p.Title, () => editor.AddStand(p))),
         ])).Tooltip(L("Add a truss or a tower")));

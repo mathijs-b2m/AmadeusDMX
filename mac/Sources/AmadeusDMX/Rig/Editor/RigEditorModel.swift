@@ -281,6 +281,18 @@ final class RigEditorModel: StageEditing {
         selection = .truss(t.id)
     }
 
+    /// A flight case on the stage floor, as a riser for one or two heads: in pairs left and right of the booth, each
+    /// next pair further out.
+    func addCase(length: Double, depth: Double, height: Double) {
+        let W = doc.width, n = doc.trusses.filter(\.isCase).count
+        let x = n % 2 == 0 ? W * (0.3 - 0.12 * Double(n / 2)) : W * (0.7 + 0.12 * Double(n / 2))
+        var t = Truss.flightCase(id: newTrussID("case"), length: length, depth: depth, height: height,
+                                 xM: max(length / 2, min(W - length / 2, x)), yM: -0.6)
+        t.zM += doc.stage.ground(x: t.xM / W, yM: t.yM)  // on a raised stage: on its deck
+        change("Add Flight Case") { $0.trusses.append(t) }
+        selection = .truss(t.id)
+    }
+
     /// A round truss (a circle, or a half circle opening towards the audience) over the middle of the stage.
     func addRing(diameter: Double, arc: Double = 360) {
         let W = doc.width
@@ -343,6 +355,14 @@ final class RigEditorModel: StageEditing {
             return
         }
         f.trussLift = nil
+        if t.isCase {  // standing on its lid, never off its ends
+            let u = max(-t.lengthM / 2 + 0.1, min(t.lengthM / 2 - 0.1, u)), p = t.point(u)
+            f.truss = t.id; f.trussPos = u; f.waiting = false
+            f.side = "top"; f.mount = "stand"; f.mountRoll = nil
+            f.rotDeg = t.rotDeg
+            f.x = p.x / width; f.yM = p.y; f.zM = p.z + Truss.caseTop
+            return
+        }
         var u = u
         if t.isClosed { u = t.wrapped(u) }  // round the loop: past one end is the other
         if t.isCarre { u = t.carreClear(u) }  // not on a corner
@@ -457,6 +477,11 @@ final class RigEditorModel: StageEditing {
 
     func attach(_ id: String, to trussID: String?) {
         let stage = doc.stage
+        if let t = doc.trusses.first(where: { $0.id == trussID }), t.isCase,
+           Self.onCaseNow(doc, t, except: [id]).count >= Truss.caseMax {
+            message = "\(t.id) carries two fixtures already"
+            return
+        }
         updateFixture(id, trussID == nil ? "Take Off Truss" : "Put on Truss") { f in
             if let trussID {
                 f.truss = trussID
@@ -497,8 +522,10 @@ final class RigEditorModel: StageEditing {
 
     /// Fixtures in a row along a truss, centred as near `u` as there is room (or one above the other on a tower),
     /// `spacing` apart, clear of the fixtures already on that side of the truss.
+    @discardableResult
     private static func arrange(_ d: inout RigDocument, _ ids: [String], on t: Truss, at u: Double, side: String?,
-                                width: (PlacedFixture) -> Double) {
+                                width: (PlacedFixture) -> Double) -> [String] {
+        if t.isCase { return onCase(&d, ids, t, at: u) }
         let n = Double(ids.count)
         let own = ids.compactMap { id in d.fixtures.first { $0.id == id } }.map(width).max() ?? 0.4
         let gap = t.isStand ? standGap : 0.15
@@ -530,6 +557,27 @@ final class RigEditorModel: StageEditing {
             }
             place(&d.fixtures[i], on: t, at: start + step * Double(k), width: d.width)
         }
+        return []
+    }
+
+    /// Where the fixtures already on a flight case (not `except`) stand on its lid.
+    static func onCaseNow(_ d: RigDocument, _ t: Truss, except: Set<String> = []) -> [Double] {
+        d.fixtures.filter { $0.truss == t.id && !except.contains($0.id) }.map { $0.trussPos ?? 0 }
+    }
+
+    /// Fixtures onto a flight case: as many as it has room for (two at most), one in the middle, two side by side.
+    /// Returns the ones it had no room for (they stay where they were).
+    @discardableResult
+    private static func onCase(_ d: inout RigDocument, _ ids: [String], _ t: Truss, at u: Double) -> [String] {
+        let others = onCaseNow(d, t, except: Set(ids))
+        let take = Array(ids.prefix(max(0, Truss.caseMax - others.count)))
+        let spots: [Double] = take.count == 2 ? [-t.lengthM / 4, t.lengthM / 4]
+            : take.count == 1 ? [t.caseSpot(u, others: others)] : []
+        for (id, spot) in zip(take, spots) {
+            guard let i = d.fixtures.firstIndex(where: { $0.id == id }) else { continue }
+            place(&d.fixtures[i], on: t, at: spot, width: d.width)
+        }
+        return Array(ids.dropFirst(take.count))
     }
 
     /// Fixtures in a row on the floor around a point, left to right.
@@ -562,7 +610,7 @@ final class RigEditorModel: StageEditing {
                 var f = PlacedFixture(id: id, key: key, mode: mode, universe: 1, address: nil, mount: "floor",
                                       x: (Double(k) + 1) / Double(count + 1), yM: -0.6, zM: 0.25 + d.stage.deckM, rotDeg: 0, aim: nil,
                                       truss: nil, trussPos: nil)
-                if let t = truss {
+                if let t = truss, !t.isCase {
                     let span = t.vertical ? t.lengthM : t.lengthM * 0.9
                     let pos = t.vertical ? span * (Double(k) + 1) / Double(count + 1)
                         : -span / 2 + span * (Double(k) + 0.5) / Double(count)
@@ -571,6 +619,7 @@ final class RigEditorModel: StageEditing {
                 }
                 d.fixtures.append(f)
             }
+            if let t = truss, t.isCase { Self.onCase(&d, newIDs, t, at: 0) }  // as many as it has room for
         }
     }
 
@@ -1524,6 +1573,9 @@ final class RigEditorModel: StageEditing {
                     !t.isScaffold && (t.vertical ? g.grab.z <= t.zM + t.lengthM / 2 + 0.5 : abs(t.zM - g.grab.z) < 0.6)
                 }.map { ($0, $0.project(p2)) }.filter { $0.1.distance < 0.9 }.min { $0.1.distance < $1.1.distance }.map { ($0.0, $0.1.u) }
             }
+            // a full flight case takes no more (one already on it may move about on it)
+            if let c = near?.0, c.isCase, f.truss != c.id,
+               Self.onCaseNow(doc, c, except: Set([id] + group)).count + 1 + group.count > Truss.caseMax { near = nil }
             let target0 = dropTarget
             dropTarget = snap || !free ? near?.0.id : nil
             if dropTarget != target0 { refresh() }
@@ -1531,6 +1583,7 @@ final class RigEditorModel: StageEditing {
                 var u = tr.vertical ? (towerU ?? (f.truss == tr.id ? (f.trussPos ?? 1) : min(tr.lengthM - 0.3, 1.0))) : nu
                 if tr.vertical && snapOn { u = (u / grid).rounded() * grid }
                 if snapOn && !tr.vertical { u = (u / grid).rounded() * grid }
+                if tr.isCase { u = tr.caseSpot(u, others: Self.onCaseNow(doc, tr, except: Set([id] + group))) }
                 if f.truss != tr.id && f.mount == "floor" { f.mount = "hang"; f.side = nil }
                 if tr.vertical {  // dragged off one side of the tower: onto that face (on top stays on top)
                     let off = p2 - SIMD2(tr.xM, tr.yM)
@@ -1696,7 +1749,11 @@ final class RigEditorModel: StageEditing {
                 if t.isScaffold {  // onto the ledger it was dropped on
                     for k in doc.fixtures.indices where ids.contains(doc.fixtures[k].id) { doc.fixtures[k].trussLift = t.nearestLift(z) }
                 }
-                Self.arrange(&doc, ids, on: t, at: u, side: nil, width: housingWidth)
+                let left = Self.arrange(&doc, ids, on: t, at: u, side: nil, width: housingWidth)
+                if !left.isEmpty {  // a full flight case: the rest on the floor in front of it
+                    let n = t.normal * (t.caseDepth / 2 + 0.4)
+                    Self.lineUp(&doc, left, at: SIMD2(t.xM + n.x, t.yM + n.y))
+                }
                 Self.lineUpWaiting(&doc)
             }
         } else {

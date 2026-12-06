@@ -116,6 +116,7 @@ public sealed partial class MainWindow : Window
             new StatusPill(_model).Build(),
             UI.Spacer(),
             new LimiterButton(_model).Build(),
+            new GroupsButton(_model).Build(),
             new ModeMenu(_model).Build(),
             new EngineButton(_model, this).Build(),
             inspector

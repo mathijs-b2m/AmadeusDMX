@@ -736,7 +736,8 @@ class _Mounter:
         big = self.W >= 6 or heads >= 8
         flat = [t for t in trusses if not t.get("vertical")]
         self.walls = [t for t in flat if T.is_scaffold(t)]
-        plain = [t for t in flat if not T.is_scaffold(t) and not T.is_closed(t)]
+        plain = [t for t in flat if not T.is_scaffold(t) and not T.is_closed(t) and not T.is_case(t)]
+        self.cases = sorted((t for t in flat if T.is_case(t)), key=lambda t: (t["x_m"], -t["y_m"]))
         self.groups: list[tuple] = twins(plain, self.W)  # straight trusses, twins together
         self.groups += [(r,) for t in self.walls for r in ledgers(t, merged, big)]
         self.loops = [t for t in flat if T.is_closed(t)]
@@ -924,6 +925,7 @@ class _Mounter:
             k = len(groups[0]) if len(groups[0]) <= hold + 2 else hold
             floor, groups[0] = groups[0][:k], groups[0][k:]
             groups = [g for g in groups if g]
+        groups = self.on_cases(groups, len(heads))
         before = (dict(self.out), {k: list(v) for k, v in self.used.items()})
         rest = floor + self._hang(groups)
         ys = [self.back_y] + ([-0.5] if self.back_y <= -1.2 else [])
@@ -943,6 +945,32 @@ class _Mounter:
             self.rows(rest, [-1.2], 1.8, "stand", "head", 0.8)  # an empty room: tripods
             return
         self.rows(rest, ys, 0.3, "floor", "head", 0.85, step=-0.8 if len(ys) == 1 else 0.0)
+
+    def on_cases(self, groups: list[list[dict]], heads: int) -> list[list[dict]]:
+        """Heads on the flight cases first (that is what they stand there for): two of a model on each, the cases
+        from stage left; with other structure about, at most half the heads. Returns the groups that are left."""
+        if not self.cases or not heads:
+            return groups
+        free = [t for t in self.cases if not self.used.get((t["id"], "top"))]
+        room = 2 * len(free)
+        if len(self.cases) < len(self.groups) + len(self.loops) + len(self.towers) + len(self.walls) + len(self.cases):
+            room = min(room, max(2, heads // 2))
+        groups = [list(g) for g in groups]
+        for t in free:
+            if room <= 0:
+                break
+            g = next((g for g in groups if len(g) >= 2 and _role(g[0]) == "head"), None) if room >= 2 else None
+            take = g[:2] if g else next(([g[0]] for g in groups if g and _role(g[0]) == "head"), [])
+            if not take:
+                break
+            spots = [0.0] if len(take) == 1 else [-t["length_m"] / 4, t["length_m"] / 4]
+            for f, u in zip(take, spots):
+                self.put(f, t, u, "top")
+                for g in groups:
+                    if f in g:
+                        g.remove(f)
+            room -= len(take)
+        return [g for g in groups if g]
 
     def _hang(self, groups: list[list[dict]]) -> list[dict]:
         """The heads on the structure: the small groups (pairs) on the towers, the big ones under the trusses.
@@ -1085,6 +1113,10 @@ class _Mounter:
             xs = [lo + (hi - lo) * (i + 0.5) / k for i in range(k)]
         for f, x in zip(row, xs):
             self.out[f["id"]] = {"x": round(x / self.W, 4), "y_m": round(y, 2), "z_m": round(z, 2), "mount": mount}
+
+
+def _role(f: dict) -> str:
+    return role(fxlib.get(f["fixture"]))
 
 
 def _by_model(fixtures: list[dict]) -> list[list[dict]]:

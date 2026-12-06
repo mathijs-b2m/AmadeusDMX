@@ -152,10 +152,10 @@ struct EditorInspector: View {
             ForEach(editor.doc.trusses) { t in
                 Button { editor.selection = .truss(t.id) } label: {
                     HStack {
-                        Image(systemName: t.vertical ? "building.columns" : t.isRing ? "circle" : t.isCarre ? "square" : t.isScaffold ? "squareshape.split.3x3" : "square.split.bottomrightquarter")
+                        Image(systemName: t.vertical ? "building.columns" : t.isRing ? "circle" : t.isCarre ? "square" : t.isScaffold ? "squareshape.split.3x3" : t.isCase ? "shippingbox" : "square.split.bottomrightquarter")
                         Text(t.id)
                         Spacer()
-                        Text("\(t.isRing ? ringName(t) : t.isCarre ? carreName(t) : t.isScaffold ? scaffoldName(t) : "\(t.lengthM.formatted()) m") · \(fixtures.filter { $0.truss == t.id }.count) fixtures")
+                        Text("\(t.isRing ? ringName(t) : t.isCarre ? carreName(t) : t.isScaffold ? scaffoldName(t) : t.isCase ? caseName(t) : "\(t.lengthM.formatted()) m") · \(fixtures.filter { $0.truss == t.id }.count) fixtures")
                             .foregroundStyle(.secondary).font(.caption)
                     }
                 }
@@ -422,6 +422,11 @@ func scaffoldName(_ t: Truss) -> String { "\(t.lengthM.formatted()) × \(t.zM.fo
 /// "3 × 3 m".
 func carreName(_ t: Truss) -> String { "\(t.carreWidth.formatted()) × \(t.carreDepth.formatted()) m" }
 
+/// "1 × 0.6 m, lid at 0.7 m".
+func caseName(_ t: Truss) -> String {
+    "\(t.lengthM.formatted()) × \(t.caseDepth.formatted()) m, lid at \(t.zM.formatted(.number.precision(.fractionLength(0...2)))) m"
+}
+
 /// "Ø 4 m circle" / "Ø 6 m half circle".
 func ringName(_ t: Truss) -> String {
     let d = (t.diameterM ?? 4).formatted()
@@ -437,13 +442,14 @@ struct TrussInspector: View {
         SwiftUI.Section {
             HStack {
                 Image(systemName: truss.vertical ? "building.columns" : truss.isRing ? "circle" : truss.isCarre ? "square" : truss.isScaffold ? "squareshape.split.3x3"
-                      : truss.isStand ? "lamp.floor" : "square.split.bottomrightquarter")
+                      : truss.isStand ? "lamp.floor" : truss.isCase ? "shippingbox" : "square.split.bottomrightquarter")
                     .font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text(truss.id).font(.headline)
                     Text(truss.vertical ? "Tower, box truss 30 cm" : truss.isRing ? "Round truss, \(ringName(truss))"
                          : truss.isCarre ? "Carré \(carreName(truss)), on four legs"
                          : truss.isScaffold ? "Scaffold \(scaffoldName(truss)), \(truss.scaffoldBays) bays, \(truss.scaffoldLifts) lifts"
+                         : truss.isCase ? "Flight case \(caseName(truss))"
                          : truss.type == "tbar" ? "T-bar stand, on one tripod" : truss.isStand ? "Light bridge, on two tripods"
                          : "Box truss (quatro), 30 cm").font(.caption).foregroundStyle(.secondary)
                 }
@@ -457,6 +463,10 @@ struct TrussInspector: View {
             }
             if truss.isScaffold {
                 Text("A wall of tube, standing on the floor. Drag fixtures up and down it: they clamp to its ledgers, and the LED wall hangs on its front.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if truss.isCase {
+                Text("A road case on the floor as a riser: one or two fixtures stand on its lid, one in the middle or two side by side.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if truss.isCarre {
@@ -518,6 +528,15 @@ struct TrussInspector: View {
                 }), in: 0.5...3, step: 0.25) {
                     LabeledContent("Lift", value: metres(truss.liftM ?? 1))
                 }
+            } else if truss.isCase {
+                Stepper(value: binding(\.lengthM), in: 0.4...2.5, step: 0.1) {
+                    LabeledContent("Length", value: metres(truss.lengthM))
+                }
+                Stepper(value: Binding(get: { truss.caseDepth }, set: { v in
+                    editor.updateTruss(truss.id, "Change Depth") { $0.depthM = v }
+                }), in: 0.3...1.5, step: 0.1) {
+                    LabeledContent("Depth", value: metres(truss.caseDepth))
+                }
             } else {
             Stepper(value: binding(\.lengthM), in: 0.5...20, step: 0.5) {
                 LabeledContent("Length", value: metres(truss.lengthM))
@@ -527,9 +546,9 @@ struct TrussInspector: View {
             ValueSlider(title: "Depth (y)", value: binding(\.yM), range: -14...4, step: 0.25)
             if !truss.vertical {
                 if !truss.isScaffold {
-                ValueSlider(title: "Height", value: binding(\.zM), range: truss.isStand
+                ValueSlider(title: truss.isCase ? "Lid height" : "Height", value: binding(\.zM), range: truss.isCase ? 0.3...1.8 : truss.isStand
                             ? (truss.minHeightM ?? 1)...max((truss.minHeightM ?? 1) + 0.1, truss.maxHeightM ?? 4)
-                            : 0.5...max(2, editor.doc.stage.ceilingM), step: truss.isStand ? 0.05 : 0.1)
+                            : 0.5...max(2, editor.doc.stage.ceilingM), step: truss.isStand || truss.isCase ? 0.05 : 0.1)
                 }
                 ValueSlider(title: "Rotation", value: binding(\.rotDeg), range: -180...180, step: 15, unit: "°")
             }
@@ -545,7 +564,7 @@ struct TrussInspector: View {
                 .help("What the stand carries: a plain tube, or a triangle of deco truss")
             }
         }
-        if !truss.vertical {
+        if !truss.vertical && !truss.isCase {
             SwiftUI.Section("Lights") {
                 Picker("Aim", selection: Binding(get: { truss.aim ?? "" }, set: { v in
                     editor.updateTruss(truss.id, "Change Aim") { $0.aim = v.isEmpty ? nil : v }

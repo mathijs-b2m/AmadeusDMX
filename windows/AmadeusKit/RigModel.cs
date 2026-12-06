@@ -62,6 +62,11 @@ public sealed record Truss
     public static readonly (double W, double D)[] CarreSizes = [(3, 3), (4, 3), (4, 4), (6, 4)];
     public const double CarreHeightM = 3.0;
     public const double CornerClearM = 0.25;
+    /// Flight cases as they are sold, length × depth × the lid's height (any other size works too), how many fixtures
+    /// one carries on its lid, and how far above the lid a fixture's centre is (as on the floor).
+    public static readonly (double L, double D, double H)[] CaseSizes = [(1.0, 0.6, 0.7), (1.2, 0.6, 0.9), (0.6, 0.6, 1.0)];
+    public const int CaseMax = 2;
+    public const double CaseTop = 0.3;
     /// Scaffold walls to start from, width × height (any other size works too).
     public static readonly (double W, double H)[] ScaffoldSizes = [(8, 5), (12, 7), (16, 9), (20, 11)];
 
@@ -164,17 +169,36 @@ public sealed record Truss
     public static Truss Scaffold(string id, double width, double height, double xM, double yM) =>
         new(id, width, xM, yM, height) { Type = "scaffold", DepthM = 1, BayM = 2.5, LiftM = 1 };
 
+    /// A flight case on the floor, `length` × `depth`, its lid `height` above the floor.
+    public static Truss FlightCase(string id, double length, double depth, double height, double xM, double yM) =>
+        new(id, length, xM, yM, height) { Type = "case", DepthM = depth };
+
     /// A truss this far in front of the stage edge hangs over the crowd (amadeus/rig/trusses.py OVER_CROWD_M).
     public const double OverCrowdM = 1.0;
 
     /// Where the heads on it play, automatic resolved: "audience", "down", or nil (wherever the director aims).
-    public string? LightAim => Aim is "audience" or "down" ? Aim : IsScaffold ? "audience" : !Vertical && YM >= OverCrowdM ? "down" : null;
+    public string? LightAim => Aim is "audience" or "down" ? Aim : IsScaffold ? "audience"
+        : IsCase ? null  // on the floor: plays like the floor heads
+        : !Vertical && YM >= OverCrowdM ? "down" : null;
 
     public bool IsRing => Shape == "circle" && !Vertical;
     /// A light stand: a tube on tripods (a bridge or a T-bar), not a box truss.
     public bool IsStand => Type is "bridge" or "tbar" && !Vertical && !IsLoop;
     /// A scaffold wall: tube, bays across and lifts up, standing on the floor.
     public bool IsScaffold => Type == "scaffold" && !Vertical && !IsLoop;
+    /// A flight case on the floor: a riser for one or two fixtures standing on its lid.
+    public bool IsCase => Type == "case" && !Vertical && !IsLoop;
+    public double CaseDepth => DepthM ?? 0.6;
+    /// Where on a case's lid a fixture dropped at `u` stands (amadeus/rig/trusses.py case_spot): in the middle when
+    /// alone, a quarter of the case from an end when it shares it (`others`: where the ones on it stand).
+    public double CaseSpot(double u, IReadOnlyList<double>? others = null)
+    {
+        var q = LengthM / 4;
+        if (others is null || others.Count == 0) return Math.Abs(u) < q / 2 ? 0 : (u < 0 ? -q : q);
+        var o = others[0];
+        if (Math.Abs(o) > 1e-3) return o > 0 ? -q : q;
+        return u < 0 ? -q : q;
+    }
     /// A bar fixtures clamp close to: a light stand's tube, or a ledger of a scaffold.
     /// A light stand whose bar is a triangle of deco truss.
     public bool IsDeco => IsStand && Bar == "deco";

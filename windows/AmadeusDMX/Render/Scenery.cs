@@ -188,6 +188,8 @@ public sealed class Scenery
                     LightStand(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 else if (t.IsScaffold)
                     Scaffold(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
+                else if (t.IsCase)
+                    FlightCase(t, tint: sel ? pick : hov ? lit : null, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 else
                     TrussBeam(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 if (sel && !t.IsLoop)  // the end handles: drag one to stretch or turn the truss
@@ -328,6 +330,29 @@ public sealed class Scenery
         Quad(P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), P(-1, -1, -1), color, normal: -ay, emissive: emissive);
         Quad(P(1, 1, -1), P(1, 1, 1), P(1, -1, 1), P(1, -1, -1), color, normal: ax, emissive: emissive);
         Quad(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), color, normal: -ax, emissive: emissive);
+    }
+
+    /// A flight case on the floor: a black box up to its lid, aluminium edges and ball corners (`tint`: selected or
+    /// hovered).
+    void FlightCase(Truss t, Vector3? tint, float emissive)
+    {
+        float L = (float)t.LengthM, D = (float)t.CaseDepth, H = (float)t.ZM, r = (float)t.RotDeg * MathF.PI / 180;
+        Vector3 ex = V(MathF.Cos(r), MathF.Sin(r), 0), ey = V(-MathF.Sin(r), MathF.Cos(r), 0), ez = V(0, 0, 1);
+        var c = V(t.XM, t.YM, H / 2);
+        var body = tint is { } k ? k * 0.45f : V(0.07f, 0.07f, 0.08f);
+        var metal = tint ?? V(0.55f, 0.57f, 0.6f);
+        OrientedBox(c, ex, ez, V(L - 0.02f, D - 0.02f, H - 0.02f), body, emissive: emissive * 0.5f);
+        const float e = 0.025f;  // the aluminium angle along every edge
+        foreach (var i in new[] { -1f, 1f })
+            foreach (var j in new[] { -1f, 1f })
+            {
+                OrientedBox(c + ex * (i * L / 2) + ey * (j * D / 2), ex, ez, V(e, e, H), metal, emissive: emissive);
+                OrientedBox(c + ey * (j * D / 2) + ez * (i * H / 2), ex, ez, V(L, e, e), metal, emissive: emissive);
+                OrientedBox(c + ex * (j * L / 2) + ez * (i * H / 2), ex, ez, V(e, D, e), metal, emissive: emissive);
+            }
+        foreach (var i in new[] { -1f, 1f })  // the lid's ball corners
+            foreach (var j in new[] { -1f, 1f })
+                OrientedBox(c + ex * (i * L / 2) + ey * (j * D / 2) + ez * (H / 2), ex, ez, V(0.05f, 0.05f, 0.05f), metal, emissive: emissive);
     }
 
     /// A scaffold wall: two frames of standards and ledgers, transoms between them, every other bay braced, base plates.

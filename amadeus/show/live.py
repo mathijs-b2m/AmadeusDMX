@@ -23,6 +23,7 @@ from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
 from amadeus.engine.realism import Realism
 from amadeus.library import fixtures as fxlib
+from amadeus.rig import group_settings
 from amadeus.show import feed as feedlib
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
@@ -96,22 +97,26 @@ def open_listener(remote: str | None, code: str | None, cache: Path, source: str
 
 
 class DirectorFollower:
-    """Without --director, the show uses the set's decision model and follows changes the setup page saves."""
+    """Follows what the apps save while the show runs: each group's ceiling on the rig, and without --director the
+    set's decision model."""
 
-    def __init__(self, show, shows: TrackShows):
-        self.show, self.shows = show, shows
+    def __init__(self, show, shows: TrackShows, director: bool = True):
+        self.show, self.shows, self.director = show, shows, director
         self.mtime = show.mtime()
         self.checked = 0.0
 
     def poll(self, now: float):
-        if now - self.checked < 1.0:
+        if now - self.checked < 0.3:
             return
         self.checked = now
         try:
             m = self.show.mtime()
             if m != self.mtime:
                 self.mtime = m
-                self.shows.set_director(self.show.load().get("director", "rules"))
+                doc = self.show.load()
+                if self.director:
+                    self.shows.set_director(doc.get("director", "rules"))
+                group_settings.follow(doc.get("groups"))  # each group's ceiling, set by eye while the show runs
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -231,7 +236,7 @@ async def run(
     director = director or rig.get("director", "rules")
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
     shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig))
-    follower = DirectorFollower(show, shows) if follow_set else None
+    follower = DirectorFollower(show, shows, follow_set)
     standins = StandIns(rig, shows.real_output, lambda: shows.named or shows.set_genre.current or "")
     handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
     own: dict[int, tuple] = {}  # per deck: (file, its own show last played)
@@ -393,6 +398,8 @@ async def run(
                 else:
                     arc.observe(wall)
                 arc.haze(states, engine, t, period)  # the operator's haze push, with or without music
+                if engine is not None:
+                    engine._caps(states)  # (again: nothing the night adds may lift a group past its ceiling)
 
                 if sender:
                     unis: dict[int, bytearray] = {}

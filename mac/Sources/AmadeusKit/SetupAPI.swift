@@ -470,6 +470,21 @@ public struct SetupAPI: Sendable {
     }
 
     /// The check after hanging for a layout: its fixtures in the hang sheet's order, with what to see.
+    /// The rig's groups of lights and what is set for each (amadeus/rig/group_settings.py).
+    public func lightGroups(rig: String, set: String) async throws -> [LightGroup] {
+        struct R: Decodable { var groups: [LightGroup] }
+        let r: R = try await get("api/groups", query: ["rig": rig, "set": set])
+        return r.groups
+    }
+
+    /// One group as the main character, or its ceiling (0.05...1), saved in the rig; a running show follows.
+    public func setLightGroup(rig: String, set: String, name: String, lead: Bool? = nil, max: Double? = nil) async throws {
+        var body: [String: Any] = ["name": name]
+        if let lead { body["lead"] = lead }
+        if let max { body["max"] = max }
+        let _: [String: JSONValue] = try await post("api/groups", body, query: ["rig": rig, "set": set])
+    }
+
     public func hangCheck(layout: [String: Any]) async throws -> [HangCheckStep] {
         struct R: Decodable { var steps: [HangCheckStep] }
         let r: R = try await post("api/hangcheck", ["rig": layout])
@@ -822,6 +837,20 @@ public struct FixtureMapping: Decodable, Sendable {
 }
 
 /// Where a tested fixture's DMX goes.
+/// A group of lights on a rig: a head group (where they hang, or a hand-made group) or the other lights by kind.
+public struct LightGroup: Decodable, Sendable, Identifiable, Hashable {
+    public var name: String
+    public var heads: Bool
+    public var ids: [String]
+    public var lead: Bool
+    public var max: Double
+    public var id: String { name }
+
+    public init(name: String, heads: Bool, ids: [String], lead: Bool = false, max: Double = 1) {
+        self.name = name; self.heads = heads; self.ids = ids; self.lead = lead; self.max = max
+    }
+}
+
 /// One step of the check after hanging (amadeus/rig/hangsheet.py check_steps).
 public struct HangCheckStep: Decodable, Sendable, Identifiable, Hashable {
     public struct Fault: Decodable, Sendable, Hashable {

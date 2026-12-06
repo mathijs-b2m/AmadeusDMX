@@ -49,6 +49,9 @@ faster than its `max_flash_hz`; see [safety.md](safety.md)). `safety.strobe_free
 (`amadeus/engine/rolls.py`). (`allow_fast_strobe`, from before, is no longer read.) `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
 machines make the room ([fixture-catalog.md](fixture-catalog.md)).
 
+Discharge lamps ("Lamp on" on one of a fixture's channels) are struck for a few seconds when the show's output
+starts (`amadeus/dmx/lamps.py`); the show never switches a lamp off.
+
 ## The rig file
 
 ```json
@@ -103,6 +106,17 @@ other size works.
 
 ```json
 {"id": "bridge", "type": "bridge", "length_m": 3, "x_m": 4, "y_m": -0.8, "z_m": 3, "max_kg": 60, "max_height_m": 3}
+```
+
+**Flight cases.** A road case standing on the floor, used as a riser for moving heads, as mobile DJs and small
+stages often do: `"type": "case"`, `length_m` across, `depth_m` front to back, `z_m` the height of its lid,
+`x_m`/`y_m` its centre and `rot_deg` as on a truss. It carries one or two fixtures standing on its lid: one alone
+stands in the middle, two side by side a quarter of the case from each end. The editor offers a 1 × 0.6 m twin-head
+case (lid at 0.7 m), a 1.2 × 0.6 m trunk (0.9 m) and a 0.6 m rack case (1 m); any other size works. Auto-mount puts
+two heads of a model on each case first.
+
+```json
+{"id": "case1", "type": "case", "length_m": 1, "depth_m": 0.6, "x_m": 1.5, "y_m": -0.5, "z_m": 0.7}
 ```
 
 **Round truss.** A truss with `"shape": "circle"` hangs flat as a full circle, or as an arc of `arc_deg` (180: a
@@ -187,6 +201,17 @@ stand. Tower fixtures from before tower faces stood in front of it; they are mov
 rig is loaded. `reverse`, `width` and `group` are
 placement fields too. Fixtures on a truss are positioned by `amadeus/rig/trusses.py`; the Mac editor uses the
 same rules.
+
+`"groups"` in a rig (optional) is what the user set per group of lights by eye, in the apps' Groups panel
+(`amadeus/rig/group_settings.py`): `{"overhead": {"max": 0.7}, "MAC 700": {"lead": true}}`. A group is known by the
+name the panel shows: a head group's (a hand-made `group`, else where they stand: overhead, back, …), else the other
+lights' hand-made group or their kind (pars, blinders, strobes, uplighters, lasers). `max` (0.05..1) is a ceiling on
+the group's light: it limits, it doesn't scale, and a running show follows a change within a second. `lead` makes a
+head group the main character: the calm parts are theirs alone, build-ups and grooves are led by them, drops keep the
+whole rig going with them in front, they always play towards the camera, and the rest keeps its own brightness (only
+a fixture brighter than them, by the library's lumens, comes down to their light; `amadeus/engine/lead.py`); it
+takes effect from the next track. It is kept in the rig, not the set: the same gear in another venue can play
+differently. Saving a rig from an editor leaves it as it is (`/api/groups` changes it).
 
 **DMX output.** A set says where its universes go with `"dmx"`: per universe a device from `config/devices.json`
 and which of its outputs (`{"1": {"device": "pocket", "output": 1}}`); the devices themselves (`type` artnet,

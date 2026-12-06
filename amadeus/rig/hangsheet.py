@@ -292,7 +292,14 @@ def _plan_svg(merged: dict, lay: dict) -> str:
             lx, ly = cx, cy - 0.15 * s - 30
         else:
             (ax, ay), (bx, by) = P(*T.point(t, -t["length_m"] / 2)[:2]), P(*T.point(t, t["length_m"] / 2)[:2])
-            out.append(f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" class="truss"/>')
+            if T.is_case(t):  # a box seen from above
+                r, h, L2 = math.radians(t.get("rot_deg", 0.0)), T.case_depth(t) / 2, t["length_m"] / 2
+                nx, ny = -math.sin(r) * h, math.cos(r) * h
+                ends = [T.point(t, e * L2)[:2] for e in (-1, 1, 1, -1)]
+                pts4 = [P(x + k * nx, y + k * ny) for (x, y), k in zip(ends, (1, 1, -1, -1))]
+                out.append('<polygon points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts4) + '" class="tower"/>')
+            else:
+                out.append(f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" class="truss"/>')
             # at one end, alternating, so trusses above each other (at other heights) keep readable names
             left = (ax < bx) == (k % 2 == 0)
             lx, ly = (min(ax, bx) + 2, ay if ax < bx else by) if left else (max(ax, bx) - 2, by if ax < bx else ay)
@@ -543,6 +550,11 @@ def html(merged: dict, set_name: str = "", rig_name: str = "") -> str:
             what = (f"scaffold {t['length_m']:.1f} m wide and {t['z_m']:.1f} m high, {T.scaffold_bays(t)} bays, "
                     f"{T.scaffold_lifts(t)} lifts, {abs(t['y_m']):.1f} m "
                     + ("upstage of" if t["y_m"] < 0 else "in front of") + " the stage edge")  # fmt: skip
+        elif T.is_case(t):
+            what = (
+                f"flight case {t['length_m']:.1f} × {T.case_depth(t):.1f} m, its lid at {t['z_m']:.2f} m, "
+                f"{abs(t['y_m']):.1f} m " + ("upstage of" if t["y_m"] < 0 else "in front of") + " the stage edge"
+            )
         elif T.is_carre(t):
             w, d = T.carre_size(t)
             what = f"carré {w:.1f} × {d:.1f} m on four legs, the frame at {t['z_m']:.1f} m"
