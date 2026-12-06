@@ -31,6 +31,8 @@ public interface StageEditing
     /// what was selected when the rectangle started). `BandEnded` when the button goes up.
     void Band(Func<System.Numerics.Vector3, bool> inside, bool extend) { }
     void BandEnded() { }
+    /// Whether a press here may start a selection rectangle instead of picking (nothing there but a zone).
+    bool BandStarts(System.Numerics.Vector3 origin, System.Numerics.Vector3 dir) => false;
 }
 
 public sealed class StageController : Observable

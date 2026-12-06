@@ -1839,6 +1839,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
             (Zone Z, double T, double Size)? pickZone = null;
             foreach (var z in Doc.Zones)
             {
+                if (!ShowZones && Selection != EditorSelection.Zone(z.Id)) continue;   // hidden ones can't be picked
                 if (z.Hit(o, d) is not { } t) continue;
                 var size = z.Shape == "box" ? Math.Pow(z.Size.Aggregate(1.0, (x, y) => x * y), 2.0 / 3.0) : z.Size.Take(2).Aggregate(1.0, (x, y) => x * y);
                 if (pickZone is not { } pz || size < pz.Size) pickZone = (z, t, size);
@@ -2100,6 +2101,15 @@ public sealed class RigEditorModel : Observable, IStageEditing
     }
 
     public void BandEnded() => _bandBase = null;
+
+    /// Whether a press here may start a selection rectangle: nothing under it, or only a zone that isn't selected
+    /// (zones are big and see-through; a click without a drag still selects one).
+    public bool BandStarts(Vector3 origin, Vector3 dir)
+    {
+        if (Tool != EditorTool.Select) return false;
+        if (Hit(S(origin), S(dir)) is not { } b) return true;
+        return b.Sel.IsZone && b.Sel != Selection;
+    }
 
     public void ClickedEmpty()
     {

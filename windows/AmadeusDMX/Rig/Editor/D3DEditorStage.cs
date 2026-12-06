@@ -73,5 +73,6 @@ public sealed class D3DEditorStage : IEditorStage
         public void Hover(Vector3 origin, Vector3 dir) => editor.Hover(origin, dir);
         public void Band(Func<Vector3, bool> inside, bool extend) => editor.Band(inside, extend);
         public void BandEnded() => editor.BandEnded();
+        public bool BandStarts(Vector3 origin, Vector3 dir) => editor.BandStarts(origin, dir);
     }
 }

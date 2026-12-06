@@ -366,10 +366,11 @@ public sealed partial class StageView : SwapChainPanel
         if (pt.Properties.IsLeftButtonPressed && _controller.Editor is { } editor && RayAt(pt.Position) is var (o, d))
         {
             var shift = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
-            if (editor.Pick(o, d, extend: shift)) { _dragging = _picked = true; return; }
-            // empty space: Shift-drag (in the Plan view any drag) draws a selection rectangle; a click clears
+            // empty space (or only a zone): Shift-drag (in the Plan view any drag) draws a selection rectangle; a
+            // click there still picks or clears as before
             var plain = !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu) && !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
-            if (shift || (_renderer?.Preset == CameraPreset.Plan && plain)) { _band = (pt.Position, shift, false); return; }
+            if ((shift || (_renderer?.Preset == CameraPreset.Plan && plain)) && editor.BandStarts(o, d)) { _band = (pt.Position, shift, false); return; }
+            if (editor.Pick(o, d, extend: shift)) { _dragging = _picked = true; return; }
             editor.ClickedEmpty();
         }
     }
@@ -421,7 +422,10 @@ public sealed partial class StageView : SwapChainPanel
         {
             _band = null;
             if (_bandView is not null) _bandView.Visibility = Visibility.Collapsed;
-            if (!b.Moved && !b.Extend) _controller.Editor?.ClickedEmpty();
+            if (!b.Moved && _controller.Editor is { } editor && RayAt(b.Start) is var (o, d))   // a click: what a click does there
+            {
+                if (editor.Pick(o, d, b.Extend)) editor.EndDrag(); else if (!b.Extend) editor.ClickedEmpty();
+            }
             _controller.Editor?.BandEnded();
         }
     }
