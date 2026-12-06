@@ -6,7 +6,7 @@ import AmadeusKit
 import AppKit
 import SwiftUI
 
-private let explanation = "Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage."
+private let explanation = "Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group, or right-click one, to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage."
 
 struct GroupTable: View {
     @Environment(AppModel.self) private var model
@@ -28,7 +28,7 @@ struct GroupTable: View {
                     ForEach(editor.lightGroups) { g in card(g) }
                     HStack(spacing: 8) {
                         zone("New Group", icon: "plus.rectangle.on.rectangle", key: "+new") { editor.newGroup($0) }
-                        zone("Automatic", icon: "wand.and.stars", key: "+auto") { editor.setGroup($0, nil) }
+                        zone("Automatic", icon: "wand.and.stars", key: "+auto") { editor.ungroup($0) }
                     }
                     if let p = editor.groupsProblem { Text(p).font(.caption).foregroundStyle(.red) }
                 }
@@ -134,12 +134,29 @@ struct GroupTable: View {
                     editor.select(fixtures: [id])
                 }
             }
+            .contextMenu { moveMenu(id) }
             .draggable(drag(id)) {
                 Text(dragCount(id) > 1 ? "\(dragCount(id)) fixtures" : id)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Capsule().fill(Color.accentColor))
                     .foregroundStyle(.white)
             }
+    }
+
+    /// Right-click on a fixture: the same moves as dragging, for the fixture (or the selection it is part of).
+    @ViewBuilder private func moveMenu(_ id: String) -> some View {
+        let ids = Set(drag(id).split(separator: "\n").map(String.init))
+        let from = editor.lightGroups.first { $0.ids.contains(id) }
+        Menu(ids.count > 1 ? "Move \(ids.count) Fixtures To" : "Move To") {
+            ForEach(editor.lightGroups.filter { $0.heads == from?.heads && $0.name != from?.name }) { g in
+                Button(g.name) { editor.regroup(ids, into: g) }
+            }
+        }
+        Button("New Group") { editor.newGroup(ids) }
+        Button("Back to Automatic") { editor.ungroup(ids) }
+            .disabled(!ids.contains { editor.doc.group($0) != nil })
+        Divider()
+        Button("Select on Stage") { editor.select(fixtures: ids.sorted()) }
     }
 
     // MARK: - the drop zones under the groups

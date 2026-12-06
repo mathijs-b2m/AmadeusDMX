@@ -508,11 +508,47 @@ final class RigEditorModel: StageEditing {
         guard !setName.isEmpty else { lightGroups = []; return }
         do {
             guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
-            lightGroups = try await model.api.layoutGroups(layout: try layoutDict())
+            let asked = doc
+            let fresh = try await model.api.layoutGroups(layout: try layoutDict())
+            guard doc == asked else { return }  // changed again meanwhile: the next load answers that
+            lightGroups = Self.keepPlaces(fresh, after: lightGroups)
             groupsProblem = nil
         } catch {
             groupsProblem = error.localizedDescription
         }
+    }
+
+    /// The engine sorts groups by kind and place, and numbers automatic names in that order: after a move the table
+    /// would jump. Each group keeps the place of the one it shares most fixtures with (by name when even); a group
+    /// made new goes last.
+    static func keepPlaces(_ fresh: [LightGroup], after old: [LightGroup]) -> [LightGroup] {
+        guard !old.isEmpty else { return fresh }
+        func place(_ g: LightGroup) -> Int {
+            let ids = Set(g.ids)
+            var best: (Int, Int)?  // (shared, index)
+            for (i, o) in old.enumerated() {
+                let shared = ids.intersection(o.ids).count * 2 + (o.name == g.name ? 1 : 0)
+                if shared > 0, shared > (best?.0 ?? 0) { best = (shared, i) }
+            }
+            return best?.1 ?? old.count
+        }
+        return fresh.enumerated()
+            .sorted { a, b in (place(a.element), a.offset) < (place(b.element), b.offset) }
+            .map(\.element)
+    }
+
+    /// A move shown in the table at once, before the engine has answered: the fixtures out of their groups, into
+    /// `name` (a group that isn't there yet goes last); a group left empty goes.
+    private func showMove(_ ids: Set<String>, to name: String?, heads: Bool) {
+        var groups = lightGroups.map { g in var g = g; g.ids.removeAll { ids.contains($0) }; return g }
+        if let name {
+            if let i = groups.firstIndex(where: { $0.name == name }) {
+                groups[i].ids += ids.sorted()
+            } else {
+                groups.append(LightGroup(name: name, heads: heads, ids: ids.sorted(), auto: false, how: "Grouped by hand"))
+            }
+        }
+        lightGroups = groups.filter { !$0.ids.isEmpty }
     }
 
     /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
@@ -527,6 +563,7 @@ final class RigEditorModel: StageEditing {
             return
         }
         change("Move to \(g.name)") { d in d.setGroup(g.auto ? Set(g.ids).union(moving) : moving, g.name) }
+        showMove(moving, to: g.name, heads: g.heads)
     }
 
     /// Fixtures dropped on New Group: a group by hand of their own.
@@ -534,6 +571,8 @@ final class RigEditorModel: StageEditing {
         let taken = Set(lightGroups.map(\.name)).union(doc.groupNames)
         let name = (1...).lazy.map { "group \($0)" }.first { !taken.contains($0) }!
         change("New Group") { d in d.setGroup(ids, name) }
+        let heads = lightGroups.first { !Set($0.ids).isDisjoint(with: ids) }?.heads ?? true
+        showMove(ids, to: name, heads: heads)
     }
 
     /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
@@ -541,6 +580,14 @@ final class RigEditorModel: StageEditing {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name != g.name || g.auto else { return }
         change("Rename Group") { d in d.setGroup(Set(g.ids), name) }
+        if let i = lightGroups.firstIndex(where: { $0.name == g.name }) { lightGroups[i].name = name; lightGroups[i].auto = false }
+    }
+
+    /// Fixtures back to being grouped by where they stand (the table's Automatic).
+    func ungroup(_ ids: Set<String>) {
+        let hand = ids.filter { doc.group($0) != nil }
+        guard !hand.isEmpty else { message = "These are grouped automatically already"; return }
+        setGroup(hand, nil)
     }
 
     /// The fixture the pointer is over in the table, lit a little on the stage.
