@@ -13,6 +13,7 @@ struct RigEditorView: View {
     @State private var lining: Underlay?          // the Line Up sheet's drawing
     @State private var askSave: Underlay?         // unsaved changes before lining one up
     @State private var removing: Underlay?
+    @AppStorage("rigEditorPane") private var pane = "inspector"  // the right column: the inspector or the groups
 
     var body: some View {
         HSplitView {
@@ -44,9 +45,24 @@ struct RigEditorView: View {
             }
             .frame(minWidth: 520)
 
-            EditorInspector(editor: editor, showAdd: $showAdd)
-                .environment(\.sliderEditing) { editor.gesture($0) }
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: 440)
+            VStack(spacing: 0) {
+                Picker("Show", selection: $pane) {
+                    Text("Inspector").tag("inspector")
+                    Text("Groups").tag("groups")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .help("The inspector for what is selected, or the groups the show plays the lights in")
+                if pane == "groups" {
+                    GroupTable(editor: editor)
+                } else {
+                    EditorInspector(editor: editor, showAdd: $showAdd)
+                        .environment(\.sliderEditing) { editor.gesture($0) }
+                }
+            }
+            .frame(minWidth: 300, idealWidth: 340, maxWidth: 440)
         }
         .onChange(of: undoManager) { editor.undoManager = undoManager }
         .onDisappear {  // the lights go off

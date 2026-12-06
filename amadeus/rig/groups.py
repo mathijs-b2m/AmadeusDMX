@@ -60,6 +60,7 @@ def head_groups(rig: dict) -> list[dict]:
     if not heads:
         return []
     named: dict[str, list] = {}
+    origin: dict[str, str] = {}  # how each group was formed: hand, ring, lift, bars, column, row (see `_how`)
     rest = []
     rings = {t["id"]: t for t in rig.get("trusses", []) if T.is_loop(t)}
     walls = {t["id"] for t in rig.get("trusses", []) if T.is_scaffold(t)}
@@ -72,12 +73,16 @@ def head_groups(rig: dict) -> list[dict]:
     for h in heads:
         if h[2].get("group"):
             named.setdefault(h[2]["group"], []).append(h)
+            origin[h[2]["group"]] = "hand"
         elif star and plays_model(h[2]) == star:
             named.setdefault(model_name(star), []).append(h)
+            origin[model_name(star)] = "star"
         elif h[2].get("truss") in rings:
             named.setdefault(f"ring:{h[2]['truss']}", []).append(h)
+            origin[f"ring:{h[2]['truss']}"] = "ring"
         elif lifts.get((h[2].get("truss"), h[2].get("truss_lift")), 0) >= 3:
             named.setdefault(f"row:{h[2]['truss']}:{h[2].get('truss_lift')}", []).append(h)
+            origin[f"row:{h[2]['truss']}:{h[2].get('truss_lift')}"] = "lift"
         else:
             rest.append(h)
     # rows of tilting bars across the room: each a group of its own, never mixed with the heads standing by it
@@ -87,6 +92,7 @@ def head_groups(rig: dict) -> list[dict]:
         if len({h[2]["id"] for h in row}) >= 2:
             p = np.mean([h[1] for h in row], axis=0)
             named[f"row:bars:{row[0][2].get('mount', 'stand')}:{p[1]:.2f}:{p[2]:.2f}"] = row
+            origin[f"row:bars:{row[0][2].get('mount', 'stand')}:{p[1]:.2f}:{p[2]:.2f}"] = "bars"
             rest = [h for h in rest if h[2]["id"] not in ids]
 
     # columns: 3+ heads at (almost) the same x and y, spread over height; not the heads on a lying truss (a head on the
@@ -110,12 +116,14 @@ def head_groups(rig: dict) -> list[dict]:
             col = [h for h in stackable if h[2]["id"] in units and h[0]["id"] not in used]  # a fixture's cells together
             name = f"column@{p[0]:.1f}"
             named[name] = col
+            origin[name] = "column"
             used |= {h[0]["id"] for h in col}
     # rows: same mount, about the same depth and height (neighbours chained), the heads on one lying truss together
     for row in _rows([h for h in rest if h[0]["id"] not in used], lying):
         p = np.mean([h[1] for h in row], axis=0)
         key = f"row:{row[0][2].get('mount', 'stand')}:{p[1]:.2f}:{p[2]:.2f}"
         named.setdefault(key, []).extend(row)
+        origin.setdefault(key, "row")
 
     stage_w = geometry.stage(rig)["width_m"]
     xs_all = np.array([h[1] for h in heads])
@@ -150,13 +158,18 @@ def head_groups(rig: dict) -> list[dict]:
                 "ids": [members[i][0]["id"] for i in order],
                 "centre": [round(float(v), 2) for v in centre],
                 "side": float(centre[0] / stage_w * 2 - 1),
+                "auto": origin.get(name, "row") != "hand",
+                "how": _how(origin.get(name, "row"), name, members, centre, rings, stage_w),
             }
         )
     # stable, readable order: overhead first, then back, front, towers, by position
     rank = {c: i for i, c in enumerate(["lead", "overhead", "ring", "back", "mid", "front", "towers"])}
     out.sort(key=lambda g: (rank.get(g["cls"], 9), -g["centre"][1] if g["cls"] == "overhead" else 0, g["centre"][0]))
     names = [_friendly(g, out) if g["name"].startswith(AUTO) else g["name"] for g in out]
+    hand = {g["name"] for g in out if not g["auto"]}
     for g, name in zip(out, names):
+        if g["auto"] and name in hand:  # (a group by hand took the name, as when one was made of the automatic one)
+            name = next(f"{name} {i}" for i in range(2, 99) if f"{name} {i}" not in hand and f"{name} {i}" not in names)
         g["name"] = name
     leads = lead_names(rig)  # (marked by name, as the user sees it)
     model_of = {e["id"]: plays_model(f) for e, _, f in heads}
@@ -211,6 +224,35 @@ def _rows(heads: list, lying: set[str]) -> list[list]:
         else:
             rows.append({"mount": mount, "members": list(u), "depth": depth, "height": height})
     return [r["members"] for r in rows]
+
+
+MOUNT_WORDS = {"hang": "Hung", "floor": "On the floor", "stand": "On stands"}
+
+
+def _how(origin: str, name: str, members: list, centre, rings: dict, stage_w: float) -> str:
+    """Why these heads are one group, in words for the rig editor's group table."""
+    if origin == "hand":
+        return "Grouped by hand"
+    trusses = {m[2].get("truss") for m in members}
+    if origin == "ring":
+        t = rings.get(name[5:], {})
+        return f"Round the {'carré' if T.is_carre(t) else 'circle truss'} {t.get('id', '')}".rstrip()
+    if origin == "lift":
+        return f"Along one ledger of the scaffold {next(iter(trusses))}"
+    if origin == "star":
+        return f"Every {name} on the rig: the main character"
+    if origin == "bars":
+        return "Tilting bars side by side across the room"
+    if origin == "column":
+        return f"Stacked up a tower, {centre[0]:.1f} m from stage left"
+    mounts = {m[2].get("mount", "stand") for m in members}
+    how = MOUNT_WORDS.get(next(iter(mounts)), "Standing") if len(mounts) == 1 else "Standing"
+    side = "behind" if centre[1] < 0 else "in front of"
+    how += f" in a row, {centre[2]:.1f} m high, {abs(centre[1]):.1f} m {side} the stage edge"
+    on = sorted(t for t in trusses if t)
+    if on and None not in trusses:
+        how += f" (on {'truss' if len(on) == 1 else 'trusses'} {', '.join(on)})"
+    return how
 
 
 def _span(members: list) -> tuple[float, ...]:

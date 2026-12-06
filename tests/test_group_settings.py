@@ -171,3 +171,41 @@ def test_of_several_stars_from_before_the_picker_shows_one_it_can_offer():
     cur = gs.current_choice(rig)
     assert cur == f"group:{heads}"
     assert cur in {c["id"] for c in gs.choices(rig)}
+
+
+def test_every_group_says_how_it_was_formed():
+    """The rig editor's group table: automatic or by hand, and why, for every group on every test rig."""
+    for path in sorted(SETS.glob("*.json")):
+        for g in gs.light_groups(load_rig_dict(json.loads(path.read_text()))):
+            assert g["how"], (path.stem, g["name"])
+            assert g["auto"] == (g["how"] != "Grouped by hand"), (path.stem, g["name"])
+
+
+def test_heads_grouped_by_hand_show_as_a_hand_group_and_the_rest_stay_automatic():
+    raw = _raw()
+    rig = load_rig_dict(raw)
+    first = gs.light_groups(rig)[0]
+    picked = first["ids"][:2]
+    for f in raw["fixtures"]:
+        if f["id"] in picked:
+            f["group"] = "my pair"
+    groups = {g["name"]: g for g in gs.light_groups(load_rig_dict(raw))}
+    assert groups["my pair"]["ids"] == picked and not groups["my pair"]["auto"]
+    assert groups["my pair"]["how"] == "Grouped by hand"
+    assert all(g["auto"] for n, g in groups.items() if n != "my pair" and not set(g["ids"]) & set(picked))
+
+
+def test_the_editor_reads_the_groups_of_an_unsaved_layout():
+    from amadeus.web.rig import layout_groups
+
+    class Req:
+        def __init__(self, body):
+            self._body = body
+
+        def body(self):
+            return self._body
+
+    raw = _raw()
+    out = layout_groups(Req({"rig": raw}))
+    assert out["groups"] and out["groups"] == gs.light_groups(load_rig_dict(raw))
+    assert layout_groups(Req({}))["groups"] == []

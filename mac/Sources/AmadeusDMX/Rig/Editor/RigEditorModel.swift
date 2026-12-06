@@ -498,6 +498,59 @@ final class RigEditorModel: StageEditing {
         if let c = mainChoices.first(where: { $0.id == mainCurrent }) { select(fixtures: c.ids) }
     }
 
+    // MARK: - the group table (GroupTable.swift)
+
+    /// The groups of lights on the layout as it is now, saved or not (amadeus/rig/group_settings.py light_groups).
+    var lightGroups: [LightGroup] = []
+    var groupsProblem: String?
+
+    func loadGroups(_ model: AppModel) async {
+        guard !setName.isEmpty else { lightGroups = []; return }
+        do {
+            guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
+            lightGroups = try await model.api.layoutGroups(layout: try layoutDict())
+            groupsProblem = nil
+        } catch {
+            groupsProblem = error.localizedDescription
+        }
+    }
+
+    /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
+    /// one the whole group becomes one by hand under its name (else the engine would sort them back where they
+    /// stand). Heads and the other lights play in groups of their own kind.
+    func regroup(_ ids: Set<String>, into g: LightGroup) {
+        let moving = ids.subtracting(g.ids)
+        guard !moving.isEmpty else { return }
+        let heads = Dictionary(lightGroups.flatMap { grp in grp.ids.map { ($0, grp.heads) } }, uniquingKeysWith: { a, _ in a })
+        guard moving.allSatisfy({ heads[$0] == g.heads }) else {
+            message = g.heads ? "Only moving heads go in a group of heads" : "Moving heads play in head groups, not with these lights"
+            return
+        }
+        change("Move to \(g.name)") { d in d.setGroup(g.auto ? Set(g.ids).union(moving) : moving, g.name) }
+    }
+
+    /// Fixtures dropped on New Group: a group by hand of their own.
+    func newGroup(_ ids: Set<String>) {
+        let taken = Set(lightGroups.map(\.name)).union(doc.groupNames)
+        let name = (1...).lazy.map { "group \($0)" }.first { !taken.contains($0) }!
+        change("New Group") { d in d.setGroup(ids, name) }
+    }
+
+    /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
+    func renameGroup(_ g: LightGroup, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, name != g.name || g.auto else { return }
+        change("Rename Group") { d in d.setGroup(Set(g.ids), name) }
+    }
+
+    /// The fixture the pointer is over in the table, lit a little on the stage.
+    func hover(fixture id: String?) {
+        let key = id.map { "fixture:\($0)" }
+        guard key != hovered else { return }
+        hovered = key
+        refresh()
+    }
+
     /// Where the row of these tilting bars points (nil or blank: by where it stands).
     func setBarAim(_ ids: Set<String>, _ aim: String?) {
         change("Change Where the Row Points") { d in d.setBarAim(ids, aim) }

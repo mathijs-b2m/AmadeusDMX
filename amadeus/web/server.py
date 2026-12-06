@@ -50,6 +50,7 @@ GET  /api/groups             the rig's groups of lights: {"rig", "groups": [{nam
 POST /api/groups             {"name", "lead"?, "max"?}: one group as the main character, or its ceiling (in the rig)
 GET  /api/main-character     what the show can be built around: {"rig", "current", "choices": [{id, label, kind, ids}]}
 POST /api/main-character     {"choice": "model:<key>" | "group:<name>" | ""}: the rig's one main character
+POST /api/groups/layout      {"rig": <combined dict>}: an editor layout's groups (saved or not), how each formed
 POST /api/import             {"name", "files": [{"name", "data"}]}: build a set and rig from documents (a job)
 GET  /api/import?job=…       how that import is going; its report when done
 GET  /api/underlays?rig=…    the drawings under a rig; /api/underlay/page?file=… one's page (PDF)

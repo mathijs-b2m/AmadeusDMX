@@ -477,6 +477,13 @@ public struct SetupAPI: Sendable {
         return r.groups
     }
 
+    /// The groups of lights on a layout as the rig editor has it, saved or not, and how each was formed.
+    public func layoutGroups(layout: [String: Any]) async throws -> [LightGroup] {
+        struct R: Decodable { var groups: [LightGroup] }
+        let r: R = try await post("api/groups/layout", ["rig": layout])
+        return r.groups
+    }
+
     /// One group as the main character, or its ceiling (0.05...1), saved in the rig; a running show follows.
     public func setLightGroup(rig: String, set: String, name: String, lead: Bool? = nil, max: Double? = nil) async throws {
         var body: [String: Any] = ["name": name]
@@ -864,10 +871,28 @@ public struct LightGroup: Decodable, Sendable, Identifiable, Hashable {
     public var ids: [String]
     public var lead: Bool
     public var max: Double
+    /// Formed by where the lights stand or what they are (false: grouped by hand), and why, in words.
+    public var auto: Bool
+    public var how: String
     public var id: String { name }
 
-    public init(name: String, heads: Bool, ids: [String], lead: Bool = false, max: Double = 1) {
+    public init(name: String, heads: Bool, ids: [String], lead: Bool = false, max: Double = 1, auto: Bool = true,
+                how: String = "") {
         self.name = name; self.heads = heads; self.ids = ids; self.lead = lead; self.max = max
+        self.auto = auto; self.how = how
+    }
+
+    enum CodingKeys: String, CodingKey { case name, heads, ids, lead, max, auto, how }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        heads = try c.decode(Bool.self, forKey: .heads)
+        ids = try c.decode([String].self, forKey: .ids)
+        lead = try c.decodeIfPresent(Bool.self, forKey: .lead) ?? false
+        max = try c.decodeIfPresent(Double.self, forKey: .max) ?? 1
+        auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? true
+        how = try c.decodeIfPresent(String.self, forKey: .how) ?? ""
     }
 }
 
