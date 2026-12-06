@@ -195,6 +195,14 @@ struct RigEditorView: View {
                             Button("\(Int(l)) m tower") { editor.addTruss(length: l, vertical: true) }
                         }
                     }
+                    SwiftUI.Section("Flight case (one or two heads on its lid)") {
+                        ForEach(Truss.caseSizes.indices, id: \.self) { k in
+                            let (l, d, h) = Truss.caseSizes[k]
+                            Button("Flight case \(l.formatted()) × \(d.formatted()) m, \(h.formatted()) m high") {
+                                editor.addCase(length: l, depth: d, height: h)
+                            }
+                        }
+                    }
                     SwiftUI.Section("Light stands (bar on tripods)") {
                         ForEach(Truss.standPresets, id: \.self) { p in
                             Button(p.title) { editor.addStand(p) }

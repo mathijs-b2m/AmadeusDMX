@@ -105,6 +105,17 @@ other size works.
 {"id": "bridge", "type": "bridge", "length_m": 3, "x_m": 4, "y_m": -0.8, "z_m": 3, "max_kg": 60, "max_height_m": 3}
 ```
 
+**Flight cases.** A road case standing on the floor, used as a riser for moving heads, as mobile DJs and small
+stages often do: `"type": "case"`, `length_m` across, `depth_m` front to back, `z_m` the height of its lid,
+`x_m`/`y_m` its centre and `rot_deg` as on a truss. It carries one or two fixtures standing on its lid: one alone
+stands in the middle, two side by side a quarter of the case from each end. The editor offers a 1 × 0.6 m twin-head
+case (lid at 0.7 m), a 1.2 × 0.6 m trunk (0.9 m) and a 0.6 m rack case (1 m); any other size works. Auto-mount puts
+two heads of a model on each case first.
+
+```json
+{"id": "case1", "type": "case", "length_m": 1, "depth_m": 0.6, "x_m": 1.5, "y_m": -0.5, "z_m": 0.7}
+```
+
 **Round truss.** A truss with `"shape": "circle"` hangs flat as a full circle, or as an arc of `arc_deg` (180: a
 half circle), `diameter_m` across; `x_m`/`y_m` are the circle's centre and the middle of an arc faces the audience
 (turned by `rot_deg`). Round truss is sold in a few sizes: the editor offers Ø 2, 3, 4, 5, 6 and 8 m (any other
