@@ -51,6 +51,7 @@ from amadeus.director.lightshow import ranks
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
+from amadeus.engine.state import State
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.timecode import choreo, pads, tape
@@ -103,6 +104,9 @@ CALM_MOODS = (  # calm music's moods, cold to warm (a section takes one by how b
 )
 CALM_MOOD_S = 30.0  # calm music: a mood holds at least this long (whole sections)
 CALM_GOBO_SPEED = 0.12
+CALM_WALL = (0.15, 0.45)  # calm music: the wall uplighters glow this much (the song's quietest bars, its biggest),
+# in the mood's wash colour, fading like the groups (CALM_UP_S, CALM_DOWN_S): no run on the beat, under the heads
+CALM_WALL_STEP = 0.25
 # the feel (0 tranquil … 1 epic): a film score that drives (Pirates, a live Lion King) plays the same moods bigger.
 # The constants above are the tranquil end; these the epic end, the feel goes between them
 CALM_EPIC = {"up": 1.5, "down": 3.0, "turn": 4.0, "join": (0.25, 0.5, 0.75), "bed": (0.35, 0.65), "sway_s": 7.0,
@@ -334,6 +338,7 @@ class TimecodeMixin(LightshowMixin):
             lv = np.interp(grid, k[:, 0], k[:, 1], left=0.0, right=0.0)
             rgb = np.stack([np.interp(grid, k[:, 0], k[:, j]) for j in (2, 3, 4)])
             self.tc_base.append((f["ids"], lv, rgb))
+        self.tc_wall = self._tc_wall_glow(saved) if saved.get("calm") and self.uplight_ids else None
         self.tc_pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
         self.tc_look_of = {}  # calm: per head, its mood over the song (its gobo), as (times, moods)
         head_j = {e["id"]: j for j, e in enumerate(self.heads)}
@@ -626,6 +631,54 @@ class TimecodeMixin(LightshowMixin):
             if not out or out[-1][1] != m:
                 out.append((0.0 if not out else float(a), m))
         return out or [(0.0, 0)]
+
+    def _tc_wall_glow(self, saved: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Calm music: the wall uplighters' glow over the song, as (times, level, colour per time). Their own run
+        steps on the beat (engine/uplights.py), which blinks against a tranquil show; here they breathe instead:
+        brighter in the song's bigger bars, up over CALM_UP_S and down over CALM_DOWN_S, out to dark where the mood
+        changes and back in its new wash colour."""
+        bars = [b for b in saved.get("bars", []) if b.get("wave")]
+        moods = [(float(a), int(m)) for a, m in saved.get("moods") or [[0.0, 0]]]
+        mood_at = lambda t: moods[max(bisect.bisect_right([a for a, _ in moods], t) - 1, 0)][1]  # noqa: E731
+        changes = [a for a, _ in moods[1:]]
+        up_s, down_s = self._calm("up"), self._calm("down")
+        step = CALM_WALL_STEP
+        ts = np.arange(0.0, float(self.a.duration) + down_s + step, step)
+        want = np.zeros(len(ts))
+        song = np.sort([float(b["rank"]) for b in bars])
+        for b in bars:
+            big = float(np.searchsorted(song, float(b["rank"]), side="right")) / max(len(song), 1)
+            want[(ts >= b["start"]) & (ts < b["end"])] = CALM_WALL[0] + (CALM_WALL[1] - CALM_WALL[0]) * big
+        env = np.zeros(len(ts))
+        cur = np.zeros(len(ts), int)
+        m = cur[0] = mood_at(0.0)
+        for i in range(1, len(ts)):
+            t, w = float(ts[i]), want[i]
+            nxt = next((c for c in changes if c > t - 0.5), None)
+            if nxt is not None and m != mood_at(nxt + 1e-3) and nxt - t <= down_s * env[i - 1] + step:
+                w = 0.0  # (breathe out: dark right when the mood changes)
+            if mood_at(t) != m:
+                if env[i - 1] <= 1e-6:
+                    m = mood_at(t)  # (the new colour only in the dark)
+                else:
+                    w = 0.0
+            cur[i] = m
+            env[i] = env[i - 1] + float(np.clip(w - env[i - 1], -step / down_s, step / up_s))
+        rgb = np.array([CALM_MOODS[k % len(CALM_MOODS)][0] for k in cur], float)
+        return ts, env, rgb
+
+    def _uplight_states(self, d, t: float, out: dict) -> None:
+        wall = getattr(self, "tc_wall", None) if self.program == NAME else None
+        if wall is None:
+            return super()._uplight_states(d, t, out)
+        ts, env, rgb = wall
+        i = min(max(int(t / CALM_WALL_STEP), 0), len(ts) - 1)
+        v = float(np.interp(t, ts, env))
+        for eid in self.uplight_ids:  # (straight up all song: no lean, no run)
+            pan, up, _, _ = self.up_aim[eid]
+            out[eid] = State(
+                dimmer=v, r=rgb[i, 0], g=rgb[i, 1], b=rgb[i, 2], pan=pan, tilt=up, dmx_pan=pan, dmx_tilt=up
+            )
 
     def _tc_mood_at(self, t: float) -> int:
         moods = getattr(self, "tc_moods", None) or [(0.0, 0)]
