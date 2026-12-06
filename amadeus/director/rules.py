@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import zlib
+from pathlib import Path
+
 from amadeus.audio import ramps
 from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director.arc import apply_arc, laser_star, song_arc
@@ -314,6 +317,18 @@ def apply_groups(d: Decision, groups: list[dict] | None, n_before: int):
     d.layer_split, d.base_glow = layers[(n_before * 2 + d.phrase) % len(layers)]
 
 
+TRACK_OFFSETS = True  # (the tests switch it off: their synthetic track's phrases were picked for the lists' order)
+
+
+def track_offset(a: Analysis, key: str) -> int:
+    """Where a track starts in a section's list of looks: its own place, from its name (the same track, the same
+    plan). Every track starting at the top, a night played the first few looks of each list over and over and never
+    reached the ones further down."""
+    if not TRACK_OFFSETS:
+        return 0
+    return zlib.crc32(f"{Path(str(a.path)).stem}:{key}".encode())
+
+
 class RuleDirector:
     """Hand-written thresholds. Predictable, offline, and a baseline to compare the AI against."""
 
@@ -381,13 +396,14 @@ class RuleDirector:
 
         variants = RULE_LOOKS[section]
         n_before = sum(1 for d in history if d.section == section)
-        look = variants[n_before % len(variants)]
+        look = variants[(n_before + track_offset(a, section)) % len(variants)]
         intensity = 3 if section == "drop" else min(3, int(p.loudness_pct / 25))
         if section == "chorus":  # the song opens up, without a drop's impact (the arc saves 3 for the last chorus)
             intensity = 2
         elif section == "verse":
             intensity = min(intensity, 2)
-        fx, style = RULE_BEAM_FX[section][n_before % len(RULE_BEAM_FX[section])]
+        fxs = RULE_BEAM_FX[section]
+        fx, style = fxs[(n_before + track_offset(a, f"{section}:fx")) % len(fxs)]
         head_trigger = "kick" if look[2] in ("synth", "eighths") else "same"  # layer: heads hold the pulse
         d = Decision(
             i,

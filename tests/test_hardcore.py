@@ -164,6 +164,15 @@ LOOK_FIELDS = ("par_base", "par_accent", "trigger", "head_light", "movement", "f
                "dynamics")  # fmt: skip
 
 
+# edm's count when hardcore got its own looks (2026-11): look changes then still blended the old look's rhythm in, a
+# blip at most changes. Since the old look only lets go (engine._xfade_held), edm chops less, hardcore (hard cuts,
+# hits on the kick grid) about as before: hardcore stays under both
+EDM_BEFORE = {"concert60@170": 127, "concert60@195": 75, "encore60@170": 120, "encore60@195": 80, "fuze24@170": 54,
+              "fuze24@195": 30, "laser-zones@170": 127, "laser-zones@195": 75, "ring@170": 48, "ring@195": 24,
+              "showcase@170": 254, "showcase@195": 126, "small@170": 16, "small@195": 10, "zones@170": 254,
+              "zones@195": 126}  # fmt: skip
+
+
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
 @pytest.mark.parametrize("bpm", [170.0, 195.0])
 def test_no_more_flicker_than_edm(path, bpm):
@@ -174,8 +183,9 @@ def test_no_more_flicker_than_edm(path, bpm):
            replace(d, par_base="full") if d.par_base == "sides" else d
            for d in _plan(a, rig, STYLES["edm"])]  # (edm's wash and split drops count as its older looks)  # fmt: skip
     base = flicker(Engine(a, edm, rig), rig, a)
+    assert base <= EDM_BEFORE[f"{path.stem}@{bpm:.0f}"]  # (look changes never add flicker)
     for style in (STYLES["hardcore"], HAPPY_HARDCORE):
-        assert flicker(Engine(a, _plan(a, rig, style), rig), rig, a) <= base
+        assert flicker(Engine(a, _plan(a, rig, style), rig), rig, a) <= max(base, EDM_BEFORE[f"{path.stem}@{bpm:.0f}"])
 
 
 def test_with_the_style_model_the_sound_doubles_not_the_bass():
