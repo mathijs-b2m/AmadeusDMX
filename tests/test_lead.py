@@ -23,11 +23,18 @@ SHOWCASE = SETS / "showcase.json"
 MAC700 = "Martin/Martin-MAC-700-Profile.qxf"
 
 
+def _with_lead(raw: dict, model: str) -> dict:
+    """That model's heads in a hand-made group, marked on the rig as the main character."""
+    for f in raw["fixtures"]:
+        if f["fixture"] == model:
+            f["group"] = "stars"
+    raw["groups"] = {"stars": {"lead": True}}
+    return raw
+
+
 def _showcase(lead_model: str = "") -> dict:
     raw = json.loads(SHOWCASE.read_text())
-    if lead_model:
-        raw["lead"] = lead_model
-    return load_rig_dict(raw)
+    return load_rig_dict(_with_lead(raw, lead_model) if lead_model else raw)
 
 
 def _engine(rig: dict) -> Engine:
@@ -93,8 +100,7 @@ def test_every_rig_plays_with_a_lead(set_path):
     models = [f["fixture"] for f in raw["fixtures"] if fxlib.is_moving(fxlib.get(f["fixture"]))]
     if not models:
         pytest.skip("no moving heads")
-    raw["lead"] = models[0]
-    eng = _engine(load_rig_dict(raw))
+    eng = _engine(load_rig_dict(_with_lead(raw, models[0])))
     for t in (2.0, 20.0, 40.0):
         _, states = eng.render(t)
         assert all(0.0 <= s.dimmer <= 1.0 for s in states.values())

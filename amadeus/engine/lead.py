@@ -1,6 +1,5 @@
-"""The main character: a set whose show is about one model's heads (`"lead"` in the set: the model's library key).
-
-The lead heads are a group of their own (rig/groups.py). Whatever the director planned, the show is told around them:
+"""The main character: a show about one group of heads, marked on the rig (`"groups": {name: {"lead": true}}`,
+rig/group_settings.py; class "lead" in rig/groups.py). Whatever the director planned, the show is told around them:
 - the calm parts (intro, breakdown, bridge, outro, a quiet verse) are theirs alone: a solo, the rest of the heads dark;
 - a build-up and a groove let them lead (a split: they play the look, the others a counter-movement under it);
 - a drop or a chorus keeps the whole rig going, and whenever one group leads, it is them;
@@ -80,17 +79,16 @@ def _lumens(f: dict) -> float:
         return 0.0
 
 
-def lead_ids(rig: dict) -> set[str]:
+def lead_ids(rig: dict, groups: list[dict]) -> set[str]:
     """The lead's elements (heads, and the cells of a lead fixture)."""
-    from amadeus.rig.groups import is_lead
-
-    ids = {f["id"] for f in rig["fixtures"] if is_lead(rig, f)}
+    heads = {e for g in groups if g["cls"] == LEAD for e in g["ids"]}
+    ids = {e["fixture"] for e in rig["elements"] if e["id"] in heads}
     return {e["id"] for e in rig["elements"] if e["fixture"] in ids}
 
 
 class LeadMixin:
     def _init_lead(self, rig: dict):
-        self.lead_ids = lead_ids(rig)
+        self.lead_ids = lead_ids(rig, self.groups)
         self.lead_heads = {j for j, e in enumerate(self.heads) if e["id"] in self.lead_ids}
         if not self.lead_ids:
             self.support_ids: dict[str, float] = {}

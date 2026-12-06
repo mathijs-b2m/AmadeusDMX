@@ -19,8 +19,8 @@ Groups come from the rig ("group" on a fixture), else from the trusses and posit
   on one lying truss always together (two short trusses end to end at one height and depth are one row).
 Each group gets a class the director talks about: overhead, ring, back, front, towers (or "all").
 
-A set with a main character (`"lead"`: a model's library key) has its heads of that model (and the spares playing as
-it) as one group of their own, class "lead", wherever they stand: the show is told around them (engine/lead.py).
+A group the rig marks as the main character (`"groups": {name: {"lead": true}}`, rig/group_settings.py) gets class
+"lead": the show is told around it (engine/lead.py). Give the heads a hand-made group to mark just them.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import numpy as np
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import barrows, geometry
 from amadeus.rig import trusses as T
+from amadeus.rig.group_settings import lead_names
 from amadeus.rig.uplights import is_uplight
 
 CLASSES = {
@@ -43,16 +44,6 @@ CLASSES = {
     "mid": "heads on stands at mid height",
     "lead": "the main character: the heads the show is about; the rest of the rig plays in support",
 }
-
-
-def lead_model(rig: dict) -> str:
-    """The set's main character: the model whose heads the show is about ("": none)."""
-    return str(rig.get("lead") or "")
-
-
-def is_lead(rig: dict, f: dict) -> bool:
-    lead = lead_model(rig)
-    return bool(lead) and fxlib.family(f) == lead
 
 
 def head_groups(rig: dict) -> list[dict]:
@@ -77,9 +68,7 @@ def head_groups(rig: dict) -> list[dict]:
             key = (h[2]["truss"], h[2].get("truss_lift"))
             lifts[key] = lifts.get(key, 0) + 1
     for h in heads:
-        if is_lead(rig, h[2]):
-            named.setdefault("lead", []).append(h)
-        elif h[2].get("group"):
+        if h[2].get("group"):
             named.setdefault(h[2]["group"], []).append(h)
         elif h[2].get("truss") in rings:
             named.setdefault(f"ring:{h[2]['truss']}", []).append(h)
@@ -139,9 +128,7 @@ def head_groups(rig: dict) -> list[dict]:
             order = np.argsort(P[:, 2] if kind == "column" else P[:, 0])
         centre = np.array([ring["x_m"], ring["y_m"], P[:, 2].mean()]) if ring else P.mean(0)
         mounts = {m[2].get("mount", "stand") for m in members}
-        if name == "lead":
-            cls = "lead"
-        elif ring:
+        if ring:
             cls = "ring"
         elif kind == "column":
             cls = "towers"
@@ -164,14 +151,20 @@ def head_groups(rig: dict) -> list[dict]:
     # stable, readable order: overhead first, then back, front, towers, by position
     rank = {c: i for i, c in enumerate(["lead", "overhead", "ring", "back", "mid", "front", "towers"])}
     out.sort(key=lambda g: (rank.get(g["cls"], 9), -g["centre"][1] if g["cls"] == "overhead" else 0, g["centre"][0]))
+    names = [_friendly(g, out) if g["name"].startswith(AUTO) else g["name"] for g in out]
+    for g, name in zip(out, names):
+        g["name"] = name
+    leads = lead_names(rig)  # (marked by name, as the user sees it)
     for g in out:
-        if g["name"].startswith(("row:", "column@", "ring:")):
-            g["name"] = _friendly(g, out)
+        if g["name"] in leads:
+            g["cls"] = "lead"
+    out.sort(key=lambda g: g["cls"] != "lead")
     if len(out) == 1:
         out[0]["cls"] = "all"
     return out
 
 
+AUTO = ("row:", "column@", "ring:")  # the names of groups found by where they stand, until they get a friendly one
 ROW_DEPTH_M, ROW_HEIGHT_M = 0.5, 0.5  # a row of heads stands within this much depth and height
 
 
@@ -227,7 +220,7 @@ def _centre(members: list) -> tuple[float, float]:
 
 
 def _friendly(g: dict, groups: list[dict]) -> str:
-    same = [x for x in groups if x["cls"] == g["cls"]]
+    same = [x for x in groups if x["cls"] == g["cls"] and x["name"].startswith(AUTO)]  # (hand-made: their own name)
     if len(same) == 1:
         return g["cls"]
     if g["cls"] == "towers":
