@@ -551,3 +551,50 @@ def test_a_glowing_melody_line_keeps_its_colour(show):
         for a, b in zip(k, k[1:]):
             if (np.abs(a[2:] - b[2:]) > 1e-3).any() and b[0] - a[0] < 1.0:
                 assert min(a[1], b[1]) < 0.03, (a, b)
+
+
+def _lead_fams():
+    def fam(name, kind, beam, n=4, floor=False):
+        return {"name": name, "kind": kind, "white": False, "floor": floor, "beam_min": beam,
+                "units": [[f"{name}{i}"] for i in range(n)]}  # fmt: skip
+
+    return [fam("mini", "head", 4.0, n=6), fam("mac", "head", 18.0)]
+
+
+def test_the_main_character_plays_never_only_carries_the_base():
+    """A wide head marked as the main character (the rig's groups): it is no longer only the base under the
+    beams; it plays in groups of its own, first, and the beams stay beams."""
+    from types import SimpleNamespace
+
+    fams = _lead_fams()
+    x_of = {u[0]: (i + 0.5) / len(f["units"]) for f in fams for i, u in enumerate(f["units"])}
+    plain = choreo.roles(SimpleNamespace(lanes={}), fams, x_of)
+    assert plain.wash == [1] and plain.beams == [0] and not plain.lead  # (without a lead: the MACs are the base)
+    r = choreo.roles(SimpleNamespace(lanes={}), fams, x_of, lead={"mac0", "mac1", "mac2", "mac3"})
+    assert 1 in r.beams and 0 in r.beams  # the lead plays, the minis still play
+    assert r.wash == [1]  # (nothing else could carry the base: the lead does, and plays over it)
+    assert r.lead and all(i.startswith("mac") for k in r.lead for i in r.groups[k])
+    assert r.lead == list(range(len(r.lead)))  # its groups come first
+    assert {i for g in r.groups for i in g} >= {f"mini{i}" for i in range(6)}
+
+
+def test_calm_music_the_main_character_leads_every_wave(calm):
+    _, _, e = calm
+    t0 = e.tc_tape
+    fam = t0["families"][t0["roles"]["beams"][-1]]
+    lead = {i for u in fam["units"] for i in u}
+    e2 = Engine(e.a, direct(e.a, TimecodeDirector(), verbose=False), e.rig, real_output=False)
+    e2.lead_ids = lead
+    s = e2.tc_write(e2.tc_key())
+    groups = s["roles"]["groups"]
+    assert set(groups[0]) <= lead  # its groups come first
+    grid = np.arange(0.0, s["duration"], 0.25)
+
+    def glow(ids):
+        ks = [np.array(f["keys"], float) for f in s["fades"] if f["ids"] == ids]
+        return np.max([np.interp(grid, k[:, 0], k[:, 1]) for k in ks], axis=0) if ks else np.zeros(len(grid))
+
+    lit = grid[glow(groups[0]) > 0.05]
+    assert len(lit) > 0.5 * len(grid)  # lit through the song (dark only to change colour)
+    others = [g for g in groups if set(g).isdisjoint(lead)]
+    assert others and glow(groups[0]).mean() > max(glow(g).mean() for g in others)  # it glows most
