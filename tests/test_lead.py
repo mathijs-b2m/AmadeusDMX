@@ -6,7 +6,6 @@ import json
 import tempfile
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from amadeus.director import RuleDirector, direct
@@ -70,24 +69,21 @@ def test_the_plan_is_told_around_the_lead():
     assert planned.grouping == "per_group"  # a copy: the plan as planned stays
 
 
-def test_the_rest_plays_under_the_lead():
+def test_the_rest_plays_at_its_own_brightness_unless_brighter_than_the_lead(monkeypatch):
     eng = _engine(_showcase("claypaky/sharpy"))
-    assert eng.lead_ids and eng.support_ids and not eng.lead_ids & set(eng.support_ids)
-    assert all(lead.SUPPORT_FLOOR <= k <= lead.SUPPORT_LEVEL for k in eng.support_ids.values())
-    assert not set(eng.blinder_ids) & set(eng.support_ids)
     assert eng.lead_heads <= eng.camera_heads or eng.camera is None
     calm = [d for d in eng.plan if d.section in lead.CALM]
     assert calm and all((d.grouping, d.featured) == ("solo", "lead") for d in calm)
-    plain = _engine(_showcase())
-    a = synthetic_analysis()
-    for t in np.linspace(5, a.duration - 1, 25):
-        i, with_lead = eng.render(float(t))
-        _, without = plain.render(float(t))
-        if not eng._lead_on(i, eng.plan[i]):
-            continue
-        for eid, k in eng.support_ids.items():  # (the same look: the support k times as bright)
-            if eng.plan[i].grouping == plain.plan[i].grouping and without[eid].dimmer > 0.05:
-                assert with_lead[eid].dimmer <= without[eid].dimmer * k + 1e-6
+    rig = _showcase("claypaky/sharpy")
+    leads = {f["id"] for f in rig["fixtures"] if f["fixture"] == "claypaky/sharpy"}
+    pool = [e for e in rig["elements"] if e["kind"] in ("par", "head") and e["fixture"] not in leads]
+    single = [e for e in pool if e["id"] not in eng.blinder_ids]
+    single = [e for e in single if sum(x["fixture"] == e["fixture"] for x in rig["elements"]) == 1]
+    other = single[0]["fixture"]  # one support fixture twice the lead's light, the rest half of it
+    lumens = {f["id"]: 2000.0 if f["id"] in leads else 4000.0 if f["id"] == other else 1000.0 for f in rig["fixtures"]}
+    monkeypatch.setattr(lead, "_lumens", lambda f: lumens[f["id"]])
+    eng = _engine(rig)
+    assert eng.support_ids == {single[0]["id"]: 0.5}  # down to the lead's light; the dimmer ones keep their own
 
 
 @pytest.mark.parametrize("set_path", sorted(SETS.glob("*.json")), ids=lambda p: p.stem)
