@@ -1574,5 +1574,12 @@
   "Your fixtures go in it next: Add Fixtures searches the libraries, reads a manual, imports a GDTF file or makes one from a common layout.": "Tus fixtures van en él a continuación: Agregar fixtures busca en las bibliotecas, lee un manual, importa un archivo GDTF o crea uno a partir de una distribución común.",
   "Plays {0}, the one being edited": "Reproduce {0}, el que estás editando",
   "Start Live Show with {0} Instead": "Iniciar el show en vivo con {0} en su lugar",
-  "Start the live show with {0}: the lights follow {1} Ctrl+R": "Iniciar el show en vivo con {0}: las luces siguen a {1} Ctrl+R"
+  "Start the live show with {0}: the lights follow {1} Ctrl+R": "Iniciar el show en vivo con {0}: las luces siguen a {1} Ctrl+R",
+  "Set by eye, on the rig: a group outshining the rest gets a ceiling. At 60 %, a light the show plays at 40 % stays at 40 %; one at 100 % plays at 60 %. A main character is a group of heads the show is told around: the calm parts are theirs, they lead build-ups and grooves, and they play to the camera. Give heads a group of their own in the rig editor to mark just them.": "Se ajusta a ojo, en el rig: un grupo que opaca al resto recibe un techo. Al 60 %, una luz que el show toca al 40 % se queda en 40 %; una al 100 % toca al 60 %. Un protagonista es un grupo de cabezas alrededor del cual se cuenta el show: las partes tranquilas son suyas, lideran los build-ups y los grooves, y tocan hacia la cámara. Dale a las cabezas un grupo propio en el editor del rig para marcar solo a ellas.",
+  "Groups of lights on this rig: main character and maximum brightness": "Grupos de luces en este rig: protagonista y brillo máximo",
+  "No lights are mounted on this rig yet.": "Todavía no hay luces montadas en este rig.",
+  "Full": "Completo",
+  "The main character: click to make it an ordinary group again": "El protagonista: haz clic para que vuelva a ser un grupo normal",
+  "Make these heads the show's main character (from the next track)": "Hacer de estas cabezas el protagonista del show (desde el próximo track)",
+  "Maximum brightness of {0}: the show plays everything under it as it is": "Brillo máximo de {0}: el show toca todo lo que queda por debajo tal cual"
 }

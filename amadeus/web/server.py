@@ -46,6 +46,8 @@ GET  /api/devices            your DMX devices (config/devices.json) and the USB 
 POST /api/devices            {"devices": [...]}: save them (a set maps its universes onto them: "dmx")
 GET  /api/limiter            the brightness limiter: {"level": 0.05..1} (1: off)
 POST /api/limiter            {"level": 0.7}: limit every light to that, in every running engine
+GET  /api/groups             the rig's groups of lights: {"rig", "groups": [{name, heads, cls, ids, lead, max}]}
+POST /api/groups             {"name", "lead"?, "max"?}: one group as the main character, or its ceiling (in the rig)
 POST /api/import             {"name", "files": [{"name", "data"}]}: build a set and rig from documents (a job)
 GET  /api/import?job=…       how that import is going; its report when done
 GET  /api/underlays?rig=…    the drawings under a rig; /api/underlay/page?file=… one's page (PDF)

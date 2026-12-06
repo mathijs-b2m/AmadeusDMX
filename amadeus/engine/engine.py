@@ -45,6 +45,7 @@ from amadeus.engine.zoom import ZoomMixin
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
+from amadeus.rig.group_settings import CapsMixin
 
 PICKUP_LEAD = 0.65  # a section that leads in early: how far its look has come in by the downbeat (which lands it)
 
@@ -81,6 +82,7 @@ class Engine(
     UplightsMixin,
     BarRowMixin,
     LeadMixin,
+    CapsMixin,
 ):
     def __init__(
         self,
@@ -236,7 +238,8 @@ class Engine(
         self._init_blinders(rig)
         self._init_party_lasers(rig)
         self._init_uplights(rig, fixtures)
-        self._init_lead(rig)  # the set's main character: the plan told around its heads (lead.py)
+        self._init_lead(rig)  # the rig's main character: the plan told around its heads (lead.py)
+        self._init_caps(rig)  # each group's ceiling, set by eye (rig/group_settings.py)
         self.program = program_of(analysis, plan)
         if self.program:
             self._init_cinematic(rig)
@@ -291,6 +294,7 @@ class Engine(
                 states[eid].dimmer *= self.rig["safety"]["master"]
             self._party_lasers(i, d, states)
             self._support(i, None, states)
+            self._caps(states)
             return i, self._finish(states, t, peek)
         states = self._scene(d, t)
         big = self.drop_strength is None or self.drop_strength >= DROP_DARK_FROM  # (small drops: no moving in black)
@@ -323,7 +327,8 @@ class Engine(
         self._drop_moment(t, states)
         states.update(up)  # the wall uplighters keep to their run: no roll, kick return or drop flash lights them
         self._party_lasers(i, d, states)
-        self._support(i, d, states)  # the rest of the rig under the main character (lead.py)
+        self._support(i, d, states)  # a fixture brighter than the main character down to it (lead.py)
+        self._caps(states)  # each group under the ceiling set for it on the rig
         return i, self._finish(states, t, peek)
 
     def _pickup_of(self, i: int):

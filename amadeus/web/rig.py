@@ -23,6 +23,8 @@ def save_rig(req):
     from amadeus.rig import store
 
     rig = req.body()
+    for k in store.KEPT_KEYS:  # set in the group panel (/api/groups): an editor's copy may be older
+        rig.pop(k, None)
     if not req.query.get("structure") and not isinstance(rig.get("fixtures"), list):
         # a set without its fixtures is a client that never read the set: saving would crash or wipe it
         return {"saved": False, "problems": ["the set wasn't sent with its fixtures: open it again, then save"]}
@@ -39,7 +41,7 @@ def save_rig(req):
         for k in store.RIG_KEYS:
             if k in rig:
                 doc[k] = rig[k]
-            else:
+            elif k not in store.KEPT_KEYS:
                 doc.pop(k, None)
         store.rigs.save(name, doc)
         return {"saved": True, "problems": []}
@@ -587,6 +589,39 @@ def set_limiter(req):
     return {"level": level}
 
 
+def get_groups(req=None):
+    """The rig's groups of lights and what is set for each (rig/group_settings.py): {"rig", "groups": [{name, heads,
+    cls, ids, lead, max}]}."""
+    from amadeus.rig import group_settings
+    from amadeus.rig.loader import load_rig_dict
+
+    try:
+        rig = load_rig_dict(req.show.load())
+    except (OSError, ValueError, KeyError, SystemExit) as e:
+        return {"rig": getattr(req.show, "rig", ""), "groups": [], "problem": str(e)}
+    return {"rig": getattr(req.show, "rig", ""), "groups": group_settings.light_groups(rig)}
+
+
+def set_groups(req):
+    """{"name", "lead"?: bool, "max"?: 0.05..1}: one group's settings, saved in the rig; a running show follows."""
+    from amadeus.rig import group_settings, store
+
+    body = req.body()
+    name = str(body.get("name") or "").strip()
+    if not name:
+        return {"saved": False, "problems": ["which group?"]}
+    if getattr(req.show, "file", None):
+        return {"saved": False, "problems": ["an old combined rig file: open it as a set and a rig first"]}
+    rig_name = req.show.rig or store.rigs.active()
+    doc = store.rigs.load(rig_name)
+    groups = group_settings.change(doc, name, body.get("lead"), body.get("max"))
+    store.rigs.save(rig_name, doc)  # (a running show follows the file: show/live.py)
+    s = groups.get(name, {})
+    event(f"{req.client} group {name}: " + ", ".join(
+        [*(["main character"] if s.get("lead") else []), f"max {round(s.get('max', 1.0) * 100)}%"]))  # fmt: skip
+    return {"saved": True, "groups": groups}
+
+
 def page_log(req):
     """Events from the phone page, into the same log."""
     event(f"{req.client} page: {str(req.body().get('event', ''))[:300]}")
@@ -602,6 +637,7 @@ GET = {
     "/api/sets": list_sets,
     "/api/rigs": list_sets,
     "/api/limiter": get_limiter,
+    "/api/groups": get_groups,
     "/api/hangsheet": hang_sheet,
 }
 POST = {
@@ -621,4 +657,5 @@ POST = {
     "/api/devices": save_devices,
     "/api/fixture/rename": rename_fixture,
     "/api/limiter": set_limiter,
+    "/api/groups": set_groups,
 }
