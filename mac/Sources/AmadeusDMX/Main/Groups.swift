@@ -1,9 +1,9 @@
-// Groups of lights, set by eye on the rig the show plays (amadeus/rig/group_settings.py): which head group is the
-// main character, and how bright each group may get. Saved in the rig; a running show follows within a second.
+// How bright each group of lights may get, set by eye on the rig the show plays (amadeus/rig/group_settings.py).
+// Saved in the rig; a running show follows within a second. (The main character is chosen in the rig editor.)
 import AmadeusKit
 import SwiftUI
 
-private let explanation = "Set by eye, on the rig: a group outshining the rest gets a ceiling. At 60 %, a light the show plays at 40 % stays at 40 %; one at 100 % plays at 60 %. A main character is a group of heads the show is told around: the calm parts are theirs, they lead build-ups and grooves, and they play to the camera. Give heads a group of their own in the rig editor to mark just them."
+private let explanation = "Set by eye, on this rig: a group outshining the rest gets a ceiling. At 60 %, a light the show plays at 40 % stays at 40 %; one at 100 % plays at 60 %. Nothing else dims a group: not even the main character (chosen in the rig editor)."
 
 struct GroupsButton: View {
     @Environment(AppModel.self) private var model
@@ -13,7 +13,7 @@ struct GroupsButton: View {
         Button { open.toggle() } label: {
             Label("Groups", systemImage: "square.3.layers.3d")
         }
-        .help("Groups of lights on this rig: main character and maximum brightness")
+        .help("How bright each group of lights on this rig may get")
         .popover(isPresented: $open, arrowEdge: .bottom) { GroupsPanel().environment(model) }
         .disabled(model.workspace == nil || !model.setupReady || model.selectedRig.isEmpty)
     }
@@ -28,7 +28,7 @@ struct GroupsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Groups").font(.headline)
+                Text("Brightness per Group").font(.headline)
                 Spacer()
                 Text(model.selectedRig).font(.callout).foregroundStyle(.secondary)
             }
@@ -42,7 +42,7 @@ struct GroupsPanel: View {
                         ForEach($groups) { $g in GroupRow(group: $g, save: save) }
                     }
                 }
-                .frame(maxHeight: 420)
+                .frame(height: min(CGFloat(groups.count) * 66, 420))  // (a ScrollView alone collapses in a popover)
             }
             if let problem, !groups.isEmpty {
                 Text(problem).font(.caption).foregroundStyle(.red)
@@ -85,21 +85,11 @@ private struct GroupRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if group.heads {
-                    Button {
-                        group.lead.toggle()
-                        save(group, group.lead, nil)
-                    } label: {
-                        Image(systemName: group.lead ? "star.fill" : "star")
-                            .foregroundStyle(group.lead ? .yellow : .secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(group.lead ? "The main character: click to make it an ordinary group again"
-                                     : "Make these heads the show's main character (from the next track)")
-                } else {
-                    Image(systemName: "star").hidden()
+                Text(group.name)
+                if group.lead {
+                    Text("main character").font(.caption).foregroundStyle(.secondary)
+                        .help("Chosen in the rig editor (Main Character); it dims nothing else")
                 }
-                Text(group.name).fontWeight(group.lead ? .semibold : .regular)
                 Text("\(group.ids.count) \(group.ids.count == 1 ? "fixture" : "fixtures")")
                     .font(.caption).foregroundStyle(.secondary)
                     .help(group.ids.joined(separator: ", "))
@@ -121,6 +111,6 @@ private struct GroupRow: View {
                 .help("Maximum brightness of \(group.name): the show plays everything under it as it is")
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(group.lead ? Color.yellow.opacity(0.08) : Color.secondary.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
     }
 }

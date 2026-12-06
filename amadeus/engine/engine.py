@@ -298,7 +298,6 @@ class Engine(
             for eid in (*self.blinder_ids, *self.uplight_ids):
                 states[eid].dimmer *= self.rig["safety"]["master"]
             self._party_lasers(i, d, states)
-            self._support(i, None, states)
             self._caps(states)
             return i, self._finish(states, t, peek)
         states = self._scene(d, t)
@@ -332,7 +331,6 @@ class Engine(
         self._drop_moment(t, states)
         states.update(up)  # the wall uplighters keep to their run: no roll, kick return or drop flash lights them
         self._party_lasers(i, d, states)
-        self._support(i, d, states)  # a fixture brighter than the main character down to it (lead.py)
         self._caps(states)  # each group under the ceiling set for it on the rig
         return i, self._finish(states, t, peek)
 

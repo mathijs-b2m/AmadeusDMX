@@ -623,6 +623,36 @@ def set_groups(req):
     return {"saved": True, "groups": groups}
 
 
+def get_main(req=None):
+    """What the show can be built around on this rig, and what it is: {"rig", "current": "model:<key>" |
+    "group:<name>" | "", "choices": [{id, label, kind, ids}]} (rig/group_settings.py)."""
+    from amadeus.rig import group_settings
+    from amadeus.rig.loader import load_rig_dict
+
+    try:
+        rig = load_rig_dict(req.show.load())
+    except (OSError, ValueError, KeyError, SystemExit) as e:
+        return {"rig": getattr(req.show, "rig", ""), "current": "", "choices": [], "problem": str(e)}
+    return {"rig": getattr(req.show, "rig", ""), "current": group_settings.current_choice(rig),
+            "choices": group_settings.choices(rig)}  # fmt: skip
+
+
+def set_main(req):
+    """{"choice": "model:<key>" | "group:<name>" | ""}: the rig's one main character, saved in the rig; a running
+    show plays it from the next track."""
+    from amadeus.rig import group_settings, store
+
+    if getattr(req.show, "file", None):
+        return {"saved": False, "problems": ["an old combined rig file: open it as a set and a rig first"]}
+    rig_name = req.show.rig or store.rigs.active()
+    doc = store.rigs.load(rig_name)
+    main = group_settings.set_main(doc, str(req.body().get("choice") or ""))
+    store.rigs.save(rig_name, doc)
+    event(f"{req.client} main character on {rig_name}: " + (", ".join(f"{k} {v}" for k, v in main.items()) if main
+                                                            else "nobody"))  # fmt: skip
+    return {"saved": True, "current": group_settings.current_choice(doc)}
+
+
 def page_log(req):
     """Events from the phone page, into the same log."""
     event(f"{req.client} page: {str(req.body().get('event', ''))[:300]}")
@@ -639,6 +669,7 @@ GET = {
     "/api/rigs": list_sets,
     "/api/limiter": get_limiter,
     "/api/groups": get_groups,
+    "/api/main-character": get_main,
     "/api/hangsheet": hang_sheet,
 }
 POST = {
@@ -659,4 +690,5 @@ POST = {
     "/api/fixture/rename": rename_fixture,
     "/api/limiter": set_limiter,
     "/api/groups": set_groups,
+    "/api/main-character": set_main,
 }

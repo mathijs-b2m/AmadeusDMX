@@ -132,3 +132,31 @@ def test_the_panel_reads_and_sets_a_group_and_an_editor_save_keeps_it(monkeypatc
         assert store.rigs.load("venue")["groups"] == {name: {"lead": True, "max": 0.5}}
     finally:
         gs.follow(None)
+
+
+def test_the_editor_picker_sets_one_main_character_and_an_editor_save_keeps_it(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from amadeus.web import rig as webrig
+
+    monkeypatch.setattr(store, "sets", store._Kind(tmp_path / "sets", tmp_path / "active-set", "set"))
+    monkeypatch.setattr(store, "rigs", store._Kind(tmp_path / "rigs", tmp_path / "active-rig", "rig"))
+    monkeypatch.setattr(webrig, "event", lambda *a: None)
+    set_doc, rig_doc = store.split(_raw(), "gear", {})
+    store.sets.save("gear", set_doc)
+    store.rigs.save("venue", rig_doc)
+    show = store.Selection(rig="venue", set="gear")
+
+    def req(body=None):
+        return SimpleNamespace(show=show, body=lambda: dict(body or {}), query={}, client="test")
+
+    got = webrig.get_main(req())
+    assert got["current"] == "" and got["choices"] and got["choices"][0]["kind"] == "model"
+    pick = got["choices"][0]["id"]
+    assert webrig.set_main(req({"choice": pick}))["current"] == pick
+    stale = show.load()
+    stale.pop("main_character", None)  # an editor's older copy
+    assert webrig.save_rig(req(stale))["saved"]
+    assert webrig.get_main(req())["current"] == pick
+    assert webrig.set_main(req({"choice": ""}))["current"] == ""
+    assert "main_character" not in store.rigs.load("venue")

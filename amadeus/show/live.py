@@ -116,7 +116,9 @@ class DirectorFollower:
                 doc = self.show.load()
                 if self.director:
                     self.shows.set_director(doc.get("director", "rules"))
-                group_settings.follow(doc.get("groups"))  # each group's ceiling, set by eye while the show runs
+                group_settings.follow(
+                    doc.get("groups"), doc.get("main_character")
+                )  # each group's ceiling, set by eye while the show runs
         except (OSError, json.JSONDecodeError):
             pass
 

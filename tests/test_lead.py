@@ -76,21 +76,46 @@ def test_the_plan_is_told_around_the_lead():
     assert planned.grouping == "per_group"  # a copy: the plan as planned stays
 
 
-def test_the_rest_plays_at_its_own_brightness_unless_brighter_than_the_lead(monkeypatch):
+def test_the_main_character_never_dims_the_rest():
+    """The user: the MACs are already far brighter; nothing else should come down for them. Dimming is set by
+    hand per group (the ceiling), never by the main character."""
     eng = _engine(_showcase("claypaky/sharpy"))
     assert eng.lead_heads <= eng.camera_heads or eng.camera is None
     calm = [d for d in eng.plan if d.section in lead.CALM]
     assert calm and all((d.grouping, d.featured) == ("solo", "lead") for d in calm)
-    rig = _showcase("claypaky/sharpy")
-    leads = {f["id"] for f in rig["fixtures"] if f["fixture"] == "claypaky/sharpy"}
-    pool = [e for e in rig["elements"] if e["kind"] in ("par", "head") and e["fixture"] not in leads]
-    single = [e for e in pool if e["id"] not in eng.blinder_ids]
-    single = [e for e in single if sum(x["fixture"] == e["fixture"] for x in rig["elements"]) == 1]
-    other = single[0]["fixture"]  # one support fixture twice the lead's light, the rest half of it
-    lumens = {f["id"]: 2000.0 if f["id"] in leads else 4000.0 if f["id"] == other else 1000.0 for f in rig["fixtures"]}
-    monkeypatch.setattr(lead, "_lumens", lambda f: lumens[f["id"]])
-    eng = _engine(rig)
-    assert eng.support_ids == {single[0]["id"]: 0.5}  # down to the lead's light; the dimmer ones keep their own
+    assert not hasattr(eng, "support_ids")
+    others = [e["id"] for e in eng.rig["elements"] if e["kind"] in ("par", "head") and e["id"] not in eng.lead_ids
+              and e["id"] not in eng.blinder_ids]  # fmt: skip
+    top = {i: 0.0 for i in others}
+    for k in range(0, int(eng.a.duration * 4)):
+        _, states = eng.render(k / 4)
+        for i in others:
+            top[i] = max(top[i], states[i].dimmer)
+    assert max(top.values()) > 0.9  # the rest still reaches full
+
+
+def test_one_main_character_per_rig_by_model():
+    """Chosen by model in the rig editor's picker: its heads are a group of their own, named after the model, and the
+    show is told around them; choosing it drops the older per-group flags."""
+    from amadeus.rig import group_settings as gs
+
+    raw = _with_lead(json.loads(SHOWCASE.read_text()), "claypaky/sharpy")  # (an older flag on "stars")
+    assert gs.current_choice(raw) == "group:stars"
+    gs.set_main(raw, "model:robe/pointe")
+    assert raw["main_character"] == {"model": "robe/pointe"} and "groups" not in raw
+    for f in raw["fixtures"]:
+        f.pop("group", None)
+    rig = load_rig_dict(raw)
+    groups = head_groups(rig)
+    pointes = {f["id"] for f in rig["fixtures"] if f["fixture"] == "robe/pointe"}
+    assert groups[0]["cls"] == "lead" and groups[0]["name"] == gs.model_name("robe/pointe")
+    assert {e.split(".")[0] for e in groups[0]["ids"]} == pointes
+    assert sum(g["cls"] == "lead" for g in groups) == 1
+    picks = gs.choices(rig)
+    assert picks[0]["kind"] == "model" and any(p["id"] == "model:robe/pointe" for p in picks)
+    assert gs.current_choice(rig) == "model:robe/pointe"
+    gs.set_main(raw, "")
+    assert "main_character" not in raw and gs.current_choice(raw) == ""
 
 
 @pytest.mark.parametrize("set_path", sorted(SETS.glob("*.json")), ids=lambda p: p.stem)

@@ -1,5 +1,5 @@
-// Groups of lights, set by eye on the rig the show plays (amadeus/rig/group_settings.py): which head group is the
-// main character, and how bright each group may get. Saved in the rig; a running show follows within a second.
+// How bright each group of lights may get, set by eye on the rig the show plays (amadeus/rig/group_settings.py).
+// Saved in the rig; a running show follows within a second. (The main character is chosen in the rig editor.)
 // (Swift: Main/Groups.swift)
 using Microsoft.UI.Xaml.Media;
 using static AmadeusDMX.Formatting;
@@ -8,7 +8,7 @@ namespace AmadeusDMX;
 
 static class GroupsText
 {
-    public static string Explanation => L("Set by eye, on the rig: a group outshining the rest gets a ceiling. At 60 %, a light the show plays at 40 % stays at 40 %; one at 100 % plays at 60 %. A main character is a group of heads the show is told around: the calm parts are theirs, they lead build-ups and grooves, and they play to the camera. Give heads a group of their own in the rig editor to mark just them.");
+    public static string Explanation => L("Set by eye, on this rig: a group outshining the rest gets a ceiling. At 60 %, a light the show plays at 40 % stays at 40 %; one at 100 % plays at 60 %. Nothing else dims a group: not even the main character (chosen in the rig editor).");
 }
 
 public sealed class GroupsButton(AppModel model)
@@ -18,7 +18,7 @@ public sealed class GroupsButton(AppModel model)
         var flyout = new Flyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
         flyout.Opening += (_, _) => flyout.Content = new GroupsPanel(model).Build();  // the rig as it is now
         var button = new Button { Content = UI.Icon("square.3.layers.3d"), Flyout = flyout }
-            .Tooltip(L("Groups of lights on this rig: main character and maximum brightness"));
+            .Tooltip(L("How bright each group of lights on this rig may get"));
         return button.Bind(model, [nameof(AppModel.Workspace), nameof(AppModel.SetupReady), nameof(AppModel.SelectedRig)],
             b => b.IsEnabled = model.Workspace is not null && model.SetupReady && model.SelectedRig.Length > 0);
     }
@@ -34,7 +34,7 @@ public sealed class GroupsPanel(AppModel model)
         _rows.Children.Add(new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center });
         _ = Load();
         return UI.VStack(10,
-            UI.HStack(UI.Text(L("Groups"), Font.Headline), UI.Spacer(), UI.Text(model.SelectedRig, Font.Callout).Secondary()),
+            UI.HStack(UI.Text(L("Brightness per Group"), Font.Headline), UI.Spacer(), UI.Text(model.SelectedRig, Font.Callout).Secondary()),
             UI.Scroll(_rows).MaxHeight(420),
             _problem,
             UI.Text(GroupsText.Explanation, Font.Callout).Secondary().Wrap()
@@ -83,27 +83,10 @@ public sealed class GroupsPanel(AppModel model)
         {
             level.Text = max >= 0.995 ? L("Full") : Percent(max);
             level.Foreground = max < 0.995 ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
-            name.FontWeight = lead ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-            box.Background = lead ? Tint.Brush(Tint.Yellow, 0.08) : Theme.Brush("SubtleFillColorSecondaryBrush");
+            box.Background = Theme.Brush("SubtleFillColorSecondaryBrush");
         }
-        UIElement star;
-        if (g.Heads)
-        {
-            var b = new Button { Padding = new Thickness(4), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-            void Star()
-            {
-                b.Content = UI.Icon(lead ? "star.fill" : "star", 14).Foreground(lead ? Tint.Brush(Tint.Yellow) : Theme.Brush("TextFillColorSecondaryBrush"));
-                b.Tooltip(lead ? L("The main character: click to make it an ordinary group again")
-                               : L("Make these heads the show's main character (from the next track)"));
-            }
-            Star();
-            b.Click += (_, _) => { lead = !lead; Star(); Show(); Save(g.Name, lead, null); };
-            star = b;
-        }
-        else
-        {
-            star = new Border { Width = 22 };
-        }
+        var role = UI.Text(lead ? L("main character") : "", Font.Caption).Secondary()
+            .Tooltip(L("Chosen in the rig editor (Main Character); it dims nothing else"));
         var count = UI.Text(g.Ids.Count == 1 ? L("1 fixture") : L("{0} fixtures", g.Ids.Count), Font.Caption).Secondary()
             .Tooltip(string.Join(", ", g.Ids));
         var slider = UI.Slider(max, 0.05, 1, v =>
@@ -115,7 +98,7 @@ public sealed class GroupsPanel(AppModel model)
             Save(g.Name, null, max);
         }, step: 0.05).Tooltip(L("Maximum brightness of {0}: the show plays everything under it as it is", g.Name));
         Show();
-        box.Child = UI.VStack(4, UI.HStack(8, star, name, count, UI.Spacer(), level), slider);
+        box.Child = UI.VStack(4, UI.HStack(8, name, role, count, UI.Spacer(), level), slider);
         return box;
     }
 }

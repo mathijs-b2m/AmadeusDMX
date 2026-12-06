@@ -485,6 +485,18 @@ public struct SetupAPI: Sendable {
         let _: [String: JSONValue] = try await post("api/groups", body, query: ["rig": rig, "set": set])
     }
 
+    /// What the show can be built around on this rig (a model, a hand-made group), and what it is ("" nobody).
+    public func mainCharacter(rig: String, set: String) async throws -> (current: String, choices: [MainChoice]) {
+        struct R: Decodable { var current: String; var choices: [MainChoice] }
+        let r: R = try await get("api/main-character", query: ["rig": rig, "set": set])
+        return (r.current, r.choices)
+    }
+
+    /// The rig's one main character ("model:<key>", "group:<name>", "" nobody), saved in the rig.
+    public func setMainCharacter(rig: String, set: String, choice: String) async throws {
+        let _: [String: JSONValue] = try await post("api/main-character", ["choice": choice], query: ["rig": rig, "set": set])
+    }
+
     public func hangCheck(layout: [String: Any]) async throws -> [HangCheckStep] {
         struct R: Decodable { var steps: [HangCheckStep] }
         let r: R = try await post("api/hangcheck", ["rig": layout])
@@ -838,6 +850,14 @@ public struct FixtureMapping: Decodable, Sendable {
 
 /// Where a tested fixture's DMX goes.
 /// A group of lights on a rig: a head group (where they hang, or a hand-made group) or the other lights by kind.
+/// Something the show can be built around: the heads of one model, or a hand-made group.
+public struct MainChoice: Decodable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var label: String
+    public var kind: String
+    public var ids: [String]
+}
+
 public struct LightGroup: Decodable, Sendable, Identifiable, Hashable {
     public var name: String
     public var heads: Bool
