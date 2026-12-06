@@ -278,6 +278,29 @@ enum EditorSelfTest {
         }
         check("undo after the editor is gone", !undo2.canUndo)
         if undo2.canUndo { undo2.undo() }
+        // 16. a flight case (not saved): three heads dropped on it, two stand on its lid, the third in front of it
+        e.addCase(length: 1, depth: 0.6, height: 0.7)
+        if case .truss(let cid) = e.selection {
+            let c = tr(cid)
+            check("flight case on the floor", c.isCase && abs(c.zM - 0.7 - e.doc.stage.ground(x: c.xM / W, yM: c.yM)) < 0.01, "lid \(c.zM)")
+            // from low in front, so the ray meets the case before any truss above it
+            let eye = SIMD3<Float>(Float(c.xM), Float(c.yM + 6), Float(c.zM + 1.2))
+            let dir = simd_normalize(SIMD3<Float>(Float(c.xM), Float(c.yM), Float(c.zM)) - eye)
+            let dropped = e.drop(RigEditorModel.payload(["sharpy1", "sharpy2", "sharpy3"]), origin: eye, dir: dir)
+            let on = e.doc.fixtures.filter { $0.truss == cid }
+            check("two heads on its lid", dropped && on.count == 2
+                  && Set(on.compactMap { $0.trussPos.map { ($0 * 100).rounded() / 100 } }) == [-0.25, 0.25]
+                  && on.allSatisfy { abs($0.zM - (c.zM + Truss.caseTop)) < 0.01 && $0.mount == "stand" && $0.side == "top" },
+                  on.map { "\($0.id) \($0.trussPos ?? .nan) z \($0.zM)" }.joined(separator: ", "))
+            check("a third lands in front of it", fx("sharpy3").truss == nil && fx("sharpy3").yM > c.yM, "y \(fx("sharpy3").yM)")
+            e.attach("sharpy3", to: cid)
+            check("a full case takes no third", fx("sharpy3").truss == nil && e.message != nil)
+            e.updateTruss(cid, "Move") { $0.xM += 1; $0.rotDeg = 90 }
+            check("heads follow the case", e.doc.fixtures.filter { $0.truss == cid }.allSatisfy {
+                abs($0.position(width: W).x - tr(cid).xM) < 0.01 && abs($0.rotDeg - 90) < 0.01 })
+        } else {
+            check("add flight case", false)
+        }
         finish(out)
     }
 

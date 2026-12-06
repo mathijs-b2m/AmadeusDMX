@@ -393,6 +393,18 @@ function drawTruss(P, t, line) {
     for (let z = 0.25; z < z1; z += 0.5) line([t.x_m - h, t.y_m - h, z], [t.x_m + h, t.y_m - h, z + 0.25], "#2a2e3a");
     return;
   }
+  if (t.type === "case") {  // a flight case on the floor: its box, the lid at z_m, corner edges darker
+    const w = L / 2, d = (t.depth_m || 0.6) / 2, z = t.z_m || 0.7, c = Math.cos(r), s = Math.sin(r);
+    const at = (lx, ly, zz) => [t.x_m + c * lx - s * ly, t.y_m + s * lx + c * ly, zz];
+    const cs = [[-w, -d], [w, -d], [w, d], [-w, d]];
+    for (let k = 0; k < 4; k++) {
+      const [ax, ay] = cs[k], [bx, by] = cs[(k + 1) % 4];
+      line(at(ax, ay, z), at(bx, by, z), col);
+      line(at(ax, ay, 0), at(bx, by, 0), "#2a2e3a");
+      line(at(ax, ay, 0), at(ax, ay, z), col);
+    }
+    return;
+  }
   if (t.shape === "carre") {  // a carré: four straight trusses round it, a tower under each corner (to the floor)
     const w = (t.width_m || 3) / 2, d = (t.depth_m || 3) / 2, c = Math.cos(r), s = Math.sin(r);
     const at = (lx, ly) => [t.x_m + c * lx - s * ly, t.y_m + s * lx + c * ly];

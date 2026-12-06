@@ -35,7 +35,7 @@ A truss: `{"id", "type": "quatro", "length_m", "x_m" (its centre), "y_m", "z_m",
 `"tbar"` (a T-bar on one tripod), `z_m` the bar's height, with `max_kg`, `min_height_m` and `max_height_m` from
 the maker when known, and `"bar": "deco"` when its bar is a triangle of deco truss, not a tube. A scaffold wall (the
 tube wall of a festival stage, standing on the floor) is a straight truss with `"type": "scaffold"`: `length_m` its
-width, `z_m` its top, `depth_m`, and about `bay_m` between its standards and `lift_m` between its ledgers. A truss may say where its heads play: `"aim": "audience"` or `"down"`.
+width, `z_m` its top, `depth_m`, and about `bay_m` between its standards and `lift_m` between its ledgers. A flight case used as a riser on the floor is `"type": "case"`: `length_m` across, `depth_m`, `z_m` the height of its lid; it carries one or two fixtures standing on its lid (`truss_side` `top`), one in the middle or two at a quarter of its length from each end. A truss may say where its heads play: `"aim": "audience"` or `"down"`.
 
 A fixture's placement: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (counter-clockwise seen
 from above), and on a truss `truss` (its id), `truss_pos_m` (from the truss's centre along it; from the base on

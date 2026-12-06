@@ -475,6 +475,19 @@ public sealed class RigEditorModel : Observable, IStageEditing
         Selection = EditorSelection.Truss(t.Id);
     }
 
+    /// A flight case on the stage floor, as a riser for one or two heads: in pairs left and right of the booth, each
+    /// next pair further out.
+    public void AddCase(double length, double depth, double height)
+    {
+        var W = Doc.Width;
+        var n = Doc.Trusses.Count(x => x.IsCase);
+        var x = n % 2 == 0 ? W * (0.3 - 0.12 * (n / 2)) : W * (0.7 + 0.12 * (n / 2));
+        var t = Truss.FlightCase(NewTrussID("case"), length, depth, height, Math.Max(length / 2, Math.Min(W - length / 2, x)), -0.6);
+        t.ZM += Ground(Doc.Stage, t.XM, t.YM);  // on a raised stage: on its deck
+        Change(L("Add Flight Case"), d => d.Trusses.Add(t));
+        Selection = EditorSelection.Truss(t.Id);
+    }
+
     /// A round truss (a circle, or a half circle opening towards the audience) over the middle of the stage.
     public void AddRing(double diameter, double arc = 360)
     {
@@ -542,6 +555,16 @@ public sealed class RigEditorModel : Observable, IStageEditing
             return;
         }
         f.TrussLift = null;
+        if (t.IsCase)  // standing on its lid, never off its ends
+        {
+            u = Math.Max(-t.LengthM / 2 + 0.1, Math.Min(t.LengthM / 2 - 0.1, u));
+            var p = t.Point(u);
+            f.Truss = t.Id; f.TrussPos = u; f.Waiting = false;
+            f.Side = "top"; f.Mount = "stand"; f.MountRoll = null;
+            f.RotDeg = t.RotDeg;
+            f.X = p.X / width; f.YM = p.Y; f.ZM = p.Z + Truss.CaseTop;
+            return;
+        }
         if (t.IsClosed) u = t.Wrapped(u);  // round the loop: past one end is the other
         if (t.IsCarre) u = t.CarreClear(u);  // not on a corner
         u = t.Vertical ? Math.Max(0.2, Math.Min(t.LengthM, u)) : Math.Max(-t.LengthM / 2, Math.Min(t.LengthM / 2, u));
@@ -675,20 +698,28 @@ public sealed class RigEditorModel : Observable, IStageEditing
         Change(n.Length == 0 ? L("Group Automatically") : L("Group as {0}", n), d => d.SetGroup(ids, n));
     }
 
-    public void Attach(string id, string? trussID) => UpdateFixture(id, trussID is null ? L("Take Off Truss") : L("Put on Truss"), f =>
+    public void Attach(string id, string? trussID)
     {
-        if (trussID is not null)
+        if (Doc.Trusses.FirstOrDefault(t => t.Id == trussID) is { IsCase: true } c && OnCaseNow(Doc, c, [id]).Count >= Truss.CaseMax)
         {
-            f.Truss = trussID;
-            f.TrussPos = 0;
-            if (f.Mount == "floor") f.Mount = "hang";
+            Message = L("{0} carries two fixtures already", c.Id);
+            return;
         }
-        else
+        UpdateFixture(id, trussID is null ? L("Take Off Truss") : L("Put on Truss"), f =>
         {
-            f.Truss = null; f.TrussPos = null; f.Side = null; f.MountRoll = null;
-            f.Mount = "floor"; f.ZM = FloorHeight(Doc.Stage, f);
-        }
-    });
+            if (trussID is not null)
+            {
+                f.Truss = trussID;
+                f.TrussPos = 0;
+                if (f.Mount == "floor") f.Mount = "hang";
+            }
+            else
+            {
+                f.Truss = null; f.TrussPos = null; f.Side = null; f.MountRoll = null;
+                f.Mount = "floor"; f.ZM = FloorHeight(Doc.Stage, f);
+            }
+        });
+    }
 
     /// Back to waiting in front of the stage: not mounted on this rig any more (the set keeps them).
     public void Unmount(IReadOnlySet<string> ids)
@@ -722,8 +753,10 @@ public sealed class RigEditorModel : Observable, IStageEditing
 
     /// Fixtures in a row along a truss, centred as near `u` as there is room (or one above the other on a tower),
     /// `spacing` apart, clear of the fixtures already on that side of the truss.
-    internal static void Arrange(RigDocument d, IReadOnlyList<string> ids, Truss t, double u, string? side, Func<PlacedFixture, double> width)
+    /// Returns the ones it had no room for (a full flight case): they stay where they were.
+    internal static List<string> Arrange(RigDocument d, IReadOnlyList<string> ids, Truss t, double u, string? side, Func<PlacedFixture, double> width)
     {
+        if (t.IsCase) return OnCase(d, ids, t, u);
         var n = (double)ids.Count;
         var own = ids.Select(id => d.Fixtures.FirstOrDefault(f => f.Id == id)).OfType<PlacedFixture>().Select(width).DefaultIfEmpty(0.4).Max();
         var gap = t.IsStand ? StandGap : 0.15;
@@ -762,6 +795,23 @@ public sealed class RigEditorModel : Observable, IStageEditing
             }
             Place(f, t, start + step * k, d.Width);
         }
+        return [];
+    }
+
+    /// Where the fixtures already on a flight case (not `except`) stand on its lid.
+    public static List<double> OnCaseNow(RigDocument d, Truss t, IReadOnlyCollection<string>? except = null) =>
+        d.Fixtures.Where(f => f.Truss == t.Id && except?.Contains(f.Id) != true).Select(f => f.TrussPos ?? 0).ToList();
+
+    /// Fixtures onto a flight case: as many as it has room for (two at most), one in the middle, two side by side.
+    /// Returns the ones it had no room for (they stay where they were).
+    static List<string> OnCase(RigDocument d, IReadOnlyList<string> ids, Truss t, double u)
+    {
+        var others = OnCaseNow(d, t, ids.ToHashSet());
+        var take = ids.Take(Math.Max(0, Truss.CaseMax - others.Count)).ToList();
+        double[] spots = take.Count == 2 ? [-t.LengthM / 4, t.LengthM / 4] : take.Count == 1 ? [t.CaseSpot(u, others)] : [];
+        foreach (var (id, spot) in take.Zip(spots))
+            if (d.Fixtures.FirstOrDefault(f => f.Id == id) is { } f) Place(f, t, spot, d.Width);
+        return ids.Skip(take.Count).ToList();
     }
 
     /// Fixtures in a row on the floor around a point, left to right.
@@ -800,7 +850,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 newIDs.Add(id);
                 var f = new PlacedFixture(id, key, mode, 1, null, "floor", (k + 1.0) / (count + 1), -0.6, FloorZ + d.Stage.DeckM, 0, null, null,
                                           null);
-                if (truss is { } t)
+                if (truss is { IsCase: false } t)
                 {
                     var span = t.Vertical ? t.LengthM : t.LengthM * 0.9;
                     var pos = t.Vertical ? span * (k + 1.0) / (count + 1) : -span / 2 + span * (k + 0.5) / count;
@@ -809,6 +859,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 }
                 d.Fixtures.Add(f);
             }
+            if (truss is { IsCase: true } c) OnCase(d, newIDs, c, 0);  // as many as it has room for
         });
     }
 
@@ -1965,6 +2016,9 @@ public sealed class RigEditorModel : Observable, IStageEditing
                         .Select(t => (T: t, P: t.Project(p2c))).Where(x => x.P.Distance < 0.9).ToList();
                     if (cands.Count > 0) { var m = cands.MinBy(x => x.P.Distance); near = (m.T, m.P.U); }
                 }
+                // a full flight case takes no more (one already on it may move about on it)
+                if (near is { } nc && nc.T.IsCase && f.Truss != nc.T.Id
+                    && OnCaseNow(Doc, nc.T, [id, .. _group]).Count + 1 + _group.Count > Truss.CaseMax) near = null;
                 var dropTarget = Snap || !free ? near?.T.Id : null;
                 if (dropTarget != DropTarget) { DropTarget = dropTarget; Refresh(); }
                 if (near is { } nr && (Snap || !free))
@@ -1973,6 +2027,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
                     var u = tr.Vertical ? towerU ?? (f.Truss == tr.Id ? f.TrussPos ?? 1 : Math.Min(tr.LengthM - 0.3, 1.0)) : nu;
                     if (tr.Vertical && snapOn) u = Rounded(u / grid) * grid;
                     if (snapOn && !tr.Vertical) u = Rounded(u / grid) * grid;
+                    if (tr.IsCase) u = tr.CaseSpot(u, OnCaseNow(Doc, tr, [id, .. _group]));
                     if (f.Truss != tr.Id && f.Mount == "floor") { f.Mount = "hang"; f.Side = null; }
                     if (tr.Vertical)  // dragged off one side of the tower: onto that face (on top stays on top)
                     {
@@ -2157,7 +2212,12 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 {
                     if (near.T.IsScaffold)  // onto the ledger it was dropped on
                         foreach (var f in doc.Fixtures.Where(f => ids.Contains(f.Id))) f.TrussLift = near.T.NearestLift(z);
-                    Arrange(doc, ids, near.T, near.U, null, HousingWidth);
+                    var left = Arrange(doc, ids, near.T, near.U, null, HousingWidth);
+                    if (left.Count > 0)  // a full flight case: the rest on the floor in front of it
+                    {
+                        var n = near.T.Normal * (near.T.CaseDepth / 2 + 0.4);
+                        LineUp(doc, left, new Vec2(near.T.XM + n.X, near.T.YM + n.Y));
+                    }
                     LineUpWaiting(doc);
                 });
             }
