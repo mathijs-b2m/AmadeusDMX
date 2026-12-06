@@ -483,7 +483,7 @@
   "Remove the drawing “{0}”?": "¿Quitar el plano “{0}”?",
   "It is taken away from under the rig; the fixtures stay where they are.": "Se quita de debajo del rig; los fixtures se quedan donde están.",
   "{0} fixtures wait in front of the stage: drag them onto a truss, drag a group from the list, or Auto-Mount": "{0} fixtures esperan frente al escenario: arrástralos a un truss, arrastra un grupo desde la lista, o usa Automontar",
-  "Click to select · Shift-click for more · Ctrl+A all fixtures · drag empty space to turn the view": "Clic para seleccionar · Shift-clic para más · Ctrl+A todos los fixtures · arrastra en un espacio vacío para girar la vista",
+  "Click to select · Shift-click for more · Shift-drag a rectangle (in Plan any drag) · Ctrl+A all · drag empty space to turn the view": "Clic para seleccionar · Shift-clic para más · Shift-arrastra un rectángulo (en Planta cualquier arrastre) · Ctrl+A todos · arrastra en un espacio vacío para girar la vista",
   "WASD walks · F flies": "WASD camina · F vuela",
   "{0} selected: drag one and the rest come along · Delete unmounts them · R rotates": "{0} seleccionados: arrastra uno y los demás lo siguen · Supr los desmonta · R gira",
   "Drag to move · R rotates 15° (Shift+R 90°) · arrows nudge · Delete unmounts or deletes · Alt-drag places freely": "Arrastra para mover · R gira 15° (Shift+R 90°) · las flechas lo empujan · Supr desmonta o elimina · Alt-arrastrar coloca libremente",

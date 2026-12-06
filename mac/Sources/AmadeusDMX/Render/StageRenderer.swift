@@ -218,6 +218,17 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         return (eye, simd_normalize(f + right * (nx * t * aspect) + up * (ny * t)))
     }
 
+    /// Where a point of the stage shows in the view (points, origin bottom-left like `ray`); nil behind the camera.
+    func project(_ p: SIMD3<Float>, in size: CGSize) -> CGPoint? {
+        let pose = shown, eye = pose.eye, f = simd_normalize(pose.target - eye)
+        let right = simd_normalize(simd_cross(f, [0, 0, 1])), up = simd_cross(right, f)
+        let aspect = Float(max(1, size.width) / max(1, size.height)), t = tan(Float(0.75) / 2)
+        let v = p - eye, z = simd_dot(v, f)
+        guard z > 0.05 else { return nil }
+        let nx = simd_dot(v, right) / (z * t * aspect), ny = simd_dot(v, up) / (z * t)
+        return CGPoint(x: CGFloat((nx + 1) / 2) * size.width, y: CGFloat((ny + 1) / 2) * size.height)
+    }
+
     func orbit(dx: Float, dy: Float) {
         wake()
         goal = nil

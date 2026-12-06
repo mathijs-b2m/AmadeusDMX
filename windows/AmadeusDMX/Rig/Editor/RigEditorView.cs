@@ -380,7 +380,7 @@ public sealed class RigEditorView(AppModel model, RigEditorModel editor)
             var n = editor.SelectedFixtures.Count;
             text.Text = editor.Doc.WaitingCount > 0 && editor.Selection is null
                 ? L("{0} fixtures wait in front of the stage: drag them onto a truss, drag a group from the list, or Auto-Mount", editor.Doc.WaitingCount)
-                : editor.Selection is null ? L("Click to select · Shift-click for more · Ctrl+A all fixtures · drag empty space to turn the view")
+                : editor.Selection is null ? L("Click to select · Shift-click for more · Shift-drag a rectangle (in Plan any drag) · Ctrl+A all · drag empty space to turn the view")
                     + (_viewport!.Stage.CanFly ? " · " + L("WASD walks · F flies") : "")
                 : n > 1 ? L("{0} selected: drag one and the rest come along · Delete unmounts them · R rotates", n)
                 : L("Drag to move · R rotates 15° (Shift+R 90°) · arrows nudge · Delete unmounts or deletes · Alt-drag places freely");

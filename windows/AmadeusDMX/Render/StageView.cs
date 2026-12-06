@@ -1,6 +1,8 @@
 // WinUI ↔ Direct3D: the stage view with mouse/touchpad camera control (mac/.../Render/StageView.swift).
 //   drag: orbit · Alt- or Ctrl-drag, right- or middle-drag: pan · wheel / pinch: zoom · two-finger touchpad scroll:
 //   orbit (with Ctrl or Alt: zoom) · double-click: back to the preset
+//   in the rig editor: Shift-drag on empty space (in the Plan view any drag without Alt/Ctrl) draws a selection
+//   rectangle, an overlay in the panel's Children that takes no hit tests
 //   it also walks and flies: WASD/arrows move, Q/E down/up, +/− zoom, F flies (drag looks around), Esc lands
 //   (in the rig editor its own keys come first, except while flying: then the camera's do)
 //
@@ -63,6 +65,10 @@ public sealed partial class StageView : SwapChainPanel
     uint? _captured;
     UIElement? _rootContent;
     readonly PointerEventHandler _releasedAnywhere;
+    /// A selection rectangle being drawn: where it started (DIPs, origin top-left), whether it adds (Shift), and
+    /// whether it moved yet; and its outline.
+    (Point Start, bool Extend, bool Moved)? _band;
+    Border? _bandView;
 
     public StageView(StageController controller)
     {
@@ -359,7 +365,12 @@ public sealed partial class StageView : SwapChainPanel
         _picked = false;
         if (pt.Properties.IsLeftButtonPressed && _controller.Editor is { } editor && RayAt(pt.Position) is var (o, d))
         {
-            if (editor.Pick(o, d, extend: e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift))) { _dragging = _picked = true; return; }
+            var shift = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
+            // empty space (or only a zone): Shift-drag (in the Plan view any drag) draws a selection rectangle; a
+            // click there still picks or clears as before
+            var plain = !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu) && !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
+            if ((shift || (_renderer?.Preset == CameraPreset.Plan && plain)) && editor.BandStarts(o, d)) { _band = (pt.Position, shift, false); return; }
+            if (editor.Pick(o, d, extend: shift)) { _dragging = _picked = true; return; }
             editor.ClickedEmpty();
         }
     }
@@ -369,6 +380,7 @@ public sealed partial class StageView : SwapChainPanel
         var pt = e.GetCurrentPoint(this);
         var props = pt.Properties;
         var p = pt.Position;
+        if (_band is not null) { DragBand(p); return; }
         if (_dragging)
         {
             if (RayAt(p) is var (o, d)) _controller.Editor?.Drag(o, d, free: e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu));
@@ -406,6 +418,47 @@ public sealed partial class StageView : SwapChainPanel
     void EndPointer()
     {
         if (_dragging) { _controller.Editor?.EndDrag(); _dragging = false; }
+        if (_band is { } b)
+        {
+            _band = null;
+            if (_bandView is not null) _bandView.Visibility = Visibility.Collapsed;
+            if (!b.Moved && _controller.Editor is { } editor && RayAt(b.Start) is var (o, d))   // a click: what a click does there
+            {
+                if (editor.Pick(o, d, b.Extend)) editor.EndDrag(); else if (!b.Extend) editor.ClickedEmpty();
+            }
+            _controller.Editor?.BandEnded();
+        }
+    }
+
+    /// The rectangle from where it started to the pointer: outline it, and select what is in it.
+    void DragBand(Point p)
+    {
+        if (_band is not { } b || _renderer is not { } r || _controller.Editor is not { } editor) return;
+        double x = Math.Min(b.Start.X, p.X), y = Math.Min(b.Start.Y, p.Y);
+        double w = Math.Abs(p.X - b.Start.X), h = Math.Abs(p.Y - b.Start.Y);
+        if (!b.Moved && w <= 3 && h <= 3) return;   // not a shaky click
+        _band = b with { Moved = true };
+        if (_bandView is null)
+        {
+            var accent = Tint.Accent;
+            _bandView = new Border
+            {
+                Background = Tint.Brush(accent, 0.12), BorderBrush = Tint.Brush(accent), BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false,
+            };
+        }
+        if (!Children.Contains(_bandView)) Children.Add(_bandView);
+        _bandView.Margin = new Thickness(x, y, 0, 0);
+        _bandView.Width = w;
+        _bandView.Height = h;
+        _bandView.Visibility = Visibility.Visible;
+        // the renderer's points go up from the bottom: the rectangle in those
+        var size = new Vector2((float)Math.Max(1, ActualWidth), (float)Math.Max(1, ActualHeight));
+        float left = (float)x, right = (float)(x + w), bottom = size.Y - (float)(y + h), top = size.Y - (float)y;
+        editor.Band(q => r.Project(q, size) is { } s && s.X >= left && s.X <= right && s.Y >= bottom && s.Y <= top,
+                    extend: b.Extend);
+        r.Wake();
     }
 
     void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
