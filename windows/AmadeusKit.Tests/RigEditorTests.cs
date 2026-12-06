@@ -729,6 +729,7 @@ public class RigEditorTests(ITestOutputHelper output)
         e.Regroup(["sharpy3"], front with { Auto = false });
         Assert.Equal([null, null, "front", null], new[] { "sharpy1", "sharpy2", "sharpy3", "sharpy4" }.Select(e.Doc.Group));
         e.UndoManager.Undo();
+        await e.LoadGroups(host);  // (the table showed the moves at once: the engine's answer again)
 
         // heads and the other lights keep to groups of their own kind
         e.Regroup(["aura1"], front);
@@ -741,15 +742,56 @@ public class RigEditorTests(ITestOutputHelper output)
         // New Group: a free name; a rename keeps the name on the fixtures, also for an automatic group
         e.NewGroup(["sharpy4"]);
         Assert.Equal("group 1", e.Doc.Group("sharpy4"));
-        e.RenameGroup(e.LightGroups[1], "  upstage ");
+        e.RenameGroup(e.LightGroups.First(g => g.Name == "back"), "  upstage ");
         Assert.Equal("upstage", e.Doc.Group("sharpy3"));
         Assert.Equal("Rename Group", e.UndoManager.UndoActionName);
 
         // the engine down: said, the groups kept
         host.Up = false;
+        var shown = e.LightGroups;
         await e.LoadGroups(host);
         Assert.Equal("The engine's setup service is not running.", e.GroupsProblem);
-        Assert.Equal(3, e.LightGroups.Count);
+        Assert.Same(shown, e.LightGroups);
+    }
+
+    [Fact]
+    public void GroupsKeepTheirPlaceInTheTableAfterAMove()
+    {
+        LightGroup G(string name, params string[] ids) => new(name, true, ids);
+        IReadOnlyList<LightGroup> old = [G("front", "a", "b"), G("back", "c", "d"), G("tower", "e")];
+        // the engine sorts the hand group made of front + c first, and an automatic name moved on
+        var fresh = new[] { G("tower", "e"), G("front", "a", "b", "c"), G("back 2", "d"), G("new", "x") };
+        Assert.Equal(["front", "back 2", "tower", "new"], RigEditorModel.KeepPlaces(fresh, old).Select(g => g.Name));
+        // as many shared: the name decides
+        Assert.Equal(["front", "back"], RigEditorModel.KeepPlaces([G("back", "c"), G("front", "c")], [G("x", "c"), G("back", "c")]).Select(g => g.Name));
+        Assert.Same(fresh, RigEditorModel.KeepPlaces(fresh, []));
+    }
+
+    [Fact]
+    public async Task AMoveShowsInTheTableBeforeTheEngineAnswers()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var host = new FakeHost
+        {
+            Groups = [new("front", true, ["sharpy1", "sharpy2"]), new("back", true, ["sharpy3", "sharpy4"]), new("pars", false, ["aura1", "aura2"])],
+        };
+        await e.LoadGroups(host);
+        string Table() => string.Join(" | ", e.LightGroups.Select(g => $"{g.Name}{(g.Auto ? "" : "*")}: {string.Join(",", g.Ids)}"));
+
+        e.Regroup(["sharpy3", "sharpy4"], e.LightGroups[0]);
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | pars: aura1,aura2", Table());
+        e.NewGroup(["aura2"]);
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | pars: aura1 | group 1*: aura2", Table());
+        Assert.False(e.LightGroups[2].Heads);
+        e.RenameGroup(e.LightGroups[1], "floor");
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | floor*: aura1 | group 1*: aura2", Table());
+
+        // Automatic clears only the hand groups, else says so
+        e.Ungroup(["sharpy1", "aura2"]);
+        Assert.Equal([null, null, "front"], new[] { "aura2", "sharpy1", "sharpy3" }.Select(e.Doc.Group));
+        e.Ungroup(["aura2"]);
+        Assert.Equal("These are grouped automatically already", e.Message);
     }
 
     [Fact]

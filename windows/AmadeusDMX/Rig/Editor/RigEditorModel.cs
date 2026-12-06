@@ -746,15 +746,51 @@ public sealed class RigEditorModel : Observable, IStageEditing
         try
         {
             if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
-            var groups = await host.Api.LayoutGroups(LayoutDict());
-            if (asked != _groupsAsked) return;
-            LightGroups = groups;
+            var before = Doc.Clone();
+            var fresh = await host.Api.LayoutGroups(LayoutDict());
+            if (asked != _groupsAsked || !Same(Doc, before)) return;  // changed again meanwhile: the next load answers that
+            LightGroups = KeepPlaces(fresh, LightGroups);
             GroupsProblem = null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             if (asked == _groupsAsked) GroupsProblem = Error(e);
         }
+    }
+
+    /// The engine sorts groups by kind and place, and numbers automatic names in that order: after a move the table
+    /// would jump. Each group keeps the place of the one it shares most fixtures with (by name when even); a group
+    /// made new goes last.
+    public static IReadOnlyList<LightGroup> KeepPlaces(IReadOnlyList<LightGroup> fresh, IReadOnlyList<LightGroup> old)
+    {
+        if (old.Count == 0) return fresh;
+        int Place(LightGroup g)
+        {
+            var ids = g.Ids.ToHashSet();
+            int bestShared = 0, best = old.Count;
+            for (var i = 0; i < old.Count; i++)
+            {
+                var shared = old[i].Ids.Count(ids.Contains) * 2 + (old[i].Name == g.Name ? 1 : 0);
+                if (shared > bestShared) { bestShared = shared; best = i; }
+            }
+            return best;
+        }
+        return [.. fresh.Select((g, i) => (g, i, place: Place(g))).OrderBy(x => x.place).ThenBy(x => x.i).Select(x => x.g)];
+    }
+
+    /// A move shown in the table at once, before the engine has answered: the fixtures out of their groups, into
+    /// `name` (a group that isn't there yet goes last); a group left empty goes.
+    void ShowMove(IReadOnlySet<string> ids, string? name, bool heads)
+    {
+        var sorted = ids.Order(StringComparer.Ordinal).ToList();
+        var groups = LightGroups.Select(g => g with { Ids = [.. g.Ids.Where(id => !ids.Contains(id))] }).ToList();
+        if (name is not null)
+        {
+            var i = groups.FindIndex(g => g.Name == name);
+            if (i >= 0) groups[i] = groups[i] with { Ids = [.. groups[i].Ids, .. sorted] };
+            else groups.Add(new LightGroup(name, heads, sorted, Auto: false, How: L("Grouped by hand")));
+        }
+        LightGroups = [.. groups.Where(g => g.Ids.Count > 0)];
     }
 
     /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
@@ -773,6 +809,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
             return;
         }
         Change(L("Move to {0}", g.Name), d => d.SetGroup(g.Auto ? g.Ids.Union(moving).ToList() : moving, g.Name));
+        ShowMove(moving, g.Name, g.Heads);
     }
 
     /// Fixtures dropped on New Group: a group by hand of their own.
@@ -780,8 +817,10 @@ public sealed class RigEditorModel : Observable, IStageEditing
     {
         var taken = LightGroups.Select(g => g.Name).Union(Doc.GroupNames).ToHashSet();
         var name = Enumerable.Range(1, int.MaxValue - 1).Select(n => $"group {n}").First(n => !taken.Contains(n));
-        var list = ids.ToList();
+        var list = ids.ToHashSet();
         Change(L("New Group"), d => d.SetGroup(list, name));
+        var heads = LightGroups.FirstOrDefault(g => g.Ids.Any(list.Contains))?.Heads ?? true;
+        ShowMove(list, name, heads);
     }
 
     /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
@@ -790,6 +829,15 @@ public sealed class RigEditorModel : Observable, IStageEditing
         var n = name.Trim();
         if (n.Length == 0 || (n == g.Name && !g.Auto)) return;
         Change(L("Rename Group"), d => d.SetGroup(g.Ids, n));
+        LightGroups = [.. LightGroups.Select(o => o.Name == g.Name ? o with { Name = n, Auto = false } : o)];
+    }
+
+    /// Fixtures back to being grouped by where they stand (the table's Automatic).
+    public void Ungroup(IEnumerable<string> ids)
+    {
+        var hand = ids.Where(id => Doc.Group(id) is not null).ToList();
+        if (hand.Count == 0) { Message = L("These are grouped automatically already"); return; }
+        SetGroup(hand, null);
     }
 
     /// The fixture the pointer is over in the table, lit a little on the stage.

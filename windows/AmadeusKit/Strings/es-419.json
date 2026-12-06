@@ -1623,7 +1623,7 @@
   "Inspector": "Inspector",
   "The inspector for what is selected, or the groups the show plays the lights in": "El inspector de lo seleccionado, o los grupos en que el show toca las luces",
   "The rig alone: choose a set under “Showing” to see the groups its lights play in.": "El rig solo: elige un set en “Mostrando” para ver los grupos en que tocan sus luces.",
-  "Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage.": "Los grupos automáticos salen de dónde están las luces: cabezas en fila a una profundidad y altura, en una torre, alrededor de un anillo; las demás luces por tipo. Arrastra fixtures a otro grupo para cambiarlos: un grupo automático al que se unen pasa a ser un grupo a mano. Haz doble clic en un nombre para renombrarlo. Haz clic en un grupo para verlo en el escenario.",
+  "Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group, or right-click one, to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage.": "Los grupos automáticos salen de dónde están las luces: cabezas en fila a una profundidad y altura, en una torre, alrededor de un anillo; las demás luces por tipo. Arrastra fixtures a otro grupo, o haz clic derecho en uno, para cambiarlos: un grupo automático al que se unen pasa a ser un grupo a mano. Haz doble clic en un nombre para renombrarlo. Haz clic en un grupo para verlo en el escenario.",
   "By hand": "A mano",
   "Double-click to rename": "Doble clic para renombrar",
   "The main character": "El personaje principal",
@@ -1638,5 +1638,9 @@
   "New Group": "Nuevo grupo",
   "Only moving heads go in a group of heads": "Solo las cabezas móviles van en un grupo de cabezas",
   "Moving heads play in head groups, not with these lights": "Las cabezas móviles tocan en grupos de cabezas, no con estas luces",
-  "Rename Group": "Renombrar grupo"
+  "Rename Group": "Renombrar grupo",
+  "Move To": "Mover a",
+  "Move {0} Fixtures To": "Mover {0} fixtures a",
+  "Grouped by hand": "Agrupado a mano",
+  "These are grouped automatically already": "Estos ya se agrupan automáticamente"
 }

@@ -14,7 +14,7 @@ namespace AmadeusDMX;
 
 public sealed class GroupTable(AppModel model, RigEditorModel editor)
 {
-    static string Explanation => L("Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage.");
+    static string Explanation => L("Automatic groups come from where the lights stand: heads in a row at one depth and height, up a tower, round a ring; other lights by kind. Drag fixtures to another group, or right-click one, to change them: an automatic group they join becomes a group by hand. Double-click a name to rename it. Click a group to see it on the stage.");
 
     const string NewKey = "+new", AutoKey = "+auto";
 
@@ -73,7 +73,7 @@ public sealed class GroupTable(AppModel model, RigEditorModel editor)
             zones.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             zones.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var add = Zone(L("New Group"), "plus.rectangle.on.rectangle", NewKey, editor.NewGroup);
-            var auto = Zone(L("Automatic"), "wand.and.stars", AutoKey, ids => editor.SetGroup(ids, null));
+            var auto = Zone(L("Automatic"), "wand.and.stars", AutoKey, editor.Ungroup);
             Grid.SetColumn(auto, 1);
             zones.Children.Add(add);
             zones.Children.Add(auto);
@@ -128,7 +128,7 @@ public sealed class GroupTable(AppModel model, RigEditorModel editor)
             UI.Item(L("Rename…"), () => StartRename(g)),
             UI.Separator(),
             g.Auto ? UI.Item(L("Keep as a Group by Hand"), () => editor.SetGroup(g.Ids, g.Name))
-                   : UI.Item(L("Back to Automatic"), () => editor.SetGroup(g.Ids, null))));
+                   : UI.Item(L("Back to Automatic"), () => editor.Ungroup(g.Ids))));
         menu.Padding = new Thickness(6, 2, 6, 2);
         menu.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         menu.BorderThickness = new Thickness(0);
@@ -187,6 +187,7 @@ public sealed class GroupTable(AppModel model, RigEditorModel editor)
             }
             else editor.Select([id]);
         };
+        chip.ContextFlyout = MoveMenu(id);
         chip.CanDrag = true;
         chip.DragStarting += (_, args) =>
         {
@@ -196,6 +197,31 @@ public sealed class GroupTable(AppModel model, RigEditorModel editor)
         };
         chip.DropCompleted += (_, _) => _dragging = [];
         return chip;
+    }
+
+    /// Right-click on a fixture: the same moves as dragging, for the fixture (or the selection it is part of).
+    MenuFlyout MoveMenu(string id)
+    {
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>  // built when opened: the groups and the selection as they are now
+        {
+            var ids = Drag(id).ToHashSet();
+            var from = editor.LightGroups.FirstOrDefault(g => g.Ids.Contains(id));
+            var to = editor.LightGroups.Where(g => g.Heads == from?.Heads && g.Name != from?.Name)
+                .Select(g => (MenuFlyoutItemBase)UI.Item(g.Name, () => editor.Regroup(ids, g))).ToArray();
+            var move = UI.SubMenu(ids.Count > 1 ? L("Move {0} Fixtures To", ids.Count) : L("Move To"), to);
+            move.IsEnabled = to.Length > 0;
+            var back = UI.Item(L("Back to Automatic"), () => editor.Ungroup(ids));
+            back.IsEnabled = ids.Any(i => editor.Doc.Group(i) is not null);
+            flyout.Items.Clear();
+            foreach (var i in new MenuFlyoutItemBase[]
+                     {
+                         move, UI.Item(L("New Group"), () => editor.NewGroup(ids)), back, UI.Separator(),
+                         UI.Item(L("Select on Stage"), () => editor.Select([.. ids.Order(StringComparer.Ordinal)])),
+                     })
+                flyout.Items.Add(i);
+        };
+        return flyout;
     }
 
     // MARK: - the drop zones under the groups
