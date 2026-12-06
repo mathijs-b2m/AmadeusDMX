@@ -160,3 +160,14 @@ def test_the_editor_picker_sets_one_main_character_and_an_editor_save_keeps_it(m
     assert webrig.get_main(req())["current"] == pick
     assert webrig.set_main(req({"choice": ""}))["current"] == ""
     assert "main_character" not in store.rigs.load("venue")
+
+
+def test_of_several_stars_from_before_the_picker_shows_one_it_can_offer():
+    raw = _raw()
+    rig = load_rig_dict(raw)
+    heads = next(g["name"] for g in gs.light_groups(rig) if g["heads"])
+    raw["groups"] = {heads: {"lead": True}, "!" + heads: {"lead": True}}  # the other sorts first, names no heads
+    rig = load_rig_dict(raw)
+    cur = gs.current_choice(rig)
+    assert cur == f"group:{heads}"
+    assert cur in {c["id"] for c in gs.choices(rig)}
