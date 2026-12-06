@@ -6,7 +6,6 @@ import hashlib
 import json
 import time
 import urllib.request
-from collections import Counter
 from pathlib import Path
 
 from amadeus import aikey
@@ -35,8 +34,9 @@ MODEL = "gpt-6-luna"
 HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged section → keep the previous look
 
 
-PROMPT_VERSION = 30  # 28: interleave; 29: rule looks start per track; 30: the whole repertoire, options per track
-FRESH = {"movement": 3, "formation": 4}  # played this many phrases of a track: gives way to one played less
+PROMPT_VERSION = (
+    31  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire)
+)
 
 
 class KeyRefused(Exception):
@@ -206,17 +206,6 @@ class OpenAIDirector:
             recent = [getattr(h, name) for h in history[-2:]]
             if len(recent) == 2 and all(r == getattr(d, name) for r in recent):
                 alt = next_best(name, {getattr(d, name)} | ({"off"} if name == "head_light" else set()))
-                if alt:
-                    setattr(d, name, alt)
-                    guarded = True
-        # Fresh looks: a movement or formation that already played its FRESH number of phrases of this track gives
-        # way to the model's favourite among those the track has played less (the calm/energy guards after this keep
-        # it fitting). The heads' light, aim and beam only get the prompt's nudge: steady light, the crowd and an open
-        # beam are meant to come back often.
-        for name, limit in FRESH.items():
-            played = Counter(getattr(h, name) for h in history)
-            if played[getattr(d, name)] >= limit:
-                alt = next_best(name, {v for v, n in played.items() if n >= limit - 1})
                 if alt:
                     setattr(d, name, alt)
                     guarded = True

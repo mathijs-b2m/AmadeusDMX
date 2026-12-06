@@ -35,6 +35,10 @@ class TrackShows:
         self.directed: dict[str, list] = {}  # file → the director's plan, before calming
         self.lightshow = False  # the operator's timecode show: every track written as one
         self.named = ""  # the DJ's named show (director/style.py, NAMED): every track lit in it
+        from amadeus.show import looklog
+        from amadeus.show.repertoire import Repertoire
+
+        self.repertoire = Repertoire(lambda since: looklog.read(since=since))  # tonight's head movements
 
     def _style_genre(self, file: str):
         if self.named:
@@ -110,7 +114,7 @@ class TrackShows:
                 show, plan = self.shows.get(file), self.directed.get(file)
             if show is None or plan is None or level != self.shape:
                 return
-            played = shape_plan(plan, level)
+            played = shape_plan(self._tonight(file, show[0], plan, show[3]), level)
             engine = self._engine(file, show[0], played, show[3])
             with self.lock:  # only if nothing newer came meanwhile (the AI's plan, another level)
                 if self.directed.get(file) is plan and self.shape == level:
@@ -317,11 +321,17 @@ class TrackShows:
         self._step(file, timecode="done", timecode_from=getattr(engine, "tc_from", ""))
         return engine
 
+    def _tonight(self, file: str, a, plan: list, director: str) -> list:
+        """The plan with tonight's head movements (show/repertoire.py); a named show and the programs keep theirs."""
+        if self.named or director == SHOW_PIECE or _programmed(a):
+            return plan
+        return self.repertoire.apply(file, getattr(a, "style", "") or getattr(a, "genre", ""), plan, director)
+
     def _install(self, file, a, plan, director):
         from amadeus.show.arc import shape_plan
 
         level = self.shape
-        played = shape_plan(plan, level)
+        played = shape_plan(self._tonight(file, a, plan, director), level)
         engine = self._engine(file, a, played, director)
         with self.lock:
             if level != self.shape:  # changed while building: the next build has it
