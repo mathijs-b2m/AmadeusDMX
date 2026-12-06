@@ -18,6 +18,9 @@ Groups come from the rig ("group" on a fixture), else from the trusses and posit
 - a row: heads with the same mount at about the same depth and height, chained neighbour to neighbour, and the heads
   on one lying truss always together (two short trusses end to end at one height and depth are one row).
 Each group gets a class the director talks about: overhead, ring, back, front, towers (or "all").
+
+A set with a main character (`"lead"`: a model's library key) has its heads of that model (and the spares playing as
+it) as one group of their own, class "lead", wherever they stand: the show is told around them (engine/lead.py).
 """
 
 from __future__ import annotations
@@ -38,7 +41,18 @@ CLASSES = {
     "front": "the low row on the front edge of the stage: beams fan up and over the first rows",
     "towers": "the vertical truss towers left and right: stacked heads, beams from the sides",
     "mid": "heads on stands at mid height",
+    "lead": "the main character: the heads the show is about; the rest of the rig plays in support",
 }
+
+
+def lead_model(rig: dict) -> str:
+    """The set's main character: the model whose heads the show is about ("": none)."""
+    return str(rig.get("lead") or "")
+
+
+def is_lead(rig: dict, f: dict) -> bool:
+    lead = lead_model(rig)
+    return bool(lead) and fxlib.family(f) == lead
 
 
 def head_groups(rig: dict) -> list[dict]:
@@ -63,7 +77,9 @@ def head_groups(rig: dict) -> list[dict]:
             key = (h[2]["truss"], h[2].get("truss_lift"))
             lifts[key] = lifts.get(key, 0) + 1
     for h in heads:
-        if h[2].get("group"):
+        if is_lead(rig, h[2]):
+            named.setdefault("lead", []).append(h)
+        elif h[2].get("group"):
             named.setdefault(h[2]["group"], []).append(h)
         elif h[2].get("truss") in rings:
             named.setdefault(f"ring:{h[2]['truss']}", []).append(h)
@@ -123,7 +139,9 @@ def head_groups(rig: dict) -> list[dict]:
             order = np.argsort(P[:, 2] if kind == "column" else P[:, 0])
         centre = np.array([ring["x_m"], ring["y_m"], P[:, 2].mean()]) if ring else P.mean(0)
         mounts = {m[2].get("mount", "stand") for m in members}
-        if ring:
+        if name == "lead":
+            cls = "lead"
+        elif ring:
             cls = "ring"
         elif kind == "column":
             cls = "towers"
@@ -144,7 +162,7 @@ def head_groups(rig: dict) -> list[dict]:
             }
         )
     # stable, readable order: overhead first, then back, front, towers, by position
-    rank = {c: i for i, c in enumerate(["overhead", "ring", "back", "mid", "front", "towers"])}
+    rank = {c: i for i, c in enumerate(["lead", "overhead", "ring", "back", "mid", "front", "towers"])}
     out.sort(key=lambda g: (rank.get(g["cls"], 9), -g["centre"][1] if g["cls"] == "overhead" else 0, g["centre"][0]))
     for g in out:
         if g["name"].startswith(("row:", "column@", "ring:")):

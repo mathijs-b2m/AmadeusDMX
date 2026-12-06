@@ -31,6 +31,8 @@ class State:
     dmx_pan: float | None = None  # pan/tilt sent as DMX (the target, slightly ahead); pan/tilt above is the
     dmx_tilt: float | None = None  # predicted real position, used by the visualiser
     laser: float = 0.0  # a party laser in an effect light (the mapper's "Laser" role): on (1) or off (0)
+    layer: str = ""  # a texture over the beam effect from another wheel ("gobo2": the second gobo wheel's gobo)
+    iris: float = 0.0  # moving heads with an iris: 0 = open .. 1 = as tight as the show closes it
 
     @property
     def lit(self) -> float:
@@ -43,7 +45,8 @@ class State:
         out.fx, out.gobo, out.fx_speed, out.fx_reverse = src.fx, src.gobo, src.fx_speed, src.fx_reverse
         out.size, out.spin, out.lcolor, out.phase = src.size, src.spin, src.lcolor, src.phase
         out.dmx_pan, out.dmx_tilt, out.strobe_hz, out.gate = src.dmx_pan, src.dmx_tilt, src.strobe_hz, src.gate
-        out.laser = src.laser
+        out.laser, out.layer = src.laser, src.layer
+        out.iris = self.iris * (1 - k) + o.iris * k
         # two shows' motors: the head travels from one target to the other, but only when both aim on the same turn.
         # The same aim can sit a whole pan turn away, or with the tilt flipped over; sliding the DMX between those
         # sweeps the beam round the back of the room, so those switch halfway and the motor takes its one move

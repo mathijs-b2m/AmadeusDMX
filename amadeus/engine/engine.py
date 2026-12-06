@@ -29,6 +29,7 @@ from amadeus.engine.cinematic import CinematicMixin
 from amadeus.engine.fog import FogMixin
 from amadeus.engine.growl import GrowlMixin
 from amadeus.engine.lasers import LasersMixin
+from amadeus.engine.lead import LeadMixin
 from amadeus.engine.looks import DROP_DARK_FROM, XFADE, LooksMixin
 from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_heads
 from amadeus.engine.party_lasers import PartyLasersMixin
@@ -79,6 +80,7 @@ class Engine(
     WheelsMixin,
     UplightsMixin,
     BarRowMixin,
+    LeadMixin,
 ):
     def __init__(
         self,
@@ -234,6 +236,7 @@ class Engine(
         self._init_blinders(rig)
         self._init_party_lasers(rig)
         self._init_uplights(rig, fixtures)
+        self._init_lead(rig)  # the set's main character: the plan told around its heads (lead.py)
         self.program = program_of(analysis, plan)
         if self.program:
             self._init_cinematic(rig)
@@ -287,6 +290,7 @@ class Engine(
             for eid in (*self.blinder_ids, *self.uplight_ids):
                 states[eid].dimmer *= self.rig["safety"]["master"]
             self._party_lasers(i, d, states)
+            self._support(i, None, states)
             return i, self._finish(states, t, peek)
         states = self._scene(d, t)
         big = self.drop_strength is None or self.drop_strength >= DROP_DARK_FROM  # (small drops: no moving in black)
@@ -319,6 +323,7 @@ class Engine(
         self._drop_moment(t, states)
         states.update(up)  # the wall uplighters keep to their run: no roll, kick return or drop flash lights them
         self._party_lasers(i, d, states)
+        self._support(i, d, states)  # the rest of the rig under the main character (lead.py)
         return i, self._finish(states, t, peek)
 
     def _pickup_of(self, i: int):
