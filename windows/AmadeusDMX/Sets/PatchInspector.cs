@@ -13,7 +13,9 @@ public sealed class PatchInspector(
     Action<string, string> rename,
     PatchInspector.Typing typing,
     /// Saves a fixture's lens (key, beam angle, widest, lumens): the problems; then the definition is read again.
-    Func<string, double, double?, double?, Task<IReadOnlyList<string>>>? saveLens = null)
+    Func<string, double, double?, double?, Task<IReadOnlyList<string>>>? saveLens = null,
+    /// A model's favourite colours and gobos: read and saved (a list given replaces that kind's): the problems.
+    FavoritesSection.Source? favorites = null)
 {
     readonly Patch _patch = new(fixtures, Patch.ChannelsFrom(definition));
     readonly string _key = string.Join("\n", ids.Order(StringComparer.Ordinal));
@@ -187,6 +189,8 @@ public sealed class PatchInspector(
         };
         if (def is not null && saveLens is not null && def.ElementKind is not (FixtureKind.Smoke or FixtureKind.Laser))
             sections.Add(LensSection(key, def, saveLens));
+        if (def is not null && favorites is not null && def.ElementKind is not (FixtureKind.Smoke or FixtureKind.Laser))
+            sections.Add(new FavoritesSection(key, def.Name, favorites).Build());
         if (def?.IsMoving == true)
             sections.Add(Form.Section(L("Motion"),
             [

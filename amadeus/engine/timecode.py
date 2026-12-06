@@ -52,7 +52,7 @@ from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
 from amadeus.library import fixtures as fxlib
-from amadeus.library import strobe
+from amadeus.library import gobos, strobe
 from amadeus.timecode import choreo, pads, tape
 from amadeus.timecode import score as scorelib
 
@@ -366,7 +366,8 @@ class TimecodeMixin(LightshowMixin):
             group = (self.gobo_groups[j].get(style) or []) if style else []
             if s is None or not group:
                 continue
-            s.fx, s.gobo, s.fx_speed = "gobo_rotate", group[0] - 1, CALM_GOBO_SPEED
+            favs = self.gobo_favs[j] if getattr(self, "gobo_favs", None) else []
+            s.fx, s.gobo, s.fx_speed = "gobo_rotate", gobos.calm_pick(group, favs) - 1, CALM_GOBO_SPEED
             s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
         return out
 

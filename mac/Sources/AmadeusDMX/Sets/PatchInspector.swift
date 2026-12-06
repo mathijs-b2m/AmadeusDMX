@@ -164,6 +164,7 @@ struct PatchInspector: View {
         }
         if let def, ![FixtureKind.smoke, .laser].contains(def.elementKind) {
             LensSection(key: key, definition: def, saved: redefined)
+            FavoritesSection(key: key, name: def.name)
         }
         if def?.isMoving == true {
             SwiftUI.Section("Motion") {

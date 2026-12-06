@@ -576,3 +576,31 @@ public class DJSourceWindowsTests
         Assert.Equal("Load a track.", DJSource.From(doc.RootElement, windows: true).Waiting);
     }
 }
+
+public class FavoritesTests
+{
+    [Fact]
+    public void FavoritesDecodeAndSaveOnlyTheKindGiven()
+    {
+        var f = J.DecodeOrThrow(J.Utf8("""
+            {"key": "acme/spot", "model": "Acme Spot",
+             "colors": [{"index": 1, "name": "Red", "rgb": [1, 0, 0], "favorite": true},
+                        {"index": 2, "name": "Deep blue", "rgb": [0, 0.1, 0.9], "favorite": false}],
+             "gobos": [{"number": 3, "name": "Dots", "picture": "iVBORw0KGgo=", "style": "dots", "favorite": false},
+                       {"number": 4, "name": "Lens", "picture": "", "style": "bee", "favorite": true}]}
+            """), Favorites.From);
+        Assert.Equal("acme/spot", f.Key);
+        Assert.Equal("Acme Spot", f.Model);
+        Assert.Equal([1, 2], f.Colors.Select(c => c.Id));
+        Assert.Equal([0, 0.1, 0.9], f.Colors[1].Rgb);
+        Assert.True(f.Colors[0].Favorite);
+        Assert.Equal([3, 4], f.Gobos.Select(g => g.Id));
+        Assert.Equal("", f.Gobos[1].Picture);
+        Assert.Equal("bee", f.Gobos[1].Style);
+        Assert.True(f.Gobos[1].Favorite);
+
+        var body = SetupAPI.FavoritesBody("acme/spot", [1], null);
+        Assert.Equal(["key", "colors"], body.Keys);
+        Assert.False(SetupAPI.FavoritesBody("acme/spot", null, []).ContainsKey("colors"));
+    }
+}

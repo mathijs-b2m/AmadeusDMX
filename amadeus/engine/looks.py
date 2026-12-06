@@ -28,7 +28,7 @@ from amadeus.engine.timing import (
     stab_env,
 )
 from amadeus.library import fixtures as fxlib
-from amadeus.library import strobe
+from amadeus.library import gobos, strobe
 from amadeus.rig import sections
 
 XFADE = 0.6  # seconds of crossfade between scenes at phrase boundaries
@@ -385,19 +385,64 @@ class LooksMixin:
 
     # ------------------------------------------------------------ scenes
 
+    def _gobo_turn(self, j: int, style: str) -> list[int]:
+        """Head j's gobos for a style, in the order a look steps through them, the favourites more often."""
+        turns = getattr(self, "_gobo_turns", None)
+        if turns is None:
+            turns = self._gobo_turns = {}
+        key = (j, style)
+        if key not in turns:
+            group = self.gobo_groups[j].get(style) or self.gobo_all[j]
+            favs = getattr(self, "gobo_favs", None)
+            turns[key] = gobos.rotation(group, favs[j] if favs else [])
+        return turns[key]
+
     def _colours(self, d: Decision):
         return PALETTES.get(self._palette_of(d), PALETTES["cool"])[1]
 
     def _palette_of(self, d: Decision) -> str:
         """The phrase's palette; with little colour variety (the show arc's knob) one palette is kept for two or
-        four phrases, but a drop still brings its own."""
+        four phrases, but a drop still brings its own. Leaning to the user's favourite colours (_favourite_palette)."""
         v = getattr(self, "colour_variety", None)
         if v is None or v >= COLOUR_HOLD[-1][0]:
-            return d.palette
+            return self._favourite_palette(d.phrase, d.palette)
         hold = next(n for below, n in COLOUR_HOLD if v < below)
         i = d.phrase
         anchor = max([i - i % hold, *(k for k in self.drop_idx if i - i % hold < k <= i)])
-        return self.plan[anchor].palette if 0 <= anchor < len(self.plan) else d.palette
+        if not 0 <= anchor < len(self.plan):
+            return self._favourite_palette(i, d.palette)
+        return self._favourite_palette(anchor, self.plan[anchor].palette)
+
+    def _favourite_palette(self, i: int, palette: str) -> str:
+        """Phrase i's palette, leaning to the favourite colours marked on the rig's colour wheels: a phrase whose
+        palette shows none of them takes the nearest phrase's palette that does, two phrases in three, if the
+        director chose one for this track (so the genre's colours stay; a track without one plays as planned). A
+        drop keeps its own."""
+        shows = getattr(self, "_fav_palettes", None)
+        if shows is None:
+            shows = self._fav_palettes = self._palettes_with_favourites()
+        if not shows or palette in shows or i in self.drop_idx or i % 3 == 2:
+            return palette
+        near = min(
+            (k for k, p in enumerate(self.plan) if p.palette in shows), key=lambda k: (abs(k - i), k), default=None
+        )
+        return self.plan[near].palette if near is not None else palette
+
+    def _palettes_with_favourites(self) -> set[str]:
+        """The palettes of this track's plan in which a rig's colour wheel turns to one of its favourite slots."""
+        wheels = [
+            defn
+            for defn in {id(x): x for x in getattr(self, "wheels", {}).values()}.values()
+            if fxlib.favorites(defn, "color")
+        ]
+        out = set()
+        for name in {p.palette for p in getattr(self, "plan", [])}:
+            for defn in wheels:
+                slots, fav = defn["color_wheel"]["slots"], set(fxlib.favorites(defn, "color"))
+                if any(slots.index(fxlib.nearest_slot(defn, c)) in fav for c in PALETTES.get(name, ("", []))[1]):
+                    out.add(name)
+                    break
+        return out
 
     def _colour_swap(self, d: Decision, t: float, progress: float) -> bool:
         """Base and accent change places: halfway through a long phrase (as designed); with a lot of colour
@@ -1173,7 +1218,7 @@ class LooksMixin:
                 st.fx = "gobo"
             featured = self._featured(d, j) if grouping in ("split", "solo") else None
             st.zoom = self._head_zoom(d, f["id"], role, layer, featured, progress)
-            group = self.gobo_groups[j].get(d.gobo_style) or self.gobo_all[j]
+            group = self._gobo_turn(j, d.gobo_style)
             st.gobo = group[(d.phrase + bar // 4) % len(group)] - 1  # next gobo of the style every four bars
             if needles:  # one for the whole phrase: a wheel turning would tear the sheet
                 st.gobo = needles[(self._path_var(d, "bed") // 4) % len(needles)] - 1

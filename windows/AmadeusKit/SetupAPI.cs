@@ -88,6 +88,31 @@ public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, st
         new(J.Val(c, "saved", J.Bool), J.Ref(c, "problems", J.ArrayOf(J.String)), J.Ref(c, "error", J.String));
 }
 
+/// A model's favourites (GET /api/fixture/favorites): its colour-wheel slots (the open slot left out) and the gobos
+/// its gobo effect plays, each marked. The show prefers favourites; it isn't limited to them (Swift: Favorites).
+public sealed record Favorites(string Key, string Model, IReadOnlyList<Favorites.Colour> Colors, IReadOnlyList<Favorites.Gobo> Gobos)
+{
+    public sealed record Colour(int Index, string Name, IReadOnlyList<double> Rgb, bool Favorite)
+    {
+        public int Id => Index;
+
+        public static Colour From(JsonElement c) =>
+            new(J.Req(c, "index", J.Int), J.Req(c, "name", J.String), J.Req(c, "rgb", J.ArrayOf(J.Double)), J.Req(c, "favorite", J.Bool));
+    }
+
+    public sealed record Gobo(int Number, string Name, string Picture, string Style, bool Favorite)
+    {
+        public int Id => Number;
+
+        public static Gobo From(JsonElement c) =>
+            new(J.Req(c, "number", J.Int), J.Req(c, "name", J.String), J.Req(c, "picture", J.String),  // base64 PNG/JPEG ("" for a bee eye's lens patterns)
+                J.Req(c, "style", J.String), J.Req(c, "favorite", J.Bool));
+    }
+
+    public static Favorites From(JsonElement c) =>
+        new(J.Req(c, "key", J.String), J.Req(c, "model", J.String), J.Req(c, "colors", J.ArrayOf(Colour.From)), J.Req(c, "gobos", J.ArrayOf(Gobo.From)));
+}
+
 /// What went wrong talking to the setup service (Swift: SetupAPIError): the engine's own words, or not running.
 public sealed class SetupAPIException(string message, bool notRunning = false) : Exception(message)
 {
@@ -454,6 +479,26 @@ public sealed class SetupAPI
         if (lumens is { } l) body["lumens"] = l;
         var r = await Post("api/fixture/lens", body, SaveResult.From, ct: ct);
         return r.Problems ?? (r.Error is { } e ? [e] : []);
+    }
+
+    /// A model's colour-wheel slots and gobos, each marked favourite or not.
+    public Task<Favorites> Favorites(string key, CancellationToken ct = default) =>
+        Get("api/fixture/favorites", AmadeusKit.Favorites.From, new Dictionary<string, string> { ["key"] = key }, ct);
+
+    /// Marks a model's favourite colours (wheel slot indices) and gobos (gobo numbers), into your copy of it: the
+    /// show prefers them on every fixture of that model. A list given replaces that kind's; null leaves it as it is.
+    public async Task<IReadOnlyList<string>> SaveFavorites(string key, IReadOnlyList<int>? colors, IReadOnlyList<int>? gobos, CancellationToken ct = default)
+    {
+        var r = await Post("api/fixture/favorites", FavoritesBody(key, colors, gobos), SaveResult.From, ct: ct);
+        return r.Problems ?? (r.Error is { } e ? [e] : []);
+    }
+
+    internal static Dictionary<string, object?> FavoritesBody(string key, IReadOnlyList<int>? colors, IReadOnlyList<int>? gobos)
+    {
+        var body = new Dictionary<string, object?> { ["key"] = key };
+        if (colors is not null) body["colors"] = colors;
+        if (gobos is not null) body["gobos"] = gobos;
+        return body;
     }
 
     /// The common layouts a fixture without a brand is made from, the closest to `type` and `channels` first.

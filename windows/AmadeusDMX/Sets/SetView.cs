@@ -321,7 +321,8 @@ public sealed class SetView(AppModel model, MainWindow window)
                 L("Its DMX mode, universe and address, and its name, are edited here. Select several to patch them in a row."));
             return;
         }
-        _patchInspector = new PatchInspector(_selection, SetLayout.Fixtures(_layout), Definition, Change, RenameFixture, _typing, SaveLens);
+        _patchInspector = new PatchInspector(_selection, SetLayout.Fixtures(_layout), Definition, Change, RenameFixture, _typing, SaveLens,
+            new FavoritesSection.Source(LoadFavorites, SaveFavorites));
         _inspector.Content = _patchInspector.Build();
     }
 
@@ -336,6 +337,20 @@ public sealed class SetView(AppModel model, MainWindow window)
             Flash(L("Saved the lens of {0}", _names[key]?.Name ?? key));
         }
         return problems;
+    }
+
+    /// A model's favourite colours and gobos, from the engine.
+    async Task<Favorites> LoadFavorites(string key)
+    {
+        if (!await model.EnsureSetupService()) throw SetupAPIException.NotRunningError();
+        return await model.Api.Favorites(key);
+    }
+
+    /// A model's favourites, saved into your copy of it at once: the problems (nothing saved if any).
+    async Task<IReadOnlyList<string>> SaveFavorites(string key, IReadOnlyList<int>? colors, IReadOnlyList<int>? gobos)
+    {
+        if (!await model.EnsureSetupService()) throw SetupAPIException.NotRunningError();
+        return await model.Api.SaveFavorites(key, colors, gobos);
     }
 
     void ShowFlash()

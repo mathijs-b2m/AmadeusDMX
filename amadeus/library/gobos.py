@@ -134,6 +134,37 @@ def usable(defn: dict) -> list[int]:
     return some or list(range(1, len(keys) + 1))
 
 
+FAVORITE_REPEAT = 3  # a favourite gobo turns up this many times in a rotation, another once
+
+
+def rotation(group: list[int], favs: list[int]) -> list[int]:
+    """The order a gobo look steps through (1-based gobos, a new one every few bars): the style's gobos with the
+    model's favourites (fxlib.favorites) turning up FAVORITE_REPEAT times as often, spread out. A favourite of
+    another style joins in too: preferred, not the only ones; the style's own still turn up. No favourites:
+    the group as it is."""
+    if not favs:
+        return group
+    weights = {g: (FAVORITE_REPEAT if g in favs else 1) for g in group}
+    for g in favs:
+        weights.setdefault(g, FAVORITE_REPEAT)
+    # each gobo's turns spread evenly over the cycle (a smooth weighted round-robin): deterministic, no two alike
+    # in a row while there is another to take
+    total, credit, out, last = sum(weights.values()), dict.fromkeys(weights, 0), [], None
+    for _ in range(total):
+        for g, w in weights.items():
+            credit[g] += w
+        pick = max(weights, key=lambda g: (credit[g] - (total if g == last and len(weights) > 1 else 0), -g))
+        credit[pick] -= total
+        out.append(pick)
+        last = pick
+    return out
+
+
+def calm_pick(group: list[int], favs: list[int]) -> int:
+    """The one gobo a calm look holds: the style's first favourite, else its first."""
+    return next((g for g in group if g in favs), group[0])
+
+
 def picture(key: str) -> str:
     """The picture as base64 (a PNG, or a JPEG for a glass gobo; for the visualisers): the catalogue's, or one
     drawn from the name."""

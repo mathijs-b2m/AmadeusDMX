@@ -1566,5 +1566,14 @@
   "Your fixtures go in it next: Add Fixtures searches the libraries, reads a manual, imports a GDTF file or makes one from a common layout.": "Tus fixtures van en él a continuación: Agregar fixtures busca en las bibliotecas, lee un manual, importa un archivo GDTF o crea uno a partir de una distribución común.",
   "Plays {0}, the one being edited": "Reproduce {0}, el que estás editando",
   "Start Live Show with {0} Instead": "Iniciar el show en vivo con {0} en su lugar",
-  "Start the live show with {0}: the lights follow {1} Ctrl+R": "Iniciar el show en vivo con {0}: las luces siguen a {1} Ctrl+R"
+  "Start the live show with {0}: the lights follow {1} Ctrl+R": "Iniciar el show en vivo con {0}: las luces siguen a {1} Ctrl+R",
+  "Colours": "Colores",
+  "Favourites": "Favoritos",
+  "Click a colour or gobo to star it. The show picks starred ones more often on every {0} in your sets, without leaving the others out.": "Haz clic en un color o gobo para marcarlo con una estrella. El show elige los marcados más seguido en cada {0} de tus sets, sin dejar fuera a los demás.",
+  "{0} · favourite": "{0} · favorito",
+  "{0}, favourite": "{0}, favorito",
+  "{0} · {1}": "{0} · {1}",
+  "{0} · {1} · favourite": "{0} · {1} · favorito",
+  "Gobo {0}, {1}": "Gobo {0}, {1}",
+  "Gobo {0}, {1}, favourite": "Gobo {0}, {1}, favorito"
 }
