@@ -773,9 +773,15 @@ class LooksMixin:
             return set()
         if d.head_light == "off" and self.pars:
             return {e["id"] for e in self.heads}
+        # an interleave's heads play their own ping-pong: the dark half stays dark (a row of bars: its line)
+        own = {
+            e["id"]
+            for j, e in enumerate(self.heads)
+            if j not in self.row_cell and self._role(d, j)["movement"] == "interleave"
+        }
         if self._grouping(d) == "solo":
-            return {e["id"] for j, e in enumerate(self.heads) if not self._featured(d, j)}
-        return set()
+            return own | {e["id"] for j, e in enumerate(self.heads) if not self._featured(d, j)}
+        return own
 
     def _break_at(self, t: float):
         """The kick break t falls in, if any: (start, end, kick_returns)."""
@@ -1139,8 +1145,14 @@ class LooksMixin:
             on = kick_turn(head_pattern, *self._turn(head_pattern, f["id"], rank[f["id"]], nh), hit)
             mine = env if on else 0.0  # this head's kick
             gate = None  # strobing: the flash, applied last (the beam's level is worked out first)
+            # the pour and the interleave play their own light (an interleave on a row of bars: the row's line)
+            own_light = {"pour": "pour", "interleave": "" if j in self.row_cell else "interleave"}.get(
+                role["movement"], ""
+            )
             if role["movement"] == "pour" and hl != "off":  # the pour plays its own light: lit falling, dark rising
                 dim = self.pour_light(d, t, j, role)
+            elif own_light == "interleave" and hl != "off":  # odd and even heads take turns (interleave.py)
+                dim = self.interleave_light(d, t, j, role)
             elif hl == "strobe":  # white flashes on the beat grid; strobe-free: a pulse on the kick
                 gate = self.head_strobe(d, t)
                 if gate is not None and rest:
@@ -1173,7 +1185,7 @@ class LooksMixin:
                 trig = d.trigger if head_trig == "same" else head_trig
                 line = self._row_light(d, t, j, hl, trig, hit, head_pattern, rank[f["id"]])
                 dim, lined = (dim, False) if line is None else (line, True)
-            layer = self._layer(d, j)
+            layer = self._layer(d, j) if own_light != "interleave" else None  # (its halves are its layers)
             if layer == "base":  # a soft carpet of light in the base colour, under the accents
                 glow = getattr(d, "base_glow", "low")
                 dim = {"low": 0.18, "medium": 0.35}.get(glow, 0.1 + 0.35 * float(self.breath[self._frame(t)]))
@@ -1211,8 +1223,8 @@ class LooksMixin:
                 st.strobe_hz, st.gate = self.head_strobe_rate(d, t), gate
             if d.dynamics == "impact" and d.head_light != "off" and voice not in ("tac", "growl") and not strobing:
                 st.white = (
-                    0.0 if lined else flash * (dim if role["movement"] == "pour" else 1.0)
-                )  # (a pour waits dark at the floor)
+                    0.0 if lined else flash * (dim if own_light else 1.0)
+                )  # (a pour waits dark at the floor, an interleave's other half dark)
                 if run is not None and f["id"] in run[0]:  # a kick run: only the group on its kick flashes
                     st.white *= run[0][f["id"]]
             st.fx = "open" if bed else d.beam_fx  # (plain shafts of light, like a laser's)

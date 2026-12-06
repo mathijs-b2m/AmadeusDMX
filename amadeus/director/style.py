@@ -223,7 +223,8 @@ CUMBIA_BREAK_KICK = 0.15  # cumbia's kick is light (an old recording's barely re
 
 # Calm genres share their restraint: no strobing light, no per-beat head moves.
 _CALM_AVOID = {"head_light": {"flick", "beat", "random", "strobe", "hammer"},
-               "movement": {"bounce", "ballyhoo", "step_on_beat", "tilt_wave", "pour", "zigzag", "sway"},
+               "movement": {"bounce", "ballyhoo", "step_on_beat", "tilt_wave", "pour", "zigzag", "sway",
+                            "interleave"},
                "par_accent": {"chase"}, "beam_fx": {"prism_spin", "gobo_spin", "gobo_shake"}}  # fmt: skip
 _CALM_PREFER = {"head_light": ("breathe", "steady"), "movement": ("sweep", "still", "circle", "pendulum", "bed"),
                 "par_accent": ("none", "pulse"), "beam_fx": ("open", "gobo_rotate")}  # fmt: skip
@@ -583,7 +584,7 @@ STYLES: dict[str, Style] = {
             {
                 "par_base": {"off"},
                 "par_accent": {"none", "melody", "run"},
-                "movement": {"still", "nod", "sweep", "figure8", "twister", "pour"},
+                "movement": {"still", "nod", "sweep", "figure8", "twister", "pour", "interleave"},
                 "head_light": {"strobe", "hammer", "flick", "run", "breathe"},
                 "head_color": {"white"},
                 "beam_fx": {"gobo_shake", "frost"},

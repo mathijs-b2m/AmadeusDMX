@@ -943,6 +943,8 @@ class MotionMixin:
             out = row
         elif movement == "pour":
             out = self._pour_dir_v(d, beat + phase, j, role, aim_name)
+        elif movement == "interleave":  # odd and even heads cross, each half moving while it is dark (interleave.py)
+            out = self._interleave_dir_v(d, beat + phase, j, role, aim_name)
         elif movement == "twister":
             out = self._twister_v(d, beat + phase, role, j)
         elif movement == "bed":
@@ -999,7 +1001,7 @@ class MotionMixin:
         # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
         if row is not None:  # (a row of bars plays as one: no bar leaves its figure for the camera)
             pass
-        elif j in self.camera_heads and movement not in ("twister", "bed"):
+        elif j in self.camera_heads and movement not in ("twister", "bed", "interleave"):
             out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":
             progress = np.clip((ts - d.start) / max(d.end - d.start, 1e-6), 0, 1)[:, None]
