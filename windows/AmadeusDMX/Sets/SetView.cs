@@ -434,7 +434,7 @@ public sealed class SetView(AppModel model, MainWindow window)
 
     async void Identify(IReadOnlySet<string> ids)
     {
-        var (rig, set) = (model.SelectedRig, model.EditingSet);  // (identify only needs the set's patch and output)
+        var (rig, set) = (model.EditingSetRig, model.EditingSet);  // (identify only needs the set's patch and output)
         if (!await model.EnsureSetupService()) { await Dialogs.Alert(Root, L("Couldn’t Change the Set"), L("The engine's setup service did not start.")); return; }
         foreach (var id in ids)
         {
@@ -481,7 +481,7 @@ public sealed class SetView(AppModel model, MainWindow window)
     string? CalibrateRefusal(Group g)
     {
         if (TryRefusal is { } r) return r;
-        if (model.SelectedRig.Length == 0) return L("Pick a rig first: a fixture is calibrated as it hangs on one");
+        if (model.EditingSetRig.Length == 0) return L("Pick a rig first: a fixture is calibrated as it hangs on one");
         if (!g.Fixtures.Any(f => f.Address is not null)) return L("No start address yet: give them one first");
         return null;
     }
@@ -492,7 +492,7 @@ public sealed class SetView(AppModel model, MainWindow window)
         SwitchOffTests();
         var ids = g.Fixtures.Where(f => f.Address is not null).Select(f => f.Id).ToList();
         var target = new CalibrateTarget(g.Key, g.Definition?.Name ?? g.Key, ids, start is null ? 0 : Math.Max(ids.IndexOf(start), 0));
-        CalibrateSheet.Present(model, Root, target, g.Definition, model.SelectedRig, model.EditingSet, () =>
+        CalibrateSheet.Present(model, Root, target, g.Definition, model.EditingSetRig, model.EditingSet, () =>
         {
             Load();
             Flash(L("Calibration of {0} saved", target.Name));
@@ -524,7 +524,7 @@ public sealed class SetView(AppModel model, MainWindow window)
     async void ToggleTest(string id)
     {
         var on = !_lit.Contains(id);
-        var (rig, set) = (model.SelectedRig, model.EditingSet);
+        var (rig, set) = (model.EditingSetRig, model.EditingSet);
         if (on) _lit.Add(id); else _lit.Remove(id);
         if (_testOff.Remove(id, out var old)) old.Cancel();
         ListFixtures();
@@ -559,7 +559,7 @@ public sealed class SetView(AppModel model, MainWindow window)
     {
         if (_lit.Count == 0) return;
         var ids = _lit.ToList();
-        var (rig, s) = (model.SelectedRig, set ?? model.EditingSet);
+        var (rig, s) = (model.EditingSetRig, set ?? model.EditingSet);
         _lit.Clear();
         foreach (var c in _testOff.Values) c.Cancel();
         _testOff.Clear();

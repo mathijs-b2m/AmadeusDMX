@@ -209,7 +209,7 @@ struct MapperSheet: View {
     /// Another fixture picked: the one before goes dark, the new one takes over what was being tried or checked.
     private func switchTo(from old: String) {
         guard !old.isEmpty, old != on else { return }
-        let rig = model.selectedRig, set = model.editingSet
+        let rig = model.editingSetRig, set = model.editingSet
         if trying || checkLoop != nil {
             Task { _ = try? await model.api.testLight(fixture: old, on: false, rig: rig, set: set) }
         }
@@ -371,7 +371,7 @@ struct MapperSheet: View {
     /// Sends the probed channel's value (sweeping, or as set) with the others holding the light on, ~10 times a second.
     private func startProbing() {
         checkLoop?.cancel()
-        let id = on, rig = model.selectedRig, set = model.editingSet
+        let id = on, rig = model.editingSetRig, set = model.editingSet
         checkLoop = Task {
             var up = true
             while !Task.isCancelled, let i = checking ?? colours, let m = mapping {
@@ -398,7 +398,7 @@ struct MapperSheet: View {
         checking = nil
         checkLoop?.cancel()
         checkLoop = nil
-        let id = on, rig = model.selectedRig, set = model.editingSet
+        let id = on, rig = model.editingSetRig, set = model.editingSet
         Task { _ = try? await model.api.testLight(fixture: id, on: false, rig: rig, set: set) }
     }
 
@@ -417,7 +417,7 @@ struct MapperSheet: View {
         guard trying else { return }
         trying = false
         sending?.cancel()
-        let id = on, rig = model.selectedRig, set = model.editingSet
+        let id = on, rig = model.editingSetRig, set = model.editingSet
         Task { _ = try? await model.api.testLight(fixture: id, on: false, rig: rig, set: set) }
     }
 
@@ -426,7 +426,7 @@ struct MapperSheet: View {
     /// The values to the fixture, at most ~20 times a second while a slider moves.
     private func send() {
         sending?.cancel()
-        let values = raw, lit = light, id = on, rig = model.selectedRig, set = model.editingSet
+        let values = raw, lit = light, id = on, rig = model.editingSetRig, set = model.editingSet
         sending = Task {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled, trying else { return }

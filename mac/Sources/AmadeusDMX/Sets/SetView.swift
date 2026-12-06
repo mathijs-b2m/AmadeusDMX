@@ -140,7 +140,7 @@ struct SetView: View {
             .environment(model)
         }
         .sheet(item: $calibrateTarget) { t in
-            CalibrateSheet(target: t, definition: names[t.key], rig: model.selectedRig, set: model.editingSet) {
+            CalibrateSheet(target: t, definition: names[t.key], rig: model.editingSetRig, set: model.editingSet) {
                 load()
                 flash("Calibration of \(t.name) saved")
             }
@@ -243,7 +243,7 @@ struct SetView: View {
     }
 
     private func identify(_ ids: Set<String>) {
-        let rig = model.selectedRig, set = model.editingSet  // (identify only needs the set's patch and output)
+        let rig = model.editingSetRig, set = model.editingSet  // (identify only needs the set's patch and output)
         Task {
             guard await model.ensureSetupService() else { error = "The engine's setup service did not start."; return }
             for id in ids { try? await model.api.identify(fixture: id, rig: rig, set: set) }
@@ -269,7 +269,7 @@ struct SetView: View {
     /// Why this model can't be calibrated now (nil: it can).
     private func calibrateRefusal(_ g: Group) -> String? {
         if let r = tryRefusal { return r }
-        if model.selectedRig.isEmpty { return "Pick a rig first: a fixture is calibrated as it hangs on one" }
+        if model.editingSetRig.isEmpty { return "Pick a rig first: a fixture is calibrated as it hangs on one" }
         if !g.fixtures.contains(where: { $0.address != nil }) { return "No start address yet: give them one first" }
         return nil
     }
@@ -300,7 +300,7 @@ struct SetView: View {
     /// The light test: the fixture on (the rest of the set dark) until switched off again, to see that it is
     /// patched and connected. The engine switches it off by itself after a minute.
     private func toggleTest(_ id: String) {
-        let on = !lit.contains(id), rig = model.selectedRig, set = model.editingSet
+        let on = !lit.contains(id), rig = model.editingSetRig, set = model.editingSet
         if on { lit.insert(id) } else { lit.remove(id) }
         testOff[id]?.cancel()
         Task {
@@ -323,7 +323,7 @@ struct SetView: View {
 
     private func switchOffTests(set: String? = nil) {
         guard !lit.isEmpty else { return }
-        let ids = lit, rig = model.selectedRig, set = set ?? model.editingSet
+        let ids = lit, rig = model.editingSetRig, set = set ?? model.editingSet
         lit = []
         testOff.values.forEach { $0.cancel() }
         testOff = [:]
