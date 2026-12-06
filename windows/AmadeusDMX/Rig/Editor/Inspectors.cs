@@ -113,6 +113,25 @@ public sealed class EditorInspector(AppModel model, RigEditorModel editor)
             }
             foreach (var g in fixtures.GroupBy(f => f.Key))  // in the set's order (GroupBy keeps the first appearance's)
                 groups.Add(ModelGroupRow(g.Key, g.ToList()));
+            UIElement LeadRows()
+            {
+                var list = UI.VStack(6);
+                var leads = editor.LeadGroups();
+                if (leads.Count == 0) list.Children.Add(UI.Text(L("None: the show plays every group alike.")).Secondary());
+                foreach (var (name, ids) in leads)
+                {
+                    var pick = UI.Button(name, () => editor.Select(ids), "star.fill");
+                    pick.Tooltip(L("Select them on the stage"));
+                    list.Children.Add(UI.HStack(8, pick,
+                        UI.Text(ids.Count == 1 ? L("1 head") : L("{0} heads", ids.Count), Font.Caption).Secondary(), UI.Spacer(),
+                        UI.IconButton("star.slash", L("Make {0} an ordinary group again", name), () => _ = editor.SetLead(_host, ids, false))));
+                }
+                return list;
+            }
+            sections.Children.Add(EditorUI.Section(L("Main Character"),
+                [EditorUI.Keyed(editor, () => string.Join(";", editor.LeadGroups().Select(g => g.Name + ":" + string.Join(",", g.Ids))), LeadRows)],
+                L("The heads the show is told around on this rig. To choose them, select heads on the stage and click the star under Head Group. Click a name to select its heads.")));
+            _ = editor.LoadLeads(_host);
             sections.Children.Add(EditorUI.Section(L("Fixtures by Model"), groups));
         }
 
@@ -294,7 +313,7 @@ public sealed class MultiFixtureInspector(RigEditorModel editor, IRigEditorHost 
                     FixtureInspector.SideName, v => editor.SetSide(ids, v))));
         }
         var heads = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.IsMoving == true).Select(f => f.Id).ToList();
-        if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, heads));
+        if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, host, heads));
         var bars = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.Kind == "moving_bar").Select(f => f.Id).ToList();
         if (bars.Count > 0) s.Children.Add(BarRowSection.Build(editor, bars));
         s.Children.Add(EditorUI.Section(null,
@@ -311,7 +330,7 @@ public static class HeadGroupSection
 {
     static string Automatic => L("Automatic");
 
-    public static FrameworkElement Build(RigEditorModel editor, IReadOnlyCollection<string> ids)
+    public static FrameworkElement Build(RigEditorModel editor, IRigEditorHost host, IReadOnlyCollection<string> ids)
     {
         string? Current()  // the group they share (blank: automatic); null when they differ
         {
@@ -328,7 +347,7 @@ public static class HeadGroupSection
             {
                 box.Items.Clear();
                 box.Items.Add(Automatic);
-                foreach (var g in editor.Doc.GroupNames) box.Items.Add(g);
+                foreach (var g in editor.Doc.GroupNames) box.Items.Add(g);  // (the main character's: the star below says)
                 var now = Current();
                 box.PlaceholderText = now is null ? L("Mixed") : Automatic;
                 box.SelectedItem = now is { Length: > 0 } ? now : now is null ? null : Automatic;
@@ -359,8 +378,22 @@ public static class HeadGroupSection
             count.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
         Follow();
-        return EditorUI.Section(L("Head Group"), [rows],
-            L("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor."));
+        UIElement? Lead()
+        {
+            if (editor.SetName.Length == 0) return null;
+            var lead = editor.IsLead(ids);
+            var b = new Button { Padding = new Thickness(4), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            b.Content = UI.Icon(lead == true ? "star.fill" : lead is null ? "star.leadinghalf.filled" : "star", 14)
+                .Foreground(lead == false ? Theme.Brush("TextFillColorSecondaryBrush") : Tint.Brush(Tint.Yellow));
+            b.Tooltip(lead == true ? L("The show's main character: click to make them an ordinary group again")
+                                   : L("Make these heads the show's main character on this rig"));
+            b.Click += (_, _) => _ = editor.SetLead(host, ids, lead != true);
+            return UI.Row(L("Main Character"), b);
+        }
+        var star = EditorUI.Keyed(editor, () => $"{editor.IsLead(ids)}|{string.Join(",", editor.LeadNames)}", Lead);
+        _ = editor.LoadLeads(host);
+        return EditorUI.Section(L("Head Group"), [rows, star],
+            L("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor. The main character is the group the show is told around, on this rig (from the next track); heads grouped automatically get a group named after their model."));
     }
 }
 
@@ -697,7 +730,7 @@ public sealed class FixtureInspector(AppModel model, RigEditorModel editor, IRig
             orientation.Add(UI.Text(L("Moving fixtures aim themselves; the rotation tells the engine where their front is."), Font.Caption).Secondary().Wrap());
         }
         s.Children.Add(EditorUI.Section(L("Orientation"), orientation));
-        if (def?.IsMoving == true && !fixture.Waiting) s.Children.Add(HeadGroupSection.Build(editor, [id]));
+        if (def?.IsMoving == true && !fixture.Waiting) s.Children.Add(HeadGroupSection.Build(editor, host, [id]));
         if (def?.Kind == "moving_bar" && !fixture.Waiting) s.Children.Add(BarRowSection.Build(editor, [id]));
 
         s.Children.Add(EditorUI.Section(null, [

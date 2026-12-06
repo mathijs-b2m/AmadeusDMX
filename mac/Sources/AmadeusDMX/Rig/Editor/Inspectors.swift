@@ -71,6 +71,34 @@ struct EditorInspector: View {
                 Text("Drag a group or a fixture onto a truss in the stage: a group hangs in a row. Click a group to select it all.")
             }
         }
+        SwiftUI.Section {
+            let leads = editor.leadGroups()
+            if leads.isEmpty {
+                Text("None: the show plays every group alike.").foregroundStyle(.secondary)
+            }
+            ForEach(leads, id: \.name) { g in
+                HStack {
+                    Button {
+                        editor.select(fixtures: g.ids)
+                    } label: {
+                        Label(g.name, systemImage: "star.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Select them on the stage")
+                    Text("\(g.ids.count) \(g.ids.count == 1 ? "head" : "heads")").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove", systemImage: "star.slash") { Task { await editor.setLead(model, Set(g.ids), false) } }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Make \(g.name) an ordinary group again")
+                }
+            }
+        } header: {
+            Text("Main Character")
+        } footer: {
+            Text("The heads the show is told around on this rig. To choose them, select heads on the stage and click "
+                 + "the star under Head Group. Click a name to select its heads.")
+        }
+        .task(id: editor.rigName + "|" + editor.setName) { await editor.loadLeads(model) }
         SwiftUI.Section("Fixtures by Model") {
             if fixtures.isEmpty {
                 Text("The set has no fixtures yet.").foregroundStyle(.secondary)
@@ -305,6 +333,7 @@ private struct MultiFixtureInspector: View {
 /// The head group of the selected moving heads (amadeus/rig/groups.py): Automatic groups them by where they
 /// stand (one row per depth and height, a tower, a ring); a name puts them in a group of their own.
 struct HeadGroupSection: View {
+    @Environment(AppModel.self) private var model
     let editor: RigEditorModel
     let ids: Set<String>
     @State private var draft = ""
@@ -345,7 +374,13 @@ struct HeadGroupSection: View {
                         Button("Automatic") { editor.setGroup(ids, nil) }
                         let groups = editor.doc.groupNames
                         if !groups.isEmpty { Divider() }
-                        ForEach(groups, id: \.self) { g in Button(g) { editor.setGroup(ids, g) } }
+                        ForEach(groups, id: \.self) { g in
+                            if editor.leadNames.contains(g) {
+                                Button(g, systemImage: "star.fill") { editor.setGroup(ids, g) }
+                            } else {
+                                Button(g) { editor.setGroup(ids, g) }
+                            }
+                        }
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
                     }
@@ -364,13 +399,30 @@ struct HeadGroupSection: View {
                 let count = editor.doc.fixtures.filter { !$0.waiting && editor.doc.group($0.id) == current }.count
                 LabeledContent("Heads in it", value: "\(count)")
             }
+            if !editor.setName.isEmpty {
+                let lead = editor.isLead(ids)
+                LabeledContent("Main Character") {
+                    Button {
+                        Task { await editor.setLead(model, ids, lead != true) }
+                    } label: {
+                        Image(systemName: lead == true ? "star.fill" : lead == nil ? "star.leadinghalf.filled" : "star")
+                            .foregroundStyle(lead == false ? Color.secondary : Color.yellow)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(lead == true ? "The show's main character: click to make them an ordinary group again"
+                                       : "Make these heads the show's main character on this rig")
+                }
+            }
         } header: {
             Text("Head Group")
         } footer: {
             Text("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each "
                  + "other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. "
-                 + "Type a name to group heads that don't stand in a line, such as a scattered floor.")
+                 + "Type a name to group heads that don't stand in a line, such as a scattered floor. The main "
+                 + "character is the group the show is told around, on this rig (from the next track); heads grouped "
+                 + "automatically get a group named after their model.")
         }
+        .task(id: editor.rigName + "|" + editor.setName) { await editor.loadLeads(model) }
     }
 }
 
