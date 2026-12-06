@@ -41,7 +41,7 @@ public sealed class EditorInspector(AppModel model, RigEditorModel editor)
         {
             case { Kind: EditorSelectionKind.Truss, Id: var id }:
                 return d.Trusses.FirstOrDefault(t => t.Id == id) is { } t
-                    ? string.Join("|", "truss", id, t.Vertical, t.IsRing, t.IsCarre, t.IsScaffold, t.Arc, t.DiameterM, d.Fixtures.Count(f => f.Truss == id)) : "none";
+                    ? string.Join("|", "truss", id, t.Vertical, t.IsRing, t.IsCarre, t.IsScaffold, t.IsCase, t.Arc, t.DiameterM, d.Fixtures.Count(f => f.Truss == id)) : "none";
             case { Kind: EditorSelectionKind.Fixture, Id: var id }:
                 return d.Fixtures.FirstOrDefault(f => f.Id == id) is { } f
                     ? string.Join("|", "fixture", id, f.Truss, TrussOf(f)?.Vertical, TrussOf(f)?.IsLoop, TrussOf(f)?.IsScaffold, f.Waiting, f.Universe, f.Address, f.Mode) : "none";
@@ -165,8 +165,8 @@ public sealed class EditorInspector(AppModel model, RigEditorModel editor)
         foreach (var t in d.Trusses)
         {
             var id = t.Id;
-            trusses.Add(ListRow(t.Vertical ? "building.columns" : t.IsRing ? EditorUI.Symbol("circle") : t.IsCarre ? "square" : t.IsScaffold ? "squareshape.split.3x3" : "square.split.bottomrightquarter", null, t.Id,
-                L("{0} · {1} fixtures", t.IsRing ? TrussInspector.RingName(t) : t.IsCarre ? TrussInspector.CarreName(t) : t.IsScaffold ? TrussInspector.ScaffoldName(t) : L("{0} m", Strings.Number(t.LengthM, "0.###")),
+            trusses.Add(ListRow(t.Vertical ? "building.columns" : t.IsRing ? EditorUI.Symbol("circle") : t.IsCarre ? "square" : t.IsScaffold ? "squareshape.split.3x3" : t.IsCase ? "shippingbox" : "square.split.bottomrightquarter", null, t.Id,
+                L("{0} · {1} fixtures", t.IsRing ? TrussInspector.RingName(t) : t.IsCarre ? TrussInspector.CarreName(t) : t.IsScaffold ? TrussInspector.ScaffoldName(t) : t.IsCase ? TrussInspector.CaseName(t) : L("{0} m", Strings.Number(t.LengthM, "0.###")),
                   fixtures.Count(f => f.Truss == t.Id)),
                 () => editor.Selection = EditorSelection.Truss(id)));
         }
@@ -404,6 +404,10 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
     /// "3 × 3 m".
     public static string CarreName(Truss t) => L("{0} × {1} m", N(t.CarreWidth), N(t.CarreDepth));
 
+    /// "1 × 0.6 m, lid at 0.7 m".
+    public static string CaseName(Truss t) =>
+        L("{0} × {1} m, lid at {2} m", N(t.LengthM), N(t.CaseDepth), Strings.Number(t.ZM, "0.##"));
+
     /// A measure as shown, to the millimetre at most.
     static string N(double v) => Strings.Number(v, "0.###");
 
@@ -434,12 +438,13 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
         static string Kind(Truss t) => t.Vertical ? L("Tower, box truss 30 cm") : t.IsRing ? L("Round truss, {0}", RingName(t))
             : t.IsCarre ? L("Carré {0}, on four legs", CarreName(t))
             : t.IsScaffold ? L("Scaffold {0}, {1} bays, {2} lifts", ScaffoldName(t), t.ScaffoldBays, t.ScaffoldLifts)
+            : t.IsCase ? L("Flight case {0}", CaseName(t))
             : t.Type == "tbar" ? L("T-bar stand, on one tripod") : t.IsStand ? L("Light bridge, on two tripods")
             : L("Box truss (quatro), 30 cm");
         s.Children.Add(EditorUI.Section(null,
             UI.HStack(10, UI.Icon(truss.Vertical ? "building.columns" : truss.IsRing ? EditorUI.Symbol("circle") : truss.IsCarre ? "square"
                                   : truss.IsScaffold ? "squareshape.split.3x3"
-                                  : truss.IsStand ? "lamp.floor" : "square.split.bottomrightquarter", 22)
+                                  : truss.IsStand ? "lamp.floor" : truss.IsCase ? "shippingbox" : "square.split.bottomrightquarter", 22)
                               .Foreground(Tint.Accent),
                       UI.VStack(2, UI.Text(truss.Id, Font.Headline),
                                 UI.Text(Kind(truss), Font.Caption).Secondary().Bind(editor, nameof(RigEditorModel.Version), k => k.Text = Kind(T)))),
@@ -448,6 +453,8 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
             truss.IsRing ? UI.Text(L("Heads on a ring play it as a circle: crowns of beams out of it, cones, twisters, waves running round."), Font.Caption)
                 .Secondary().Wrap() : null,
             truss.IsScaffold ? UI.Text(L("A wall of tube, standing on the floor. Drag fixtures up and down it: they clamp to its ledgers, and the LED wall hangs on its front."), Font.Caption)
+                .Secondary().Wrap() : null,
+            truss.IsCase ? UI.Text(L("A road case on the floor as a riser: one or two fixtures stand on its lid, one in the middle or two side by side."), Font.Caption)
                 .Secondary().Wrap() : null,
             truss.IsCarre ? UI.Text(L("A square of truss standing on its own legs. Heads on it play it like a ring: crowns of beams out of it, cones, twisters, waves running round."), Font.Caption)
                 .Secondary().Wrap() : null));
@@ -493,6 +500,15 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
                 () => editor.UpdateTruss(id, L("Change Lifts"), t => t.LiftM = Math.Max(0.5, (t.LiftM ?? 1) - 0.25)),
                 () => editor.UpdateTruss(id, L("Change Lifts"), t => t.LiftM = Math.Min(3, (t.LiftM ?? 1) + 0.25))));
         }
+        else if (truss.IsCase)
+        {
+            size.Add(EditorUI.Stepper(editor, () => L("Length {0}", Metres(T.LengthM)),
+                () => editor.UpdateTruss(id, t => t.LengthM = Math.Max(0.4, Math.Round((t.LengthM - 0.1) * 10) / 10)),
+                () => editor.UpdateTruss(id, t => t.LengthM = Math.Min(2.5, Math.Round((t.LengthM + 0.1) * 10) / 10))));
+            size.Add(EditorUI.Stepper(editor, () => L("Depth {0}", Metres(T.CaseDepth)),
+                () => editor.UpdateTruss(id, L("Change Depth"), t => t.DepthM = Math.Max(0.3, Math.Round((t.CaseDepth - 0.1) * 10) / 10)),
+                () => editor.UpdateTruss(id, L("Change Depth"), t => t.DepthM = Math.Min(1.5, Math.Round((t.CaseDepth + 0.1) * 10) / 10))));
+        }
         else
         {
             size.Add(EditorUI.Stepper(editor, () => L("Length {0}", Metres(T.LengthM)),
@@ -504,7 +520,9 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
         if (!truss.Vertical)
         {
             if (!truss.IsScaffold)
-                size.Add(truss.IsStand
+                size.Add(truss.IsCase
+                    ? EditorUI.ValueSlider(editor, L("Lid height"), () => T.ZM, v => editor.UpdateTruss(id, t => t.ZM = v), 0.3, 1.8, 0.05)
+                    : truss.IsStand
                     ? EditorUI.ValueSlider(editor, L("Height"), () => T.ZM, v => editor.UpdateTruss(id, t => t.ZM = v),
                                            () => T.MinHeightM ?? 1, () => Math.Max((T.MinHeightM ?? 1) + 0.1, T.MaxHeightM ?? 4), 0.05)
                     : EditorUI.ValueSlider(editor, L("Height"), () => T.ZM, v => editor.UpdateTruss(id, t => t.ZM = v),
@@ -522,7 +540,7 @@ public sealed class TrussInspector(RigEditorModel editor, string id)
                 .Bind(editor, [nameof(RigEditorModel.Version)], _ => bar.Select(T.Bar ?? ""))));
         }
 
-        if (!truss.Vertical)
+        if (!truss.Vertical && !truss.IsCase)
         {
             var aims = new[] { "", "audience", "down" };
             string Automatic() => T.IsScaffold ? L("Automatic (audience)") : T.YM >= Truss.OverCrowdM ? L("Automatic (down)") : L("Automatic");
