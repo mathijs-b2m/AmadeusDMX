@@ -27,6 +27,7 @@ from amadeus.rig import group_settings
 from amadeus.show import feed as feedlib
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
+from amadeus.show.looklog import LookLog
 from amadeus.show.mixer import Mixer
 from amadeus.show.padlive import PadTaps
 from amadeus.show.sources.base import PhaseLock
@@ -252,6 +253,7 @@ async def run(
     mixer, bands = Mixer(rig), Bands()
     arc = ShowArc(rig)  # the night: its stages and the operator's knobs
     pad_taps = PadTaps(shows)  # the expressive pads: taps that train the song's show (show/padlive.py)
+    looks = LookLog()  # the look counter: every phrase played, written down (`amadeus looks`)
 
     def on_message(m: dict):
         if m.get("type") == "arc":
@@ -378,6 +380,12 @@ async def run(
                     _, _, deck, show, t, i = dom
                     a, plan, engine, used = show
                     pad_taps.playing(deck.file if used != STANDIN else None, t - lead, deck.speed, i, now)
+                    looks.playing(  # the look counter (`amadeus looks`): a stand-in's groove is no director's pick
+                        (deck.deck, deck.file, id(plan), i),
+                        lambda deck=deck: feedlib.track_title(deck.file, deck.deck),
+                        used,
+                        plan[i] if used != STANDIN and 0 <= i < len(plan) else None,
+                    )
                     key = (deck.deck, deck.file, used, id(plan))
                     if key != showing:
                         showing = key
@@ -389,6 +397,7 @@ async def run(
                 else:
                     states, i, t = {eid: State() for eid in ids}, 0, 0.0
                     pad_taps.playing(None, 0.0, 1.0, 0, now)
+                    looks.playing(None, "", "", None)
                 wall = time.time()
                 shows.set_shape(arc.plan_shape())  # calmer heads, fewer look changes (rebuilt in the background)
                 shows.set_lightshow(arc.lightshow)  # the operator's show piece (every track rebuilt in the background)
@@ -431,6 +440,7 @@ async def run(
                     feed.send(status, fixtures)
                 await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
         finally:
+            looks.close()
             arc.save(time.time())
             if sender:
                 sender.blackout(universes)
