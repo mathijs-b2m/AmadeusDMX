@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 from amadeus import aikey
@@ -21,7 +22,7 @@ from amadeus.director.decision import (
     SPECIAL_NAMES,
     Decision,
 )
-from amadeus.director.prompt import build_prompt, questions_for, synth_riff
+from amadeus.director.prompt import build_prompt, questions_for, shuffled_for_track, synth_riff
 from amadeus.director.rules import PART_SECTION, PER_BEAT, RuleDirector
 from amadeus.director.style import Style
 from amadeus.director.vocabulary import SONG_SECTIONS
@@ -34,7 +35,8 @@ MODEL = "gpt-6-luna"
 HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged section → keep the previous look
 
 
-PROMPT_VERSION = 29  # 28: interleave; 29: rule looks start per track (every track planned again)
+PROMPT_VERSION = 30  # 28: interleave; 29: rule looks start per track; 30: the whole repertoire, options per track
+FRESH = {"movement": 3, "formation": 4}  # played this many phrases of a track: gives way to one played less
 
 
 class KeyRefused(Exception):
@@ -89,6 +91,9 @@ class OpenAIDirector:
         prompt = build_prompt(
             a, i, history, self.groups, self.lasers, self.screen, self.style, self.theme, self.fog, self.outdoor
         )
+        if not hasattr(self, "base_questions"):
+            self.base_questions = self.questions
+        self.questions = shuffled_for_track(self.base_questions, a.path)  # the movements in this track's own order
         d = self.fallback.decide(a, i, history)  # supplies any refused or failed answer
         d.prompt = prompt
         try:
@@ -201,6 +206,17 @@ class OpenAIDirector:
             recent = [getattr(h, name) for h in history[-2:]]
             if len(recent) == 2 and all(r == getattr(d, name) for r in recent):
                 alt = next_best(name, {getattr(d, name)} | ({"off"} if name == "head_light" else set()))
+                if alt:
+                    setattr(d, name, alt)
+                    guarded = True
+        # Fresh looks: a movement or formation that already played its FRESH number of phrases of this track gives
+        # way to the model's favourite among those the track has played less (the calm/energy guards after this keep
+        # it fitting). The heads' light, aim and beam only get the prompt's nudge: steady light, the crowd and an open
+        # beam are meant to come back often.
+        for name, limit in FRESH.items():
+            played = Counter(getattr(h, name) for h in history)
+            if played[getattr(d, name)] >= limit:
+                alt = next_best(name, {v for v, n in played.items() if n >= limit - 1})
                 if alt:
                     setattr(d, name, alt)
                     guarded = True

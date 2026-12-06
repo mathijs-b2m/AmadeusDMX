@@ -17,6 +17,7 @@ from amadeus.director.vocabulary import (
     FOG_LEVELS,
     FORMATIONS,
     GROUPINGS,
+    HEAD_LIGHT,
     INTENSITY_LEVELS,
     LASER_COLORS,
     LASER_LOOKS,
@@ -133,6 +134,78 @@ def _look_text(d: Decision) -> str:
     )
 
 
+# The assignment. The movement options are a repertoire, every one of them a finished look: a show that only plays
+# the first few of them looks the same all night (the model leans on what it reads first; the options come in an
+# order of their own per track, see `shuffled_for_track`).
+ASSIGNMENT = (
+    "You are the lighting designer for a DJ set with moving heads and LED pars, choosing the look for the CURRENT "
+    "phrase from independent layers. Match the energy of the music first; within what fits, keep the show "
+    "surprising. The audience watches a whole night: what makes it a show is that it keeps showing them something "
+    "they have not seen yet, so use the WHOLE repertoire, not a few favourites. Every option in the questions is "
+    "a finished, tested look, equally good; the order they are listed in means nothing.\n"
+    "The heads' movements, by the energy they suit:\n"
+    "- calm and floating (intros, breakdowns, verses, quiet grooves): still, nod, sweep, pendulum, bed, spiral\n"
+    "- flowing (grooves, builds, breaks, melodic parts): circle, figure8, rose, knot, twister, scissor, sway, "
+    "spiral\n"
+    "- beat-locked (energetic grooves, choruses, drops): step_on_beat, bounce, swing, tilt_wave, zigzag, "
+    "interleave, pour, scissor\n"
+    "- peaks only: ballyhoo, and the beat-locked moves at full speed\n"
+    "Within the family that fits, pick a movement this track has not used yet (see 'This track so far'); come back "
+    "to one only after the others had their turn. The same goes for every other layer: the formations, the heads' "
+    "light patterns (steady, breathe, pulse, run, alternate, random, flick…), the colours and the pars' patterns "
+    "all belong in the show, not only the first ones that come to mind. Change at least one layer every phrase "
+    "(movement, formation, aim, light pattern or colour), and give every new section (a drop, a breakdown, a "
+    "build) a new movement. "
+    "Vary the formation (sync, mirror, wave, fan, focus on one point, cross) and where the beams aim (crowd, stage, "
+    "sky): sky for breakdowns and buildups, focus or cross for big moments. Contrast is good: steady beams on "
+    "moving heads, pars in one colour popping to another, sparse accents in quiet parts. The heads' default is a "
+    "plain, crisp OPEN beam, also in calm parts. Use beam effects deliberately for specific parts, not all the "
+    "time; frost is a rare exception. A rotating gobo suits calm parts and builds, a gobo (with a fitting style) "
+    "or gobo shake for a groove that needs texture, prism or rotating prism for drops. Keep the palette within a "
+    "section, and change it at each drop and each breakdown. Reserve the impact energy curve and Maximum intensity "
+    "for real drops."
+)
+SO_FAR = ("movement", "formation", "aim", "head_light", "head_color", "beam_fx")  # what 'This track so far' counts
+UNUSED = {"movement": MOVEMENTS, "formation": FORMATIONS, "head_light": HEAD_LIGHT}  # …and names when still unused
+
+
+def so_far(history: list[Decision]) -> str:
+    """What this track has played so far: how often each movement, formation, aim, light… came up, and the options
+    it has not used yet (for the model to reach for them)."""
+    if not history:
+        return ""
+    lines = []
+    for name in SO_FAR:
+        counts: dict[str, int] = {}
+        for h in history:
+            v = getattr(h, name)
+            counts[v] = counts.get(v, 0) + 1
+        line = f"{name}: " + ", ".join(f"{v} ×{n}" for v, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        unused = [v for v, _ in UNUSED.get(name, []) if v not in counts]
+        lines.append(line + (f" (not used yet: {', '.join(unused)})" if unused else ""))
+    return f"This track so far ({len(history)} phrases):\n" + "\n".join(lines)
+
+
+KEEP_ORDER = {"section"}
+
+
+def shuffled_for_track(questions: list[dict], track: str) -> list[dict]:
+    """The questions with their options in an order of the track's own (always the same for a track), so no option
+    is always the last one the model reads. The section question keeps its order: a fact about the music, no look."""
+    import random
+    import zlib
+
+    rng = random.Random(zlib.crc32(Path(str(track)).stem.encode()))
+    out = []
+    for q in questions:
+        if q.get("type") == "choice" and q["name"] not in KEEP_ORDER:
+            choices = list(q["choices"])
+            rng.shuffle(choices)
+            q = {**q, "choices": choices}
+        out.append(q)
+    return out
+
+
 def build_prompt(
     a: Analysis,
     i: int,
@@ -150,22 +223,7 @@ def build_prompt(
     prev = phrases[i - 1] if i > 0 else None
     nxt = phrases[i + 1] if i + 1 < len(phrases) else None
     parts = [
-        "You are the lighting operator for a DJ set with moving heads and LED pars. Build the look for the "
-        "CURRENT phrase from independent layers. Think like a real operator: match the energy of the music, "
-        "but keep the show interesting. Within a section, change at least one layer every phrase (a different "
-        "trigger, accent style, movement or head colour) instead of repeating the previous look. Contrast is "
-        "good: steady beams with moving heads, pars in one colour popping to another, sparse accents in "
-        "quiet parts. Use the heads' freedom and make them rhythmic, not only slow: per-beat moves (bounce, "
-        "swing, step_on_beat) combined with flick, beat or alternate light give a sharp beat-locked look, and a "
-        "tilt wave rolling over the row of heads (light steady, or pulsing at random) is a classic for energetic "
-        "grooves and drops; vary "
-        "the path, the formation (sync, mirror, wave, fan, focus on one point, cross) and where the beams aim "
-        "(crowd, stage, sky), e.g. sky for breakdowns and buildups, focus or cross for big moments. The heads' "
-        "default is a plain, crisp OPEN beam, also in calm parts. Use beam effects deliberately for specific "
-        "parts, not all the time; frost is a rare exception. A rotating gobo suits calm parts and builds, a gobo "
-        "(with a fitting style) or gobo shake for a groove that needs texture, prism or rotating prism for drops. "
-        "Keep the palette within a section, and change it at each drop and each breakdown. "
-        "Reserve the impact energy curve and Maximum intensity for real drops.",
+        ASSIGNMENT,
         f"Set position: {fmt_time(p.start)} of {fmt_time(a.duration)} ({p.start / a.duration:.0%}).",
         f"Track: {Path(str(a.path)).stem} (the title can be a hint for the mood or the show).",
     ]
@@ -249,6 +307,7 @@ def build_prompt(
         )
     if history:
         parts.append("Previous phrases (oldest first):\n" + "\n".join(f"- {_look_text(d)}" for d in history[-4:]))
+        parts.append(so_far(history))
     scores = drop_scores(a)
     hints = []
     if scores[i] >= DROP_THRESHOLD:
