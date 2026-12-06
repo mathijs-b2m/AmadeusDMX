@@ -93,6 +93,9 @@ HAMMER_BARS = 4  # the hammer (head light): this many bars of beams punching on 
 # strobe is dark most of the time: alone it would chop a moving shape into dots, and a long climax needs its turns
 
 
+TEXTURE_SECTIONS = ("intro", "breakdown", "bridge", "outro")  # a gobo gets a second wheel's texture over it here
+
+
 def kick_turn(pattern: str, k: int, n: int, hit: int) -> bool:
     """Does element k (of n, left to right) play kick number `hit` in this pattern?"""
     if hit < 0 or n < 2 or pattern == "all":
@@ -1177,6 +1180,10 @@ class LooksMixin:
             st.gobo = group[(d.phrase + bar // 4) % len(group)] - 1  # next gobo of the style every four bars
             if needles:  # one for the whole phrase: a wheel turning would tear the sheet
                 st.gobo = needles[(self._path_var(d, "bed") // 4) % len(needles)] - 1
+            if bed:  # needles: an iris narrows each shaft further
+                st.iris = 1.0
+            elif d.beam_fx in ("gobo", "gobo_rotate") and d.section in TEXTURE_SECTIONS:
+                st.layer = "gobo2"  # calm: a second wheel's gobo over it, when the head has one (fixtures.patch)
             st.fx_speed = 0.3 + 0.2 * max(0, min(3, d.intensity))  # calm: slow rotation, drops: fast
             st.fx_reverse = role["formation"] == "mirror" and role["side"] > 0  # mirrored heads turn opposite ways
             out[f["id"]] = st

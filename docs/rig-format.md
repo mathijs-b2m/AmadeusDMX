@@ -49,6 +49,14 @@ faster than its `max_flash_hz`; see [safety.md](safety.md)). `safety.strobe_free
 (`amadeus/engine/rolls.py`). (`allow_fast_strobe`, from before, is no longer read.) `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
 machines make the room ([fixture-catalog.md](fixture-catalog.md)).
 
+`"lead"` (optional, a model's library key, e.g. `"martin/mac-700-profile"`) makes that model the main character:
+its heads (and spares playing as it) are a group of their own, the calm parts are theirs alone, build-ups and
+grooves are led by them, drops keep the whole rig going with them in front, they always play towards the camera,
+and the rest of the rig plays under them while they are lit (`amadeus/engine/lead.py`). It works with every
+director and with shows planned before; remove it and the show is as before. Discharge lamps ("Lamp on" on one of a
+fixture's channels) are struck for a few seconds when the show's output starts (`amadeus/dmx/lamps.py`); the show
+never switches a lamp off.
+
 ## The rig file
 
 ```json

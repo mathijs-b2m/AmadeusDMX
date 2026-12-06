@@ -147,7 +147,11 @@ def test_held_channels_rest_quiet():
     indexed = [(0, 127, "Rotation 0-360"), (128, 191, "Rotation Forward Fast -> Slow")]
     assert held("Gobo Rotation", "Speed", indexed) == 0
     iris = [(0, 199, "Open -> Closed"), (200, 215, "Closed"), (216, 229, "Opening pulse, fast->slow")]
-    assert held("Iris (MSB)", "Beam", iris) == 0
+    assert qlc._classify(_qlc_channel("Iris (MSB)", "Beam", iris)) == {
+        "attr": "iris",
+        "open": 0,
+        "closed": 199,
+    }  # played
     aperture = [(0, 127, "Minimum aperture"), (128, 131, "Maximum aperture"), (132, 171, "pulse")]
     assert held("Iris", "Beam", aperture) == 128
     frost = [(0, 99, "No frost->frost (linear)"), (100, 124, "Pulse opening effect (fast->slow)")]
@@ -179,11 +183,21 @@ def test_the_mac_700_profile_on_file_plays_its_iris_open_and_moves_at_full_speed
     old = {"qlc": {"key": "Martin/Martin-MAC-700-Profile.qxf", "converter": 11}, "modes": {}}
     fresh = shadow.get("qlc:Martin/Martin-MAC-700-Profile.qxf")
     for mode, chans in fresh["modes"].items():  # as converter 11 saved it
-        held = {"iris_msb": 216, "pan_tilt_speed": 242}
-        old["modes"][mode] = [{**c, "default": held[c["attr"]]} if c["attr"] in held else dict(c) for c in chans]
+        old["modes"][mode] = [
+            {"attr": "iris_msb", "default": 216}
+            if c["attr"] == "iris"
+            else {**c, "default": 242}
+            if c["attr"] == "pan_tilt_speed"
+            else dict(c)
+            for c in chans
+        ]
     fxlib._holds_from_catalogue(old)
-    for chans in old["modes"].values():
+    for chans in old["modes"].values():  # converter 12: held open, at full speed
         assert {c["attr"]: c["default"] for c in chans if c["attr"] in ("iris_msb", "pan_tilt_speed")} == {
             "iris_msb": 0,
             "pan_tilt_speed": 0,
         }
+    fxlib._turning_from_catalogue(old)
+    for chans in old["modes"].values():  # converter 13: the iris is played, open at rest
+        iris = next(c for c in chans if c["attr"] == "iris")
+        assert (iris["open"], iris["closed"]) == (0, 199)
