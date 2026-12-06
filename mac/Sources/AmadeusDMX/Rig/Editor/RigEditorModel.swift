@@ -1425,7 +1425,7 @@ final class RigEditorModel: StageEditing {
             // overlapping zones: the smallest wins (a big keep-in box would otherwise grab every click;
             // it stays selectable from the list)
             var pickZone: (z: Zone, t: Double, size: Double)?
-            for z in doc.zones {
+            for z in doc.zones where showZones || selection == .zone(z.id) {   // hidden ones can't be picked
                 guard let t = z.hit(o, d) else { continue }
                 let size = z.shape == "box" ? pow(z.size.reduce(1, *), 2.0 / 3.0) : z.size.prefix(2).reduce(1, *)
                 if pickZone == nil || size < pickZone!.size { pickZone = (z, t, size) }
@@ -1643,6 +1643,15 @@ final class RigEditorModel: StageEditing {
     }
 
     func bandEnded() { bandBase = nil }
+
+    /// Whether a press here may start a selection rectangle: nothing under it, or only a zone that isn't selected
+    /// (zones are big and see-through; a click without a drag still selects one).
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool {
+        guard tool == .select else { return false }
+        guard let b = hit(s(origin), s(dir)) else { return true }
+        if case .zone = b.sel { return b.sel != selection }
+        return false
+    }
 
     func clickedEmpty() {
         if selection != nil || !group.isEmpty { selection = nil; group = []; refresh() }

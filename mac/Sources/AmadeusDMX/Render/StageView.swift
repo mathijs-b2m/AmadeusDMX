@@ -26,6 +26,8 @@ protocol StageEditing: AnyObject {
     /// what was selected when the rectangle started). `bandEnded` when the button goes up.
     func band(inside: (SIMD3<Float>) -> Bool, extend: Bool)
     func bandEnded()
+    /// Whether a press here may start a selection rectangle instead of picking (nothing there but a zone).
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool
 }
 
 extension StageEditing {
@@ -35,6 +37,7 @@ extension StageEditing {
     func hover(origin: SIMD3<Float>, dir: SIMD3<Float>) {}
     func band(inside: (SIMD3<Float>) -> Bool, extend: Bool) {}
     func bandEnded() {}
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool { false }
 }
 
 final class StageMTKView: MTKView {
@@ -144,12 +147,14 @@ final class StageMTKView: MTKView {
         window?.makeFirstResponder(self)
         if let editor, let (o, d) = ray(e) {
             let shift = e.modifierFlags.contains(.shift)
-            if editor.pick(origin: o, dir: d, extend: shift) { dragging = true; return }
-            // empty space: ⇧-drag (in the Plan view any drag) draws a selection rectangle; a click clears
-            if e.clickCount == 1, shift || (renderer?.preset == .plan && e.modifierFlags.isDisjoint(with: [.option, .command])) {
+            // empty space (or only a zone): ⇧-drag (in the Plan view any drag) draws a selection rectangle; a
+            // click there still picks or clears as before
+            if e.clickCount == 1, shift || (renderer?.preset == .plan && e.modifierFlags.isDisjoint(with: [.option, .command])),
+               editor.bandStarts(origin: o, dir: d) {
                 band = (convert(e.locationInWindow, from: nil), shift, false)
                 return
             }
+            if editor.pick(origin: o, dir: d, extend: shift) { dragging = true; return }
             if e.clickCount == 1 { editor.clickedEmpty() }
         }
         if e.clickCount == 2, let r = renderer { r.setPreset(r.preset) }
@@ -160,7 +165,9 @@ final class StageMTKView: MTKView {
         if let b = band {
             band = nil
             bandView.isHidden = true
-            if !b.moved && !b.extend { editor?.clickedEmpty() }
+            if !b.moved, let editor, let (o, d) = ray(e) {   // a click: what a click does there
+                if editor.pick(origin: o, dir: d, extend: b.extend) { editor.endDrag() } else if !b.extend { editor.clickedEmpty() }
+            }
             editor?.bandEnded()
         }
     }
