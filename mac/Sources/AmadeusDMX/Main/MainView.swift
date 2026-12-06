@@ -95,6 +95,7 @@ struct MainView: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             LimiterButton()
+            GroupsButton()
             ModeMenu()
             EngineButton()
             if model.section == .show {

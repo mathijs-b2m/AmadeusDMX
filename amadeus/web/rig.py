@@ -23,6 +23,8 @@ def save_rig(req):
     from amadeus.rig import store
 
     rig = req.body()
+    for k in store.KEPT_KEYS:  # set in the group panel (/api/groups): an editor's copy may be older
+        rig.pop(k, None)
     if not req.query.get("structure") and not isinstance(rig.get("fixtures"), list):
         # a set without its fixtures is a client that never read the set: saving would crash or wipe it
         return {"saved": False, "problems": ["the set wasn't sent with its fixtures: open it again, then save"]}
@@ -613,8 +615,7 @@ def set_groups(req):
     rig_name = req.show.rig or store.rigs.active()
     doc = store.rigs.load(rig_name)
     groups = group_settings.change(doc, name, body.get("lead"), body.get("max"))
-    store.rigs.save(rig_name, doc)
-    group_settings.follow(groups)  # (a show running in this process: at once)
+    store.rigs.save(rig_name, doc)  # (a running show follows the file: show/live.py)
     s = groups.get(name, {})
     event(f"{req.client} group {name}: " + ", ".join(
         [*(["main character"] if s.get("lead") else []), f"max {round(s.get('max', 1.0) * 100)}%"]))  # fmt: skip

@@ -100,3 +100,35 @@ def test_setting_a_group_and_saving_the_rig_keeps_it():
     merged = {"stage": {"width_m": 8}, "fixtures": []}  # an editor that never read the groups
     _, rig = store.split(merged, "s", doc)
     assert rig["groups"] == {"back": {"max": 0.5}}
+
+
+def test_the_panel_reads_and_sets_a_group_and_an_editor_save_keeps_it(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from amadeus.web import rig as webrig
+
+    monkeypatch.setattr(store, "sets", store._Kind(tmp_path / "sets", tmp_path / "active-set", "set"))
+    monkeypatch.setattr(store, "rigs", store._Kind(tmp_path / "rigs", tmp_path / "active-rig", "rig"))
+    monkeypatch.setattr(webrig, "event", lambda *a: None)
+    raw = _raw()
+    set_doc, rig_doc = store.split(raw, "gear", {})
+    store.sets.save("gear", set_doc)
+    store.rigs.save("venue", rig_doc)
+    show = store.Selection(rig="venue", set="gear")
+
+    def req(body=None, query=None):
+        return SimpleNamespace(show=show, body=lambda: dict(body or {}), query=query or {}, client="test")
+
+    groups = webrig.get_groups(req())["groups"]
+    name = next(g["name"] for g in groups if g["heads"])
+    try:
+        assert webrig.set_groups(req({"name": name, "lead": True, "max": 0.5}))["saved"]
+        assert store.rigs.load("venue")["groups"] == {name: {"lead": True, "max": 0.5}}
+        again = {g["name"]: g for g in webrig.get_groups(req())["groups"]}
+        assert again[name]["lead"] and again[name]["max"] == 0.5 and again[name]["cls"] == "lead"
+        stale = show.load()
+        stale["groups"] = {}  # an editor's older copy
+        assert webrig.save_rig(req(stale))["saved"]
+        assert store.rigs.load("venue")["groups"] == {name: {"lead": True, "max": 0.5}}
+    finally:
+        gs.follow(None)
