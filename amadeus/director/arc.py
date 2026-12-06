@@ -172,9 +172,10 @@ def apply_arc(d: Decision, arc: dict, lasers, groups, next_best=None) -> bool:
             d.head_light, changed = "pulse", True
         if d.movement in ("ballyhoo", "figure8", "circle", "rose", "knot"):
             d.movement, changed = "nod", True
-    # the tilt wave, the pour, the zigzag and randomly pulsing heads: for medium and intense moments, not calm ones
+    # the tilt wave, the pour, the zigzag, the interleave and randomly pulsing heads: for medium and intense
+    # moments, not calm ones
     calm = d.section in ("intro", "breakdown", "bridge", "outro") or d.intensity < 1
-    if calm and d.movement in ("tilt_wave", "pour", "zigzag"):
+    if calm and d.movement in ("tilt_wave", "pour", "zigzag", "interleave"):
         d.movement, changed = "nod", True
     # the bed (a flat sheet of beams, slowly waving) is gentle: the song's biggest moments and its builds play
     # something livelier (the scissor: not per beat, so a calm genre keeps its calm). Where the bed plays, the whole

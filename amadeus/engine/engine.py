@@ -28,6 +28,7 @@ from amadeus.engine.blinders import BlindersMixin
 from amadeus.engine.cinematic import CinematicMixin
 from amadeus.engine.fog import FogMixin
 from amadeus.engine.growl import GrowlMixin
+from amadeus.engine.interleave import InterleaveMixin
 from amadeus.engine.lasers import LasersMixin
 from amadeus.engine.lead import LeadMixin
 from amadeus.engine.looks import DROP_DARK_FROM, XFADE, LooksMixin
@@ -71,6 +72,7 @@ class Engine(
     BlindersMixin,
     MotionMixin,
     RingsMixin,
+    InterleaveMixin,
     LasersMixin,
     PartyLasersMixin,
     TimecodeMixin,

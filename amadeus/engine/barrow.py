@@ -151,7 +151,7 @@ def _widest(els: np.ndarray, blocked: np.ndarray) -> tuple[float, float] | None:
 
 def figure_for(movement: str, formation: str, var: int) -> str:
     """The tilt figure a row of bars plays for a phrase's movement and formation (`var`: its path's variant)."""
-    if movement == "scissor":
+    if movement in ("scissor", "interleave"):  # (the interleave's halves: every other bar the other way)
         return "scissor"
     if movement in ("tilt_wave", "twister", "bed"):
         return "open" if formation == "mirror" else "wave"

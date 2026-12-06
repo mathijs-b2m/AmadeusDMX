@@ -280,6 +280,14 @@ MOVEMENTS = [  # the path; how heads relate to each other is the formation
         "coming down; wave: a cascade along the row; individual grouping: every head on its own beat. For "
         "energetic grooves and drops; not for calm parts.",
     ),
+    (
+        "interleave",
+        "A row split into its odd and even heads (1-3-5-7 and 2-4-6-8) taking turns fast: one half lit, then the "
+        "other, ping-pong on the beat grid (eighth notes in a drop, a beat each in a groove). The two halves' "
+        "beams cross each other, and every two bars one half sits out two beats in the dark while it moves, "
+        "coming back somewhere new: a surprise each time. It plays its own light. For drops, peaks and driving "
+        "grooves; not for calm parts.",
+    ),
 ]
 
 FORMATIONS = [

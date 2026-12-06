@@ -40,6 +40,7 @@ RULE_LOOKS = {
         ("full", "none", "kick", "flick", "zigzag", "mirror", "crowd", "white", "steady"),
         ("dim", "alternate", "backbeat", "steady", "pendulum", "mirror", "crowd", "sides", "steady"),
         ("off", "pulse", "synth", "pulse", "rose", "fan", "crowd", "white", "steady"),
+        ("dim", "pulse", "kick", "steady", "interleave", "sync", "crowd", "accent", "steady"),
     ],
     "buildup": [
         ("dim", "pulse", "roll", "pulse", "nod", "fan", "sky", "white", "rise"),
@@ -60,6 +61,7 @@ RULE_LOOKS = {
         ("off", "pulse", "kick", "strobe", "swing", "mirror", "crowd", "white", "impact"),
         ("off", "pulse", "kick", "flick", "zigzag", "wave", "crowd", "white", "impact"),
         ("full", "color_pop", "kick", "pulse", "scissor", "mirror", "crowd", "sides", "impact"),
+        ("off", "pulse", "kick", "steady", "interleave", "sync", "crowd", "white", "impact"),
     ],
     "breakdown": [
         ("dim", "none", "accents", "breathe", "circle", "wave", "sky", "base", "steady"),
@@ -87,6 +89,7 @@ RULE_LOOKS = {
         ("full", "alternate", "backbeat", "pulse", "step_on_beat", "fan", "crowd", "accent", "steady"),
         ("full", "pulse", "kick", "steady", "scissor", "sync", "crowd", "white", "steady"),
         ("full", "color_pop", "backbeat", "pulse", "rose", "mirror", "sky", "accent", "steady"),
+        ("full", "pulse", "kick", "steady", "interleave", "sync", "crowd", "white", "steady"),
     ],
     "bridge": [
         ("dim", "none", "bars", "breathe", "circle", "focus", "sky", "accent", "steady"),
@@ -144,7 +147,7 @@ RULE_GROUPING = {  # rotated per section, like RULE_LOOKS (rigs with several hea
 SINGLE_SOLO = {"intro", "breakdown", "bridge"}  # one group of heads: sections where every other phrase is a solo
 
 
-PER_BEAT = {"step_on_beat", "bounce", "swing", "sway", "ballyhoo", "tilt_wave", "pour", "zigzag"}
+PER_BEAT = {"step_on_beat", "bounce", "swing", "sway", "ballyhoo", "tilt_wave", "pour", "zigzag", "interleave"}
 
 
 RULE_LAYERS = {  # (layer_split, base_glow), rotated per section
@@ -223,7 +226,7 @@ RULE_FOG = {  # smoke lingers: long arcs. Clear air at the edges, a burst only a
 # the heads playing hard, the uplighters black out (the phrase after, they come back).
 WALL_CELLS = ["whole", "fall", "rise", "bounce", "out", "in", "split", "halves", "comet", "scatter", "dark"]
 HEAVY_HEAD_LIGHT = {"strobe", "hammer", "flick", "random", "beat", "run"}
-HEAVY_MOVES = {"ballyhoo", "twister", "pour", "tilt_wave", "step_on_beat", "bounce", "swing", "zigzag"}
+HEAVY_MOVES = {"ballyhoo", "twister", "pour", "tilt_wave", "step_on_beat", "bounce", "swing", "zigzag", "interleave"}
 RULE_WALL_CELLS = {
     "groove": ["whole", "halves", "fall", "split"],
     "verse": ["whole", "halves", "whole", "fall"],

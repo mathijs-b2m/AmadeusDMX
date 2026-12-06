@@ -133,6 +133,7 @@ CALM_PATH = {  # per-beat and wild paths → smooth ones
     "tilt_wave": "sweep",
     "twister": "circle",
     "pour": "nod",
+    "interleave": "scissor",  # (the halves still cross, without the switching)
     "zigzag": "sweep",
     "follow_lead": "sweep",
 }
@@ -438,8 +439,8 @@ def push_plan(plan: list, level: int) -> list:
     energetic phrase at full energy and hitting hard, but each its own way: a head light that hits keeps its own,
     a softer one takes the next of the hard ones in turn (strobe, hammer, flick, random, run...), the top of a
     build strobes, the pars and formations likewise; the heads twice as fast. Calm parts (an intro, a breakdown,
-    a verse) never strobe; the voiced triggers (dembow, cumbia, drums, dubstep) keep their own pars, a pour keeps its
-    own light. The waves of levels 4 and 5 are played on the frame (ShowArc._waves)."""
+    a verse) never strobe; the voiced triggers (dembow, cumbia, drums, dubstep) keep their own pars, a pour and an
+    interleave keep their own light. The waves of levels 4 and 5 are played on the frame (ShowArc._waves)."""
     from dataclasses import replace
 
     if level == PLAIN_LEVEL or not plan:
@@ -448,7 +449,7 @@ def push_plan(plan: list, level: int) -> list:
     for k, d in enumerate(plan):
         bright = d.intensity if d.brightness < 0 else d.brightness
         own_pars = d.trigger in ("dembow", "cumbia", "drums", "dubstep")
-        own_light = d.movement == "pour" or d.head_light == "off"
+        own_light = d.movement in ("pour", "interleave") or d.head_light == "off"
         if level < PLAIN_LEVEL:
             out.append(
                 replace(
@@ -492,7 +493,7 @@ def push_plan(plan: list, level: int) -> list:
                 change["par_accent"] = HARD_PARS[(n + k) % len(HARD_PARS)]
             else:
                 change["par_accent"] = PUSH_PARS.get(d.par_accent, d.par_accent)
-        if level >= 4 and d.movement != "pour":
+        if level >= 4 and d.movement not in ("pour", "interleave"):
             change["pace"] = LEVEL_PACE[level]  # (the heads pan and tilt faster)
             wild = WILD_PATH if level == 5 and drop and n % 2 else SNAP_PATH  # (not every drop a ballyhoo)
             change["movement"] = wild.get(d.movement, d.movement)
