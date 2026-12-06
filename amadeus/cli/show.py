@@ -104,6 +104,11 @@ def add_commands(sub) -> dict:
     p.add_argument("--seconds", type=float, default=200.0, help="listen this long (the track is three minutes)")
     p.add_argument("--ws-port", type=int, default=8765, help="the running show's feed")
     p.add_argument("--lead-ms", type=float, default=None, help="the show's light lead (default: the active rig's)")
+
+    p = sub.add_parser("looks", help="count the looks the live show played: how often each movement, head light…")
+    p.add_argument("--hours", type=float, help="only the last this many hours (default: everything counted)")
+    p.add_argument("--field", action="append", help="count this field too (movement, head_light, grouping, …)")
+    p.add_argument("--reset", action="store_true", help="start counting afresh (the old count is kept aside)")
     return {
         "genre": genre_command,
         "analyze": analyze,
@@ -115,7 +120,24 @@ def add_commands(sub) -> dict:
         "synctest": synctest,
         "instruments": instruments_command,
         "timecode": timecode_command,
+        "looks": looks_command,
     }
+
+
+def looks_command(args):
+    import time
+
+    from amadeus.show import looklog
+
+    path = looklog.log_path()
+    if args.reset:
+        if path.exists():
+            path.rename(path.with_suffix(f".{time.strftime('%Y%m%d-%H%M%S')}.jsonl"))
+        print("Counting afresh from the next phrase played.")
+        return
+    since = time.time() - args.hours * 3600 if args.hours else None
+    fields = ("movement", "head_light", "formation", "aim", "beam_fx", *(args.field or []))
+    print(looklog.summary(looklog.read(since=since), fields))
 
 
 def timecode_command(args):
