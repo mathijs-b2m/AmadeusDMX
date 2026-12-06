@@ -4,9 +4,10 @@ The lead heads are a group of their own (rig/groups.py). Whatever the director p
 - the calm parts (intro, breakdown, bridge, outro, a quiet verse) are theirs alone: a solo, the rest of the heads dark;
 - a build-up and a groove let them lead (a split: they play the look, the others a counter-movement under it);
 - a drop or a chorus keeps the whole rig going, and whenever one group leads, it is them;
-- the rest of the rig plays under them while they are lit in the phrase (decided per phrase, so the support never
-  pumps with the lead's hits): at SUPPORT_LEVEL, and a fixture brighter than a lead head (its lumens, when the
-  library knows them) further down, to the lead's light; the blinders keep their own rare moments;
+- the rest of the rig plays at its own brightness: a lead model is chosen for being the strongest light, so its
+  output already puts it in front. Only a fixture brighter than a lead head (its lumens, when the library knows
+  them) comes down to the lead's light while the lead is lit in the phrase (decided per phrase, so it never pumps
+  with the lead's hits); the blinders keep their own rare moments;
 - they always play towards the camera.
 
 It shapes the plan as the engine starts, so it works for every director and for plans made before (and changing the
@@ -21,8 +22,7 @@ import dataclasses
 from amadeus.director.decision import Decision
 
 LEAD = "lead"  # the lead group's class (rig/groups.py)
-SUPPORT_LEVEL = 0.55  # the support's light while the lead is lit: under it, still a show
-SUPPORT_FLOOR = 0.25  # …and never less, however much brighter a support fixture is than the lead
+SUPPORT_FLOOR = 0.25  # a fixture brighter than the lead comes down to its light, never below this
 CALM = ("intro", "breakdown", "bridge", "outro")
 QUIET_VERSE = 1  # a verse this quiet or quieter is the lead's alone too
 LEADS = ("buildup", "groove", "verse")  # sections the lead leads in a split
@@ -105,14 +105,12 @@ class LeadMixin:
         own = {e["id"]: light[e["fixture"]] / cells[e["fixture"]] for e in rig["elements"]}  # (a cell's share)
         leads = [own[e] for e in self.lead_ids if own[e] > 0]
         lead_light = min(leads) if leads else 0.0
-        self.support_ids = {}
+        self.support_ids = {}  # only the fixtures brighter than the lead: {element: how far down}
         for e in rig["elements"]:
             if e["kind"] not in ("par", "head") or e["id"] in self.lead_ids or e["id"] in keep:
                 continue
-            k = SUPPORT_LEVEL
-            if lead_light > 0 and own[e["id"]] > 0:
-                k = max(min(k, lead_light / own[e["id"]]), SUPPORT_FLOOR)
-            self.support_ids[e["id"]] = k
+            if lead_light > 0 and own[e["id"]] > lead_light:
+                self.support_ids[e["id"]] = max(lead_light / own[e["id"]], SUPPORT_FLOOR)
         self._lead_lit: dict[int, bool] = {}
 
     def _lead_on(self, i: int, d: Decision) -> bool:
@@ -125,7 +123,7 @@ class LeadMixin:
         return on
 
     def _support(self, i: int, d: Decision | None, states: dict) -> None:
-        """The rest of the rig under the lead while the lead is lit."""
+        """A fixture brighter than the lead down to its light while the lead is lit."""
         if not self.support_ids or (d is not None and not self._lead_on(i, d)):
             return
         for eid, k in self.support_ids.items():
