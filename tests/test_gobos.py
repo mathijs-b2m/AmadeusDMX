@@ -105,8 +105,7 @@ def test_an_effect_the_fixture_cant_play_is_played_as_the_nearest_it_can():
     chans = fxlib.channels(d, fxlib.default_mode(d))
     assert fxlib.beam_effect(d, chans, "gobo_rotate") == "gobo"
     assert fxlib.beam_effect(d, chans, "gobo_shake") == "gobo_shake"
-    spot = fxlib.get("chauvet/intimidator-spot-375z-irc")  # a prism that doesn't turn
-    assert fxlib.beam_effect(spot, fxlib.channels(spot, "15ch"), "prism_spin") == "prism"
+    assert fxlib.beam_effect(d, chans, "prism_spin") == "prism"  # a prism that doesn't turn
     assert fxlib.beam_effect(fxlib.get("dts/katana"), [], "gobo") == "open"
 
 
