@@ -242,3 +242,49 @@ def test_they_black_out_to_make_room_on_a_heavy_streak_of_the_heads(show):
             assert max(e.render(float(t))[1][x].dimmer for x in e.uplight_ids) == 0.0
     finally:
         d.wall_cells = was
+
+
+@pytest.fixture(scope="module")
+def timecode_shows():
+    from amadeus.director.timecode import TimecodeDirector
+    from tests.test_timecode import tune
+
+    rig, out = _rig(), {}
+    for genre in ("cinematic", "rock"):
+        a = tune()
+        a.genre = genre
+        out[genre] = Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False)
+    return out
+
+
+def _wall(e, step=0.1):
+    ts = np.arange(0.0, e.a.duration, step)
+    ids = e.uplight_ids
+    lv, tilt = np.zeros((len(ts), len(ids))), np.zeros((len(ts), len(ids)))
+    for k, t in enumerate(ts):
+        _, s = e.render(float(t))
+        lv[k] = [s[i].dimmer for i in ids]
+        tilt[k] = [s[i].tilt for i in ids]
+    return ts, lv, tilt
+
+
+def test_calm_music_the_wall_breathes_it_never_runs_on_the_beat(timecode_shows):
+    from amadeus.engine import timecode as T
+
+    e = timecode_shows["cinematic"]
+    assert e.tc_tape["calm"] and e.tc_wall is not None
+    ts, lv, tilt = _wall(e)
+    master = e.rig["safety"]["master"]
+    assert lv.max() > 0.05 and lv.max() <= T.CALM_WALL[1] * master + 1e-6  # lit, under the heads
+    assert np.ptp(lv, axis=1).max() < 1e-6  # the whole wall as one glow: no step, no cell pattern
+    dv = np.diff(lv[:, 0]) / master
+    assert (dv <= 0.1 / e._calm("up") + 2e-3).all() and (-dv <= 0.1 / e._calm("down") + 2e-3).all()  # slow fades
+    up = np.array([e.up_aim[i][1] for i in e.uplight_ids])
+    assert np.allclose(tilt, up)  # straight up all song
+
+
+def test_a_beat_driven_timecode_show_keeps_the_run(timecode_shows):
+    e = timecode_shows["rock"]
+    assert not e.tc_tape["calm"] and e.tc_wall is None
+    _, lv, _ = _wall(e)
+    assert np.ptp(lv, axis=1).max() > 0.1  # steps and cells: not one glow
