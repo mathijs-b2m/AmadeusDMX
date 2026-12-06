@@ -9,6 +9,7 @@ is used by the simulated node to show what a real fixture would do.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 import re
@@ -192,6 +193,7 @@ def library() -> dict[str, dict]:
             d["key"] = f"{path.parent.name}/{path.stem}"
             _strobes_from_catalogue(d)
             _wheels_from_catalogue(d)
+            _holds_from_catalogue(d)
             _beam_fx_from_ranges(d)
             lib[d["key"]] = d
     return lib
@@ -243,6 +245,33 @@ def _wheels_from_catalogue(d: dict):
             own[fx] = entry
     if fresh.get("gobo_names") and not d.get("gobo_names"):
         d["gobo_names"] = fresh["gobo_names"]
+
+
+HOLDS_12 = shadow.CATALOG_DIR / "qlc-holds-12.json.gz"
+
+
+@cache
+def _holds_12() -> dict:
+    """The held values QLC+ converter 12 changed: {qlc key: {mode: {channel index: [before, now]}}}."""
+    try:
+        return json.loads(gzip.decompress(HOLDS_12.read_bytes()))["fixtures"]
+    except OSError:
+        return {}
+
+
+def _holds_from_catalogue(d: dict):
+    """A QLC+ fixture added before converter 12 holds its unplayed channels where converter 12 does: a speed channel
+    at tracking (not its slowest vector speed), an iris, frost or shutter open (not pulsing), a turning effect
+    stopped. Only a channel still at converter 11's value changes: one set by hand keeps its own."""
+    if "qlc" not in d or d["qlc"].get("converter", 0) >= 12:
+        return
+    table = _holds_12().get(d["qlc"].get("key", ""), {})
+    for mode, changes in table.items():
+        chans = d.get("modes", {}).get(mode, [])
+        for i, (before, now) in changes.items():
+            c = chans[int(i)] if int(i) < len(chans) else {}
+            if c.get("default") == before:
+                c["default"] = now
 
 
 def _beam_fx_from_ranges(d: dict):

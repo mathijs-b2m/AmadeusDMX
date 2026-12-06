@@ -28,7 +28,7 @@ FIXTURES_DIR = REPO_DIR / "resources" / "fixtures"
 REPO_URL = "https://github.com/mcallegari/qlcplus.git"
 RAW_URL = "https://raw.githubusercontent.com/mcallegari/qlcplus/master/resources/fixtures/{path}"
 NS = {"q": "http://www.qlcplus.org/FixtureDefinition"}
-CONVERTER_VERSION = 11
+CONVERTER_VERSION = 12
 
 PRESET_ATTR = {
     "IntensityMasterDimmer": "dimmer",
@@ -191,15 +191,57 @@ def _ranges(caps: list[dict]) -> list[tuple[int, int, str]]:
     return [(c["min"], c["max"], c["name"]) for c in caps]
 
 
+# a range that only opens: "Open", "Shutter open", "Max aperture", not "Opening pulse", "Open -> Closed" or
+# "Random open pulse"
+OPEN_ONLY = re.compile(r"\bopen\b|^\s*max\w*\.?\s+(?:aperture|diameter)\s*$", re.I)  # (an iris's widest)
+NOT_OPEN = re.compile(r"clos|puls|strob|random|shake|rotat|scroll|->|→", re.I)
+MISTAGGED = re.compile(r"puls|random|sync|(strob|flash).*(slow|fast)|(slow|fast).*(strob|flash)", re.I)
+# a range running from open to closed (an iris): open at its first value
+OPEN_TO_CLOSED = re.compile(r"^\s*open\w*\s*(?:->|→|-|–|\bto\b)\s*clos", re.I)
+
+
 def _quiet_default(caps: list[dict], default: int) -> int:
     for c in caps:
-        if c["preset"] in QUIET_PRESETS or "open" in c["name"].lower() and "close" not in c["name"].lower():
+        quiet = c["preset"] in QUIET_PRESETS and not MISTAGGED.search(c["name"])  # (a strobe the library calls open)
+        if quiet or OPEN_ONLY.search(c["name"]) and not NOT_OPEN.search(c["name"]):
             return (c["min"] + c["max"]) // 2 if c["preset"] == "ShutterOpen" else c["min"]
+    for c in caps:
+        if OPEN_TO_CLOSED.search(c["name"]):
+            return c["min"]
     for c in caps:
         n = c["name"].lower()
         if "no function" in n or n in ("none", "off", "nothing"):
             return c["min"]
     return default
+
+
+MOTION = re.compile(r"pan|tilt|move|movement|motor|position|\bp/?t\b|vector", re.I)
+TRACKING = re.compile(
+    r"\s*(?:max\w*\s+speed\s*)?\(?(?:tracking(?:\s+mode)?|(?:effects?\s+|movement\s+)?in\s+real\s+time)\)?\s*", re.I
+)
+STOPPED = re.compile(r"\bstop\w*|no\s+rotation|no\s+function", re.I)
+
+
+def _speed_default(name: str, caps: list[dict], default: int) -> int:
+    """A speed channel the show doesn't play. One that turns something (a gobo, a barrel, an effect) stops it: a
+    turning held channel would spin all night. Else at full speed: plain tracking (the motors follow the DMX as fast
+    as they go, the engine times the moves itself) when it has it, else the fast end of its fast/slow range
+    ("Fast -> slow", "fast to slow", "slow - fast", …)."""
+    turning = re.compile(r"rotat|spin|revers|clockwise|effect", re.I)
+    turns = not MOTION.search(name) and (turning.search(name) or any(turning.search(c["name"]) for c in caps))
+    stop = next((c for c in caps if STOPPED.fullmatch(c["name"].strip()) or STOPPED.search(c["name"])), None)
+    if turns and stop:
+        return stop["min"]
+    index = next((c for c in caps if re.search(r"index|position|\d\s*-\s*360|°", c["name"], re.I)), None)
+    if turns and index:  # no stop, but a still angle
+        return index["min"]
+    track = next((c for c in caps if TRACKING.fullmatch(c["name"])), None)
+    if track:
+        return track["min"]
+    fast = next((c for c in caps if "fast" in c["name"].lower()), None)
+    if fast is None:
+        return default
+    return fast["min"] if strobe.FAST_FIRST.search(fast["name"]) else fast["max"]
 
 
 def _open_gobo(c: dict) -> bool:
@@ -358,8 +400,7 @@ def _classify(ch) -> dict:
             "_words": on is None,
         }
     if group == "Speed":  # pan/tilt speed: run the motors at full speed, the engine times the moves itself
-        fast = next((c for c in caps if "fast" in c["name"].lower()), None)
-        v = default if fast is None else fast["min"] if "fast to slow" in fast["name"].lower() else fast["max"]
+        v = _speed_default(name, caps, default)
         return {"attr": re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "speed", "default": v}
     if (
         group in ("Beam", "Effect")
