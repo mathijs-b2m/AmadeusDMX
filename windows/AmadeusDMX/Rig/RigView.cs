@@ -90,7 +90,7 @@ sealed class RigList(AppModel model)
                         }
                         var text = UI.VStack(2, UI.Text(name, Font.Headline), UI.Text(line, Font.Caption).Secondary().Wrap(2));
                         text.Padding = new Thickness(0, 4, 0, 4);
-                        l.Items.Add(new ListViewItem { Content = text, Tag = (name, line) });
+                        l.Items.Add(new ListViewItem { Content = text, Tag = (name, line), ContextFlyout = ContextMenu(name) });
                     }
                 }
                 Select(l);
@@ -133,6 +133,42 @@ sealed class RigList(AppModel model)
         if (model.Rigs.FirstOrDefault(r => r.Name == rig) is not { } r) return "";
         var on = model.SetsOn(r.Name);
         return r.Summary + (on.Count == 0 ? "" : " · " + string.Join(", ", on));
+    }
+
+    // a copy of any rig, an example too: it lands under Your Rigs and opens
+    MenuFlyout ContextMenu(string rig)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            var duplicate = UI.Item(L("Duplicate"), () => Duplicate(rig, menu.XamlRoot), "plus.square.on.square");
+            duplicate.IsEnabled = !model.EngineRunning;
+            menu.Items.Add(duplicate);
+        };
+        return menu;
+    }
+
+    async void Duplicate(string rig, XamlRoot? root)
+    {
+        var name = rig + "-copy";
+        for (var i = 2; model.Rigs.Any(r => r.Name == name); i++) name = $"{rig}-copy{i}";
+        if (!await model.EnsureSetupService())
+        {
+            await EditorUI.Alert(root, L("Couldn’t Duplicate the Rig"), L("The engine's setup service did not start."));
+            return;
+        }
+        try
+        {
+            await model.Api.CreateRig(name, copyOf: rig);
+            model.ReloadSets();
+            model.EditingRig = name;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            model.ReloadSets();
+            await EditorUI.Alert(root, L("Couldn’t Duplicate the Rig"), e.Message);
+        }
     }
 }
 

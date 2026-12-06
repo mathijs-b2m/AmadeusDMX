@@ -90,6 +90,7 @@ private struct RigList: View {
 private struct RigRow: View {
     @Environment(AppModel.self) private var model
     let rig: RigSummary
+    @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -99,6 +100,30 @@ private struct RigRow: View {
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
         .tag(Optional(rig.name))
+        .contextMenu {
+            // a copy of any rig, an example too: it lands under Your Rigs and opens
+            Button("Duplicate", systemImage: "plus.square.on.square") { duplicate() }
+                .disabled(model.engineRunning)
+        }
+        .alert("Couldn’t Duplicate the Rig", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        } message: { Text(error ?? "") }
+    }
+
+    private func duplicate() {
+        var copy = rig.name + "-copy", i = 2
+        while model.rigs.contains(where: { $0.name == copy }) { copy = "\(rig.name)-copy\(i)"; i += 1 }
+        let from = rig.name, name = copy
+        Task {
+            guard await model.ensureSetupService() else { error = "The engine's setup service did not start."; return }
+            do {
+                try await model.api.createRig(name: name, copyOf: from)
+                model.reloadSets()
+                model.editingRig = name
+            } catch {
+                self.error = error.localizedDescription
+                model.reloadSets()
+            }
+        }
     }
 }
 
