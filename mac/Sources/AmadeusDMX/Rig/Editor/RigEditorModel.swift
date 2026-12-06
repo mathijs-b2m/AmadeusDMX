@@ -470,6 +470,71 @@ final class RigEditorModel: StageEditing {
         change(name.isEmpty ? "Group Automatically" : "Group as \(name)") { d in d.setGroup(ids, name) }
     }
 
+    // MARK: - main character
+
+    /// The groups this rig plays as its main character (rig "groups", amadeus/rig/group_settings.py), as the
+    /// engine names them, and the fixtures in them. Kept by the engine, not in this document: a lead set here
+    /// is saved at once, as in the Groups panel.
+    var leadNames: Set<String> = []
+    var leadIDs: Set<String> = []
+    var leadServer: [LightGroup] = []
+
+    func loadLeads(_ model: AppModel) async {
+        guard !doc.set.isEmpty, let gs = try? await model.api.lightGroups(rig: doc.rig, set: doc.set) else { return }
+        let leads = gs.filter(\.lead)
+        leadServer = leads
+        leadNames = Set(leads.map(\.name))
+        leadIDs = Set(leads.flatMap(\.ids))
+    }
+
+    /// The main character's groups on this rig, with their mounted fixtures (a group named here and not yet
+    /// saved included).
+    func leadGroups() -> [(name: String, ids: [String])] {
+        let mounted = Set(doc.fixtures.filter { !$0.waiting }.map(\.id))
+        var by: [String: Set<String>] = [:]
+        for g in leadServer { by[g.name, default: []].formUnion(g.ids.filter { mounted.contains($0) }) }
+        for f in doc.fixtures where !f.waiting {  // (named here, not saved yet)
+            if let g = doc.group(f.id), leadNames.contains(g) { by[g, default: []].insert(f.id) }
+        }
+        return by.filter { !$0.value.isEmpty }.keys.sorted().map { ($0, by[$0]!.sorted()) }
+    }
+
+    /// Is the main character these heads, all of them (nil: some are, some aren't)?
+    func isLead(_ ids: Set<String>) -> Bool? {
+        let on = ids.map { leadIDs.contains($0) || leadNames.contains(doc.group($0) ?? "\u{0}") }
+        if on.allSatisfy({ $0 }) { return true }
+        return on.contains(true) ? nil : false
+    }
+
+    /// These heads as the main character, or no longer. Heads grouped automatically get a group of their own
+    /// first, named after their model (an automatic group's name and members change with where heads stand):
+    /// save the rig to keep it.
+    func setLead(_ model: AppModel, _ ids: Set<String>, _ on: Bool) async {
+        guard !doc.set.isEmpty, await model.ensureSetupService() else { return }
+        if on {
+            let names = Set(ids.map { doc.group($0) ?? "" })
+            var name = names.count == 1 ? names.first! : ""
+            if name.isEmpty {
+                let keys = Set(ids.compactMap { id in doc.fixtures.first { $0.id == id }?.key })
+                name = keys.count == 1 ? (definition(keys.first!)?.model ?? "Main Character") : "Main Character"
+                setGroup(ids, name)
+            }
+            do {
+                try await model.api.setLightGroup(rig: doc.rig, set: doc.set, name: name, lead: true)
+                message = isDirty ? "\(name) is the main character: save the rig to keep the group" : "\(name) is the main character"
+            } catch {
+                message = error.localizedDescription
+            }
+        } else {
+            let gs = (try? await model.api.lightGroups(rig: doc.rig, set: doc.set)) ?? []
+            var names = Set(gs.filter { $0.lead && !Set($0.ids).isDisjoint(with: ids) }.map(\.name))
+            names.formUnion(ids.compactMap { doc.group($0) }.filter { leadNames.contains($0) })
+            for n in names { try? await model.api.setLightGroup(rig: doc.rig, set: doc.set, name: n, lead: false) }
+            message = names.isEmpty ? nil : "\(names.sorted().joined(separator: ", ")) no longer the main character"
+        }
+        await loadLeads(model)
+    }
+
     /// Where the row of these tilting bars points (nil or blank: by where it stands).
     func setBarAim(_ ids: Set<String>, _ aim: String?) {
         change("Change Where the Row Points") { d in d.setBarAim(ids, aim) }

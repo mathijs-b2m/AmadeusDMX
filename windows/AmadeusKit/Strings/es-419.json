@@ -201,7 +201,6 @@
   "Group": "Grupo",
   "{0} heads in “{1}”": "{0} cabezas en “{1}”",
   "Head Group": "Grupo de cabezas",
-  "The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor.": "El show toca un grupo como una línea: abanicos, olas y chases lo recorren, y los grupos se responden entre sí. Automático agrupa las cabezas según dónde están: una fila a una profundidad y altura, una torre, un anillo. Escribe un nombre para agrupar cabezas que no están en línea, como un piso disperso.",
   "Change Where the Row Points": "Cambiar hacia dónde apunta la fila",
   "Row of Bars": "Fila de barras",
   "Points": "Apunta",
@@ -1608,5 +1607,18 @@
   "Heard: {0}": "Escuchado: {0}",
   "{0} taps trained on this song": "{0} toques entrenados en esta canción",
   "Tap along: MIDI pads or F G H J": "Marca el ritmo: pads MIDI o F G H J",
-  "Tap along on F G H J (or plug in a MIDI controller)": "Marca el ritmo con F G H J (o conecta un controlador MIDI)"
+  "Tap along on F G H J (or plug in a MIDI controller)": "Marca el ritmo con F G H J (o conecta un controlador MIDI)",
+  "Main Character": "Personaje principal",
+  "The show's main character: click to make them an ordinary group again": "El personaje principal del show: haz clic para volver a hacerlos un grupo normal",
+  "Make these heads the show's main character on this rig": "Hacer de estas cabezas el personaje principal del show en este rig",
+  "The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor. The main character is the group the show is told around, on this rig (from the next track); heads grouped automatically get a group named after their model.": "El show toca un grupo como una línea: abanicos, olas y persecuciones lo recorren, y los grupos se responden. Automático agrupa las cabezas por dónde están: una fila a una profundidad y altura, una torre, un anillo. Escribe un nombre para agrupar cabezas que no están en línea, como un piso disperso. El personaje principal es el grupo en torno al cual se cuenta el show, en este rig (desde el próximo tema); las cabezas agrupadas automáticamente reciben un grupo con el nombre de su modelo.",
+  "None: the show plays every group alike.": "Ninguno: el show toca todos los grupos por igual.",
+  "Select them on the stage": "Seleccionarlas en el escenario",
+  "1 head": "1 cabeza",
+  "{0} heads": "{0} cabezas",
+  "Make {0} an ordinary group again": "Volver a hacer de {0} un grupo normal",
+  "The heads the show is told around on this rig. To choose them, select heads on the stage and click the star under Head Group. Click a name to select its heads.": "Las cabezas en torno a las cuales se cuenta el show en este rig. Para elegirlas, selecciona cabezas en el escenario y haz clic en la estrella bajo Grupo de cabezas. Haz clic en un nombre para seleccionar sus cabezas.",
+  "{0} is the main character: save the rig to keep the group": "{0} es el personaje principal: guarda el rig para conservar el grupo",
+  "{0} is the main character": "{0} es el personaje principal",
+  "{0} no longer the main character": "{0} ya no es el personaje principal"
 }

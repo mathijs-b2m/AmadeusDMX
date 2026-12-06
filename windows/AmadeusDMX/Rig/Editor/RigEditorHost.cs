@@ -43,11 +43,18 @@ public interface IRigEditorAPI
     Task<Underlay[]> Underlays(string rig) => Task.FromResult<Underlay[]>([]);
     Task<Underlay> AlignUnderlay(string rig, string id, Vec2 a, Vec2 b, double widthM) => throw new NotSupportedException();
     Task<Underlay[]> RemoveUnderlay(string rig, string id) => throw new NotSupportedException();
+    /// The rig's groups as the show sees them (main character, ceiling), and one marked or unmarked as the main character.
+    Task<LightGroup[]> LightGroups(string rig, string set) => Task.FromResult<LightGroup[]>([]);
+    Task SetLead(string rig, string set, string name, bool lead) => Task.CompletedTask;
 }
 
 /// The editor's calls on the engine's setup API.
 public sealed class SetupEditorAPI(SetupAPI api) : IRigEditorAPI
 {
+    public Task<LightGroup[]> LightGroups(string rig, string set) => api.LightGroups(rig, set);
+
+    public Task SetLead(string rig, string set, string name, bool lead) => api.SetLightGroup(rig, set, name, lead);
+
     public Task<(Dictionary<string, Dictionary<string, JSONValue>> Placements, Truss[]? Trusses)> AutomountPlacements(
         IReadOnlyDictionary<string, JSONValue> layout, IReadOnlyList<string>? ids, bool all) => api.AutomountPlacements(layout, ids, all);
 

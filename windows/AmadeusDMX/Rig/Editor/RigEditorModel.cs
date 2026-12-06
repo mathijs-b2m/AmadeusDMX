@@ -691,6 +691,90 @@ public sealed class RigEditorModel : Observable, IStageEditing
     public void SetBarAim(IEnumerable<string> ids, string? aim) =>
         Change(L("Change Where the Row Points"), d => d.SetBarAim(ids, aim));
 
+    // main character
+
+    /// The groups this rig plays as its main character (rig "groups", amadeus/rig/group_settings.py), as the engine
+    /// names them, and the fixtures in them. Kept by the engine, not in this document: a lead set here is saved at
+    /// once, as in the Groups panel.
+    public IReadOnlySet<string> LeadNames { get; private set; } = new HashSet<string>();
+    HashSet<string> _leadIds = [];
+    LightGroup[] _leadServer = [];
+
+    public async Task LoadLeads(IRigEditorHost host)
+    {
+        if (Doc.Set.Length == 0) return;
+        LightGroup[] gs;
+        try { gs = await host.Api.LightGroups(Doc.Rig, Doc.Set); }
+        catch { return; }
+        _leadServer = gs.Where(g => g.Lead).ToArray();
+        LeadNames = _leadServer.Select(g => g.Name).ToHashSet();
+        _leadIds = _leadServer.SelectMany(g => g.Ids).ToHashSet();
+        Changed(nameof(LeadNames));
+    }
+
+    /// Are these heads the main character, all of them (null: some are, some aren't)?
+    public bool? IsLead(IReadOnlyCollection<string> ids)
+    {
+        var on = ids.Select(i => _leadIds.Contains(i) || (Doc.Group(i) is { } g && LeadNames.Contains(g))).ToList();
+        if (on.All(x => x)) return true;
+        return on.Any(x => x) ? null : false;
+    }
+
+    /// The main character's groups on this rig, with their mounted fixtures (a group named here and not yet saved
+    /// included).
+    public List<(string Name, List<string> Ids)> LeadGroups()
+    {
+        var mounted = Doc.Fixtures.Where(f => !f.Waiting).Select(f => f.Id).ToHashSet();
+        var by = new Dictionary<string, SortedSet<string>>();
+        foreach (var g in _leadServer)
+        {
+            if (!by.TryGetValue(g.Name, out var set)) by[g.Name] = set = [];
+            set.UnionWith(g.Ids.Where(mounted.Contains));
+        }
+        foreach (var f in Doc.Fixtures.Where(f => !f.Waiting))  // (named here, not saved yet)
+        {
+            if (Doc.Group(f.Id) is not { } g || !LeadNames.Contains(g)) continue;
+            if (!by.TryGetValue(g, out var set)) by[g] = set = [];
+            set.Add(f.Id);
+        }
+        return by.Where(kv => kv.Value.Count > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                 .Select(kv => (kv.Key, kv.Value.ToList())).ToList();
+    }
+
+    /// These heads as the main character, or no longer. Heads grouped automatically get a group of their own first,
+    /// named after their model (an automatic group's name and members change with where heads stand): save the rig
+    /// to keep it.
+    public async Task SetLead(IRigEditorHost host, IReadOnlyCollection<string> ids, bool on)
+    {
+        if (Doc.Set.Length == 0 || !await host.EnsureSetupService()) return;
+        try
+        {
+            if (on)
+            {
+                var names = ids.Select(i => Doc.Group(i) ?? "").Distinct().ToList();
+                var name = names.Count == 1 ? names[0] : "";
+                if (name.Length == 0)
+                {
+                    var keys = ids.Select(i => Doc.Fixtures.FirstOrDefault(f => f.Id == i)?.Key).OfType<string>().Distinct().ToList();
+                    name = keys.Count == 1 && Definition(keys[0]) is { Model.Length: > 0 } def ? def.Model : L("Main Character");
+                    SetGroup(ids, name);
+                }
+                await host.Api.SetLead(Doc.Rig, Doc.Set, name, true);
+                Message = IsDirty ? L("{0} is the main character: save the rig to keep the group", name) : L("{0} is the main character", name);
+            }
+            else
+            {
+                var gs = await host.Api.LightGroups(Doc.Rig, Doc.Set);
+                var names = gs.Where(g => g.Lead && g.Ids.Any(ids.Contains)).Select(g => g.Name).ToHashSet();
+                names.UnionWith(ids.Select(Doc.Group).OfType<string>().Where(LeadNames.Contains));
+                foreach (var n in names) await host.Api.SetLead(Doc.Rig, Doc.Set, n, false);
+                Message = names.Count == 0 ? null : L("{0} no longer the main character", string.Join(", ", names.Order(StringComparer.Ordinal)));
+            }
+        }
+        catch (Exception e) { Message = e.Message; }
+        await LoadLeads(host);
+    }
+
     /// Heads into one group the show plays as a line (null or blank: grouped by where they stand).
     public void SetGroup(IEnumerable<string> ids, string? name)
     {
