@@ -1590,24 +1590,31 @@ public sealed class RigEditorModel : Observable, IStageEditing
         return (((o + d * sc) - (a + u * tc)).Length, sc);
     }
 
-    /// The truss a ray passes closest to (within `radius`), and where along it.
-    (Truss Truss, double U, double Z)? TrussNear(Vec3 o, Vec3 d, double radius)
+    /// The truss under the pointer as seen from the camera (not where the pointer meets the floor): the one the
+    /// ray passes closest to, within about 3° of view (at least 35 cm), and where along it. `Point`: the ray's
+    /// point nearest the truss (its height: on a scaffold, the ledger).
+    (Truss T, double U, Vec3 Point)? TrussUnder(Vec3 o, Vec3 d, bool scaffolds = true)
     {
-        (Truss T, double U, double Dist, double Z)? best = null;
-        foreach (var t in Doc.Trusses)
+        (Truss T, double U, Vec3 Point, double Score)? best = null;
+        foreach (var t in Doc.Trusses.Where(x => scaffolds || !x.IsScaffold))
         {
             IReadOnlyList<(Vec3 A, Vec3 B)> pieces = t.Vertical ? [(new Vec3(t.XM, t.YM, 0), new Vec3(t.XM, t.YM, t.ZM + t.LengthM / 2))] : t.Pieces();
             foreach (var (a, b) in pieces)
             {
                 var (dist, along) = RayToSegment(o, d, a, b);
-                if (!(dist < radius) || best is { } bb && !(dist < bb.Dist)) continue;
+                if (!(along > 0 && dist < Math.Max(TrussReach, along * DropAngle))) continue;
+                var score = dist / Math.Max(along, 0.5);   // how far off the pointer is, as an angle on screen
+                if (best is { } bb && !(score < bb.Score)) continue;
                 var hit = o + d * along;
                 var u = t.Vertical ? hit.Z - (t.ZM - t.LengthM / 2) : t.Project(hit.XY).U;
-                best = (t, u, dist, hit.Z);  // (the hit's height: on a scaffold, its ledger)
+                best = (t, u, hit, score);
             }
         }
-        return best is { } r ? (r.T, r.U, r.Z) : null;
+        return best is { } r ? (r.T, r.U, r.Point) : null;
     }
+
+    public const double DropAngle = 0.05;     // ~3° of view: a fixture dragged this close to a truss on screen goes onto it
+    public const double TrussReach = 0.35;    // and at least this close (m), for a truss right in front of the camera
 
     /// Where a ray goes through the front of a scaffold, within its reach: which one, how far along, which ledger, and
     /// how far along the ray.
@@ -1902,15 +1909,15 @@ public sealed class RigEditorModel : Observable, IStageEditing
         if (_drag is not { } g) return;
         Vec3 o = S(origin), d = S(dir);
         if (g.Sel.Kind == EditorSelectionKind.Fixture && !free && DragOnWall(g.Sel.Id, g, o, d)) return;
-        // move in the horizontal plane at the height where it was grabbed
-        if (!(Math.Abs(d.Z) > 1e-4)) return;
-        var t0 = (g.Grab.Z - o.Z) / d.Z;
-        if (!(t0 > 0)) return;
-        var hit = o + d * t0;
-        var target = g.Start + (hit - g.Grab);
+        // move in the horizontal plane at the height where it was grabbed (a fixture also onto a truss the pointer
+        // is over, when the pointer is above the horizon)
+        var t0 = Math.Abs(d.Z) > 1e-4 ? (g.Grab.Z - o.Z) / d.Z : -1;
+        var onPlane = t0 > 0;
+        var target = onPlane ? g.Start + (o + d * t0 - g.Grab) : g.Start;
         const double grid = Grid;
         var snapOn = Snap && !free;
         Vec3 SnapXY(Vec3 v) => snapOn ? v with { X = Rounded(v.X / grid) * grid, Y = Rounded(v.Y / grid) * grid } : v;
+        if (!onPlane && g.Sel.Kind != EditorSelectionKind.Fixture) return;
         switch (g.Sel.Kind)
         {
             case EditorSelectionKind.Zone:
@@ -1936,12 +1943,34 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 if (Doc.Fixtures.FirstOrDefault(x => x.Id == id) is not { } f) return;
                 f.Waiting = false;
                 var p2 = target.XY;
-                // snap onto the nearest truss within reach (towers by their footprint)
-                var near = Doc.Trusses.Where(t => !t.IsScaffold).Select(t => (T: t, P: t.Project(p2))).Where(x => x.P.Distance < 0.9).ToList();
-                if (near.Count > 0 && (Snap || !free))
+                // onto the truss the pointer is over on screen, at whatever height it hangs; else one at the height it
+                // was grabbed at, within reach of where the pointer meets that height (towers by their footprint)
+                (Truss T, double U)? near = null;
+                double? towerU = null;   // on a tower: the height the pointer is at
+                if (TrussUnder(o, d, scaffolds: false) is { } r0)
                 {
-                    var (tr, pr) = near.MinBy(x => x.P.Distance);
-                    var u = tr.Vertical ? (f.Truss == tr.Id ? f.TrussPos ?? 1 : Math.Min(tr.LengthM - 0.3, 1.0)) : pr.U;
+                    near = (r0.T, r0.U);
+                    if (r0.T.Vertical) towerU = Math.Min(Math.Max(r0.U, 0.3), r0.T.LengthM - 0.3);
+                    // which face: where the pointer crosses the truss's own height, if the camera sees that plane
+                    // close by; else beside the truss as seen from the camera
+                    var z = r0.T.Vertical ? r0.Point.Z : r0.T.ZM;
+                    p2 = Plane(o, d, z) is { } q && (q - r0.Point.XY).Length < 1.5 ? q : r0.Point.XY;
+                }
+                else if (onPlane)
+                {
+                    var p2c = p2;
+                    var cands = Doc.Trusses
+                        .Where(t => !t.IsScaffold && (t.Vertical ? g.Grab.Z <= t.ZM + t.LengthM / 2 + 0.5 : Math.Abs(t.ZM - g.Grab.Z) < 0.6))
+                        .Select(t => (T: t, P: t.Project(p2c))).Where(x => x.P.Distance < 0.9).ToList();
+                    if (cands.Count > 0) { var m = cands.MinBy(x => x.P.Distance); near = (m.T, m.P.U); }
+                }
+                var dropTarget = Snap || !free ? near?.T.Id : null;
+                if (dropTarget != DropTarget) { DropTarget = dropTarget; Refresh(); }
+                if (near is { } nr && (Snap || !free))
+                {
+                    var (tr, nu) = nr;
+                    var u = tr.Vertical ? towerU ?? (f.Truss == tr.Id ? f.TrussPos ?? 1 : Math.Min(tr.LengthM - 0.3, 1.0)) : nu;
+                    if (tr.Vertical && snapOn) u = Rounded(u / grid) * grid;
                     if (snapOn && !tr.Vertical) u = Rounded(u / grid) * grid;
                     if (f.Truss != tr.Id && f.Mount == "floor") { f.Mount = "hang"; f.Side = null; }
                     if (tr.Vertical)  // dragged off one side of the tower: onto that face (on top stays on top)
@@ -1955,7 +1984,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
                     {
                         var r = tr.RotDeg * Math.PI / 180;
                         var n = new Vec2(-Math.Sin(r), Math.Cos(r));
-                        var across = Vec2.Dot(p2 - tr.Point(pr.U).XY, n);
+                        var across = Vec2.Dot(p2 - tr.Point(nu).XY, n);
                         if (across > 0.2) f.Side = "front";
                         else if (across < -0.2) f.Side = "back";
                         else if (f.Side is "front" or "back" || f.Truss != tr.Id) f.Side = f.Mount == "stand" ? "top" : "under";
@@ -1969,6 +1998,9 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 }
                 else
                 {
+                    // grabbed up high (off a truss): onto the floor where the pointer meets it, as seen from the camera
+                    if (g.Grab.Z > 1 && FloorHit(Doc.Stage, o, d) is { } h) target = new Vec3(h.X, h.Y, 0);
+                    else if (!onPlane) return;
                     target = SnapXY(target);
                     var delta = new Vec2(target.X - g.Start.X, target.Y - g.Start.Y);
                     var (x0, y0) = (f.X, f.YM);
@@ -2036,11 +2068,38 @@ public sealed class RigEditorModel : Observable, IStageEditing
         }
         if (_drag is not { } g) return;
         _drag = null;
+        DropEnded();
         if (!Same(Doc, g.Before))
             RegisterUndo(g.Sel.IsFixture ? (_group.Count == 0 ? L("Move Fixture") : L("Move Fixtures")) : g.Sel.IsZone ? L("Move Zone") : L("Move Truss"),
                          g.Before);
         Changed(nameof(IsDirty));
     }
+
+    // MARK: - selecting with a rectangle
+
+    /// What was selected when a Shift-rectangle started: it adds to that.
+    List<string>? _bandBase;
+
+    public void Band(Func<Vector3, bool> inside, bool extend)
+    {
+        if (_bandBase is null)
+        {
+            var b = SelectedFixtures.OrderBy(x => x, StringComparer.Ordinal).ToList();
+            if (Selection?.FixtureId is { } id) b = [id, .. b.Where(x => x != id)];
+            _bandBase = extend ? b : [];
+        }
+        var bas = _bandBase;
+        var inBand = Doc.Fixtures.Where(f =>
+        {
+            var p = f.Position(Doc.Width);
+            return inside(new Vector3((float)p.X, (float)p.Y, (float)p.Z));
+        }).OrderBy(f => f.X).Select(f => f.Id).ToList();   // left to right: the leftmost leads
+        var ids = bas.Concat(inBand.Where(x => !bas.Contains(x))).ToList();
+        var lead = Selection?.FixtureId;
+        if (!SelectedFixtures.SetEquals(ids) || ids.FirstOrDefault() != lead) Select(ids);
+    }
+
+    public void BandEnded() => _bandBase = null;
 
     public void ClickedEmpty()
     {
@@ -2065,7 +2124,7 @@ public sealed class RigEditorModel : Observable, IStageEditing
 
     public void DropHover(Vector3 origin, Vector3 dir) => PointerMove(() =>
     {
-        var t = TrussNear(S(origin), S(dir), 0.8)?.Truss.Id;
+        var t = TrussUnder(S(origin), S(dir))?.T.Id;
         if (t != DropTarget) { DropTarget = t; Refresh(); }
     });
 
@@ -2081,13 +2140,14 @@ public sealed class RigEditorModel : Observable, IStageEditing
         {
             if (Ids(payload)?.Where(id => Doc.Fixtures.Any(f => f.Id == id)).ToList() is not { Count: > 0 } ids) return false;
             Vec3 o = S(origin), d = S(dir);
-            if (TrussNear(o, d, 0.8) is { } near)
+            if (TrussUnder(o, d) is { } near)
             {
+                var z = near.Point.Z;
                 Change(ids.Count == 1 ? L("Mount Fixture") : L("Mount {0} Fixtures", ids.Count), doc =>
                 {
-                    if (near.Truss.IsScaffold)  // onto the ledger it was dropped on
-                        foreach (var f in doc.Fixtures.Where(f => ids.Contains(f.Id))) f.TrussLift = near.Truss.NearestLift(near.Z);
-                    Arrange(doc, ids, near.Truss, near.U, null, HousingWidth);
+                    if (near.T.IsScaffold)  // onto the ledger it was dropped on
+                        foreach (var f in doc.Fixtures.Where(f => ids.Contains(f.Id))) f.TrussLift = near.T.NearestLift(z);
+                    Arrange(doc, ids, near.T, near.U, null, HousingWidth);
                     LineUpWaiting(doc);
                 });
             }

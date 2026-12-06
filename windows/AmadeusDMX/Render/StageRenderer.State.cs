@@ -268,6 +268,23 @@ public sealed partial class StageRenderer
         return (eye, Vector3.Normalize(f + right * (nx * t * aspect) + up * (ny * t)));
     }
 
+    /// Where a point of the stage shows in the view (points, origin bottom-left like `Ray`); null behind the camera.
+    public Vector2? Project(Vector3 p, Vector2 size)
+    {
+        var pose = Shown;
+        var eye = pose.Eye;
+        var f = Vector3.Normalize(pose.Target - eye);
+        var right = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
+        var up = Vector3.Cross(right, f);
+        var aspect = MathF.Max(1, size.X) / MathF.Max(1, size.Y);
+        var t = MathF.Tan(0.75f / 2);
+        var v = p - eye;
+        var z = Vector3.Dot(v, f);
+        if (!(z > 0.05f)) return null;
+        float nx = Vector3.Dot(v, right) / (z * t * aspect), ny = Vector3.Dot(v, up) / (z * t);
+        return new Vector2((nx + 1) / 2 * MathF.Max(1, size.X), (ny + 1) / 2 * MathF.Max(1, size.Y));
+    }
+
     public void Orbit(float dx, float dy)
     {
         Wake();

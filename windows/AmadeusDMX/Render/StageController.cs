@@ -27,6 +27,10 @@ public interface StageEditing
     void DropEnded() { }
     /// The pointer moved over the stage (no button down).
     void Hover(System.Numerics.Vector3 origin, System.Numerics.Vector3 dir) { }
+    /// A selection rectangle drawn over the stage: select what `inside` says is in it (`extend`: Shift held, add to
+    /// what was selected when the rectangle started). `BandEnded` when the button goes up.
+    void Band(Func<System.Numerics.Vector3, bool> inside, bool extend) { }
+    void BandEnded() { }
 }
 
 public sealed class StageController : Observable
