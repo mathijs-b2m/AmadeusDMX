@@ -1211,21 +1211,29 @@ final class RigEditorModel: StageEditing {
         return (simd_length((o + d * sc) - (a + u * tc)), sc)
     }
 
-    /// The truss a ray passes closest to (within `radius`), and where along it.
-    private func truss(near o: SIMD3<Double>, _ d: SIMD3<Double>, radius: Double) -> (Truss, Double, Double)? {
-        var best: (Truss, Double, Double, Double)?
-        for t in doc.trusses {
+    /// The truss under the pointer as seen from the camera (not where the pointer meets the floor): the one the
+    /// ray passes closest to, within about 3° of view (at least 35 cm), and where along it. `point`: the ray's
+    /// point nearest the truss (its height: on a scaffold, the ledger).
+    private func truss(under o: SIMD3<Double>, _ d: SIMD3<Double>, scaffolds: Bool = true)
+        -> (t: Truss, u: Double, point: SIMD3<Double>)? {
+        var best: (t: Truss, u: Double, point: SIMD3<Double>, score: Double)?
+        for t in doc.trusses where scaffolds || !t.isScaffold {
             let pieces = t.vertical ? [(SIMD3(t.xM, t.yM, 0), SIMD3(t.xM, t.yM, t.zM + t.lengthM / 2))] : t.pieces()
             for (a, b) in pieces {
                 let (dist, along) = Self.rayToSegment(o, d, a, b)
-                guard dist < radius, best == nil || dist < best!.2 else { continue }  // (the hit's height: on a scaffold, its ledger)
+                guard along > 0, dist < max(Self.trussReach, along * Self.dropAngle) else { continue }
+                let score = dist / max(along, 0.5)   // how far off the pointer is, as an angle on screen
+                guard best == nil || score < best!.score else { continue }
                 let hit = o + d * along
                 let u = t.vertical ? hit.z - (t.zM - t.lengthM / 2) : t.project(SIMD2(hit.x, hit.y)).u
-                best = (t, u, dist, hit.z)
+                best = (t, u, hit, score)
             }
         }
-        return best.map { ($0.0, $0.1, $0.3) }
+        return best.map { ($0.t, $0.u, $0.point) }
     }
+
+    static let dropAngle = 0.05      // ~3° of view: a fixture dragged this close to a truss on screen goes onto it
+    static let trussReach = 0.35     // and at least this close (m), for a truss right in front of the camera
 
     /// Where a ray goes through the front of a scaffold, within its reach: which one, how far along, which ledger, and
     /// how far along the ray.
@@ -1417,7 +1425,7 @@ final class RigEditorModel: StageEditing {
             // overlapping zones: the smallest wins (a big keep-in box would otherwise grab every click;
             // it stays selectable from the list)
             var pickZone: (z: Zone, t: Double, size: Double)?
-            for z in doc.zones {
+            for z in doc.zones where showZones || selection == .zone(z.id) {   // hidden ones can't be picked
                 guard let t = z.hit(o, d) else { continue }
                 let size = z.shape == "box" ? pow(z.size.reduce(1, *), 2.0 / 3.0) : z.size.prefix(2).reduce(1, *)
                 if pickZone == nil || size < pickZone!.size { pickZone = (z, t, size) }
@@ -1473,14 +1481,14 @@ final class RigEditorModel: StageEditing {
         guard let g = drag else { return }
         let o = s(origin), d = s(dir)
         if case .fixture(let id) = g.sel, !free, dragOnWall(id, g, o, d) { return }
-        // move in the horizontal plane at the height where it was grabbed
-        guard abs(d.z) > 1e-4 else { return }
-        let t = (g.grab.z - o.z) / d.z
-        guard t > 0 else { return }
-        let hit = o + d * t
-        var target = g.start + (hit - g.grab)
+        // move in the horizontal plane at the height where it was grabbed (a fixture also onto a truss the pointer
+        // is over, when the pointer is above the horizon)
+        let t = abs(d.z) > 1e-4 ? (g.grab.z - o.z) / d.z : -1
+        let onPlane = t > 0
+        var target = onPlane ? g.start + (o + d * t - g.grab) : g.start
         let grid = Self.grid
         let snapOn = snap && !free
+        guard onPlane || g.sel.isFixture else { return }
         switch g.sel {
         case .zone(let id):
             if snapOn { target.x = (target.x / grid).rounded() * grid; target.y = (target.y / grid).rounded() * grid }
@@ -1498,11 +1506,30 @@ final class RigEditorModel: StageEditing {
             guard let i = doc.fixtures.firstIndex(where: { $0.id == id }) else { return }
             var f = doc.fixtures[i]
             f.waiting = false
-            let p2 = SIMD2(target.x, target.y)
-            // snap onto the nearest truss within reach (towers by their footprint)
-            let near = doc.trusses.filter { !$0.isScaffold }.map { ($0, $0.project(p2)) }.filter { $0.1.distance < 0.9 }.min { $0.1.distance < $1.1.distance }
-            if let (tr, pr) = near, snap || !free {
-                var u = tr.vertical ? (f.truss == tr.id ? (f.trussPos ?? 1) : min(tr.lengthM - 0.3, 1.0)) : pr.u
+            var p2 = SIMD2(target.x, target.y)
+            // onto the truss the pointer is over on screen, at whatever height it hangs; else one at the height it
+            // was grabbed at, within reach of where the pointer meets that height (towers by their footprint)
+            var near: (Truss, Double)?
+            var towerU: Double?   // on a tower: the height the pointer is at
+            if let r = truss(under: o, d, scaffolds: false) {
+                near = (r.t, r.u)
+                if r.t.vertical { towerU = min(max(r.u, 0.3), r.t.lengthM - 0.3) }
+                // which face: where the pointer crosses the truss's own height, if the camera sees that plane
+                // close by; else beside the truss as seen from the camera
+                let z = r.t.vertical ? r.point.z : r.t.zM
+                if let q = Self.plane(o, d, z: z), simd_length(q - SIMD2(r.point.x, r.point.y)) < 1.5 { p2 = q }
+                else { p2 = SIMD2(r.point.x, r.point.y) }
+            } else if onPlane {
+                near = doc.trusses.filter { t in
+                    !t.isScaffold && (t.vertical ? g.grab.z <= t.zM + t.lengthM / 2 + 0.5 : abs(t.zM - g.grab.z) < 0.6)
+                }.map { ($0, $0.project(p2)) }.filter { $0.1.distance < 0.9 }.min { $0.1.distance < $1.1.distance }.map { ($0.0, $0.1.u) }
+            }
+            let target0 = dropTarget
+            dropTarget = snap || !free ? near?.0.id : nil
+            if dropTarget != target0 { refresh() }
+            if let (tr, nu) = near, snap || !free {
+                var u = tr.vertical ? (towerU ?? (f.truss == tr.id ? (f.trussPos ?? 1) : min(tr.lengthM - 0.3, 1.0))) : nu
+                if tr.vertical && snapOn { u = (u / grid).rounded() * grid }
                 if snapOn && !tr.vertical { u = (u / grid).rounded() * grid }
                 if f.truss != tr.id && f.mount == "floor" { f.mount = "hang"; f.side = nil }
                 if tr.vertical {  // dragged off one side of the tower: onto that face (on top stays on top)
@@ -1512,7 +1539,7 @@ final class RigEditorModel: StageEditing {
                     } else if f.truss != tr.id { f.side = "front" }
                 } else {  // dragged across the truss: onto its front or back face (centre: under / on top)
                     let r = tr.rotDeg * .pi / 180, n = SIMD2(-sin(r), cos(r))
-                    let across = simd_dot(p2 - SIMD2(tr.point(pr.u).x, tr.point(pr.u).y), n)
+                    let across = simd_dot(p2 - SIMD2(tr.point(nu).x, tr.point(nu).y), n)
                     if across > 0.2 { f.side = "front" }
                     else if across < -0.2 { f.side = "back" }
                     else if f.side == "front" || f.side == "back" || f.truss != tr.id { f.side = f.mount == "stand" ? "top" : "under" }
@@ -1524,6 +1551,8 @@ final class RigEditorModel: StageEditing {
                     Self.arrange(&doc, ids, on: tr, at: groupCentre(ids, lead: id, leadU: u), side: f.side, width: housingWidth)
                 }
             } else {
+                // grabbed up high (off a truss): onto the floor where the pointer meets it, as seen from the camera
+                if g.grab.z > 1, let h = floorHit(o, d) { target = SIMD3(h.x, h.y, 0) } else if !onPlane { return }
                 if snapOn { target.x = (target.x / grid).rounded() * grid; target.y = (target.y / grid).rounded() * grid }
                 let delta = SIMD2(target.x - g.start.x, target.y - g.start.y)
                 let under = doc.stage.ground(x: f.x, yM: f.yM)
@@ -1585,10 +1614,43 @@ final class RigEditorModel: StageEditing {
         }
         guard let g = drag else { return }
         drag = nil
+        dropEnded()
         if doc != g.before {
             registerUndo(g.sel.isFixture ? (group.isEmpty ? "Move Fixture" : "Move Fixtures") : g.sel.isZone ? "Move Zone" : "Move Truss",
                          g.before)
         }
+    }
+
+    // MARK: - selecting with a rectangle
+
+    /// What was selected when a ⇧-rectangle started: it adds to that.
+    @ObservationIgnored private var bandBase: [String]?
+
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool) {
+        if bandBase == nil {
+            var base = selectedFixtures.sorted()
+            if case .fixture(let id) = selection { base = [id] + base.filter { $0 != id } }
+            bandBase = extend ? base : []
+        }
+        let base = bandBase ?? []
+        let inBand = doc.fixtures.filter { f in
+            let p = f.position(width: doc.width)
+            return inside(SIMD3(Float(p.x), Float(p.y), Float(p.z)))
+        }.sorted { $0.x < $1.x }.map(\.id)   // left to right: the leftmost leads
+        let ids = base + inBand.filter { !base.contains($0) }
+        let lead: String? = if case .fixture(let id) = selection { id } else { nil }
+        if Set(ids) != selectedFixtures || ids.first != lead { select(fixtures: ids) }
+    }
+
+    func bandEnded() { bandBase = nil }
+
+    /// Whether a press here may start a selection rectangle: nothing under it, or only a zone that isn't selected
+    /// (zones are big and see-through; a click without a drag still selects one).
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool {
+        guard tool == .select else { return false }
+        guard let b = hit(s(origin), s(dir)) else { return true }
+        if case .zone = b.sel { return b.sel != selection }
+        return false
     }
 
     func clickedEmpty() {
@@ -1606,7 +1668,7 @@ final class RigEditorModel: StageEditing {
     }
 
     func dropHover(origin: SIMD3<Float>, dir: SIMD3<Float>) {
-        let t = truss(near: s(origin), s(dir), radius: 0.8)?.0.id
+        let t = truss(under: s(origin), s(dir))?.t.id
         if t != dropTarget { dropTarget = t; refresh() }
     }
 
@@ -1614,12 +1676,22 @@ final class RigEditorModel: StageEditing {
         if dropTarget != nil { dropTarget = nil; refresh() }
     }
 
+    /// Where a ray meets the floor: a raised stage's deck where it is over the stage, else the hall floor.
+    private func floorHit(_ o: SIMD3<Double>, _ d: SIMD3<Double>) -> SIMD3<Double>? {
+        guard d.z < -1e-4 else { return nil }
+        let hit = o + d * (-o.z / d.z)
+        let deck = doc.stage.deckM, on = o + d * ((deck - o.z) / d.z)
+        if deck > 0, o.z > deck, Stage.onStage(x: on.x / doc.width, yM: on.y) { return on }
+        return hit
+    }
+
     /// Fixtures dropped on the stage: in a row on the truss under the pointer, else on the floor there.
     func drop(_ payload: String, origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool {
         defer { dropEnded() }
         guard let ids = Self.ids(from: payload)?.filter({ id in doc.fixtures.contains { $0.id == id } }), !ids.isEmpty else { return false }
         let o = s(origin), d = s(dir)
-        if let (t, u, z) = truss(near: o, d, radius: 0.8) {
+        if let (t, u, hit) = truss(under: o, d) {
+            let z = hit.z
             change(ids.count == 1 ? "Mount Fixture" : "Mount \(ids.count) Fixtures") { doc in
                 if t.isScaffold {  // onto the ledger it was dropped on
                     for k in doc.fixtures.indices where ids.contains(doc.fixtures[k].id) { doc.fixtures[k].trussLift = t.nearestLift(z) }
@@ -1628,11 +1700,7 @@ final class RigEditorModel: StageEditing {
                 Self.lineUpWaiting(&doc)
             }
         } else {
-            guard d.z < -1e-4 else { return false }
-            var hit = o + d * (-o.z / d.z)
-            // a raised stage: the pointer on its deck where it is over the stage
-            let deck = doc.stage.deckM, on = o + d * ((deck - o.z) / d.z)
-            if deck > 0, o.z > deck, Stage.onStage(x: on.x / doc.width, yM: on.y) { hit = on }
+            guard let hit = floorHit(o, d) else { return false }
             change(ids.count == 1 ? "Place Fixture" : "Place \(ids.count) Fixtures") { doc in
                 Self.lineUp(&doc, ids, at: SIMD2(hit.x, hit.y))
                 Self.lineUpWaiting(&doc)

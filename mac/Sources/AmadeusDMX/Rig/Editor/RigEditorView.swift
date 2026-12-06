@@ -291,7 +291,7 @@ struct RigEditorView: View {
         let text = if editor.doc.waitingCount > 0 && editor.selection == nil {
             "\(editor.doc.waitingCount) fixtures wait in front of the stage: drag them onto a truss, drag a group from the list, or Auto-Mount"
         } else if editor.selection == nil {
-            "Click to select · ⇧-click for more · ⌘A all fixtures · drag empty space to turn the view · WASD walks · F flies"
+            "Click to select · ⇧-click for more · ⇧-drag a rectangle (in Plan any drag) · ⌘A all · drag empty space to turn the view · WASD walks · F flies"
         } else if n > 1 {
             "\(n) selected: drag one and the rest come along · ⌫ unmounts them · R rotates"
         } else {
