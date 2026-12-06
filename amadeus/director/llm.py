@@ -34,7 +34,7 @@ MODEL = "gpt-6-luna"
 HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged section → keep the previous look
 
 
-PROMPT_VERSION = 28  # 28: interleave (every track planned again, so new looks reach songs played before)
+PROMPT_VERSION = 29  # 28: interleave; 29: rule looks start per track (every track planned again)
 
 
 class KeyRefused(Exception):

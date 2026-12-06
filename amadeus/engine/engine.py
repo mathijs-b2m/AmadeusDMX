@@ -290,6 +290,15 @@ class Engine(
         self._wheels_play(t, states)
         return i, states
 
+    def _xfade_held(self, i: int, d: Decision) -> dict[str, tuple[float, float]]:
+        """The light of phrase i's look before it as phrase i starts (dimmer, white), per fixture: where the old look
+        is held while it fades out."""
+        if getattr(self, "_held_for", None) != i:
+            before = self._scene(self.plan[i - 1], max(d.start - 1e-3, 0.0))
+            self._held = {fid: (s.dimmer, s.white) for fid, s in before.items()}
+            self._held_for = i
+        return self._held
+
     def _look(self, t: float, peek: bool = False) -> tuple[int, dict[str, State]]:
         """The look at time t, as the show wants it. `peek`: only to see what's coming (wheels.py), not played."""
         i, d = self.decision_at(t)
@@ -316,12 +325,22 @@ class Engine(
         # drops: a hard cut; and a run's shots (two runs blended play two rhythms on a light: flicker)
         if i > 0 and t - d.start < XFADE and i not in self.drop_idx and not self._led_in(i) and not runs:
             prev = self._scene(self.plan[i - 1], t)
+            # the light as notes: the new look hits on time, the old one only lets go, held where it was as the phrase
+            # changed and fading out under it (colours and aims still blend). Played on under a blend, the old look's
+            # next hit came up as a ghost blip and a light switching on and off (flick, random) dipped out and back
+            # in, and the new look's first hit, faded in, peaked late, just before its second: flicker at the change
+            held = self._xfade_held(i, d)
             k = _ease((t - d.start) / XFADE)
             lines = self._row_lines_cut(self.plan[i - 1], d)  # (as a run: two lines blended are two rhythms)
             mixed = {  # (a strobe cuts: blended, its last flashes would land just before the new look's first hit)
                 fid: s if s.strobe_hz > 0 or prev[fid].strobe_hz > 0 or fid in lines else prev[fid].blend(s, k)
                 for fid, s in states.items()
             }
+            for fid, m in mixed.items():
+                if m is not states[fid]:
+                    was_dim, was_white = held.get(fid, (0.0, 0.0))
+                    m.dimmer = max(states[fid].dimmer, (1 - k) * was_dim)
+                    m.white = max(states[fid].white, (1 - k) * was_white)
             states = self._wheel_colours(mixed, states)
         up = {eid: dataclasses.replace(states[eid]) for eid in self.uplight_ids}
         dark = self._dark_heads(d)  # heads the look keeps dark wait for their moment through rolls and returns
