@@ -338,7 +338,7 @@ public sealed class NightCard(AppModel model)
         {
             var on = a.UncleJoe == true;
             toggle.SetOn(on);
-            status.Text = on ? L("The uplighting stays lit all night: it plays with colour") : L("The uplighting may go dark with the music");
+            status.Text = L("Keep Uncle Joe from tripping in the dark: turn on so the uplights never go dim during the night");
             var tint = on ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             status.Foreground(tint);
             icon.Foreground(tint);

@@ -360,7 +360,9 @@ def test_the_ring_plays_turn_from_phrase_to_phrase(wedding):
     assert {e._up_play(d, True) for d in plan} <= set(PLAYS["calm"])
 
 
-@pytest.mark.parametrize("play", ["pulse", "boomtac", "sides", "chase", "flash", "rainbow"])
+@pytest.mark.parametrize(
+    "play", ["halves", "quarters", "bounce", "sixths", "propeller", "boomtac", "sides", "chase", "rainbow"]
+)
 def test_every_beat_play_keeps_many_lit_and_moves_on_the_beat(wedding, play):
     from tests.test_flicker import fast_cycles
 
@@ -369,7 +371,7 @@ def test_every_beat_play_keeps_many_lit_and_moves_on_the_beat(wedding, play):
     ts, lv, rgb = _ring(e, d, play, step=1 / 40)
     assert (lv > 0.25).mean() > 0.9  # the ring stays lit under its notes: never one light going round
     assert lv.max() > 0.9  # … and plays full in a drop
-    assert np.ptp(lv, axis=1).max() > 0.2 or play in ("pulse", "rainbow")  # not all alike (pulse: all on the beat)
+    assert np.ptp(lv, axis=1).max() > 0.2  # not all alike
     assert sum(fast_cycles(c) for c in lv.T) == 0  # notes, no flicker
     colours = {tuple(np.round(c, 1)) for c in rgb.reshape(-1, 3)}
     assert len(colours) >= 2  # the colour plays too
@@ -392,3 +394,21 @@ def test_the_ring_fills_up_through_a_build(wedding):
     lit = (lv > 0.35).sum(axis=1)
     early, late = lit[: len(lit) // 4].mean(), lit[-len(lit) // 4 :].mean()
     assert late > early + 6
+
+
+def test_the_ring_never_flashes_all_at_once(wedding):
+    """The ring takes turns: on no beat do most of the uplighters come on together, whatever the play."""
+    from amadeus.engine.uplights import PLAYS
+
+    e, plan = wedding
+    d = next(d for d in plan if d.section == "drop" and d.wall_cells != "dark")
+    k = int(np.searchsorted(e.beats, d.start - 0.02)) + 1
+    for play in {*PLAYS["beat"], *PLAYS["peak"], *PLAYS["buildup"]} - {"run"}:
+        e.up_plays[d.phrase] = play
+        try:
+            for b in e.beats[k : k + 12]:
+                s0, s1 = e.render(float(b) - 0.03)[1], e.render(float(b) + 0.06)[1]
+                up = np.mean([s1[i].dimmer - s0[i].dimmer > 0.1 for i in e.uplight_ids])
+                assert up < 0.6, (play, float(b))
+        finally:
+            e.up_plays.pop(d.phrase)
