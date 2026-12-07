@@ -202,6 +202,23 @@ class LightshowMixin(CinematicMixin):
             })  # fmt: skip
         return sections
 
+    def _ls_lights(self, sec: dict) -> int:
+        """How many lights a family counts as: its cells, but an LED tube's are one light (fixtures.tube): a stick of
+        sixteen pixels is one light on the floor, not sixteen, or a few tubes would be most of the rig and never
+        sit out."""
+        model = {f["id"]: f["fixture"] for f in self.rig["fixtures"]}
+        fixture_of = {e["id"]: e["fixture"] for e in self.rig["elements"]}
+        tubes = set()
+        n = 0
+        for i in (i for u in sec["units"] for i in u):
+            f = fixture_of.get(i, i)
+            if f in model and fxlib.tube(fxlib.get(model[f])):
+                n += f not in tubes
+                tubes.add(f)
+            else:
+                n += 1
+        return n
+
     def _ls_seats(self):
         """Every instrument's families (each family plays one), and the order the families join in: the
         instruments the opening plays most first, then the rest (the powerful ones last)."""
@@ -224,7 +241,7 @@ class LightshowMixin(CinematicMixin):
         first = [self.ls_seats[r][0] for r in sorted(ROLES, key=lambda r: -count[r]) if self.ls_seats[r]]
         rest = sorted(set(range(n)) - set(first), key=lambda s: (secs[s]["big"], -len(secs[s]["units"])))
         self.ls_order = first + rest
-        sizes = [sum(len(u) for u in s["units"]) for s in secs]
+        self.ls_sizes = sizes = [self._ls_lights(s) for s in secs]
         lights = sum(sizes)
         self.ls_share = float(np.interp(lights, (SMALL_RIG, BIG_RIG), LINEUP_LIGHTS))
         # nobody sits out: a handful of lights, or a rig that can't miss even its smallest family
@@ -288,7 +305,7 @@ class LightshowMixin(CinematicMixin):
         self.ls_times: list[float] = []
         self.ls_scores: list[dict] = []
         joined = turn = before = 0
-        size = [sum(len(u) for u in s["units"]) for s in self.cine_sections]
+        size = self.ls_sizes
         for i, d in enumerate(self.plan):
             phrase = self.cine_score[min(i, len(self.cine_score) - 1)]
             top = len(phrase["active"])

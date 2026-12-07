@@ -69,14 +69,18 @@ def stage(rig: dict) -> dict:
 
 def position(rig: dict, element: dict, fx: dict) -> tuple[float, float, float]:
     """Where an element is. A bar's cells sit along the bar: `offset_m` from its centre, turned by the
-    fixture's `rot_deg` (0: the bar runs across the stage)."""
+    fixture's `rot_deg` (0: the bar runs across the stage). An upright tube stands on its base at `z_m`: its cells go
+    up from there."""
     st = stage(rig)
     if element["kind"] == "head":
         y, z = MOUNTS[fx.get("mount", "stand")]
     else:
         y, z = -0.3, 0.4
     y, z = fx.get("y_m", y), fx.get("z_m", z)
-    if "offset_m" in element:
+    if element.get("upright"):
+        x = element["x"] * st["width_m"]
+        z = fx.get("z_m", 0.0) + element["length_m"] / 2 + element.get("offset_m", 0.0)
+    elif "offset_m" in element:
         r = math.radians(fx.get("rot_deg", 0.0))
         x = fx["x"] * st["width_m"] + element["offset_m"] * math.cos(r)
         y += element["offset_m"] * math.sin(r)

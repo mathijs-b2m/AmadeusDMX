@@ -55,6 +55,8 @@ def element_info(rig: dict, e: dict, real=None) -> dict:
             if fxlib.cell_motors(defn, fx["mode"])
             else "effect"
             if fxlib.effect_light(defn)
+            else "tube"  # an LED tube: a stick that glows all round (upright when standing)
+            if fxlib.tube(defn)
             else defn["kind"]
         ),
         "rot": fx.get("rot_deg", 0.0),
@@ -64,6 +66,8 @@ def element_info(rig: dict, e: dict, real=None) -> dict:
     if "offset_m" in e:
         info["cells"] = len(fxlib.heads(defn, fx["mode"]))
         info["length"] = round(fxlib.bar_length_m(fx, defn), 3)
+    if e.get("upright"):  # a standing tube: its cells stacked from its base (geometry.position)
+        info["upright"], info["length"] = True, e["length_m"]
     if e["kind"] == "head":
         info["up"] = [round(float(v), 3) for v in geometry.mount_up(fx)]
         if lenses := fxlib.bee_eye(defn):  # a honeycomb of lenses, a beam each

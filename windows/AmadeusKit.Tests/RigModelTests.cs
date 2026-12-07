@@ -238,6 +238,32 @@ public class RigModelTests
     }
 
     [Fact]
+    public void AStandingTubeStandsUprightAHungOneLiesAlongItsTruss()
+    {
+        // LED tubes (amadeus/library/fixtures.py tube): known by name or by a slender pixel bar
+        var stick = FixtureDefinition.From(J.ParseElement("""
+            {"kind": "par_bar", "model": "Freedom Stick", "physical": {"size_mm": [161, 1550, 161]}, "modes": {"m": [{"attr": "red", "head": 1}, {"attr": "red", "head": 2}]}}
+            """u8));
+        Assert.True(stick.IsTube);
+        Assert.Equal("tube", stick.Look);
+        Assert.Equal(1.55, stick.BarLength, 9);
+        Assert.True(FixtureDefinition.From(J.ParseElement("""{"kind": "par_bar", "model": "Pixel Line", "physical": {"size_mm": [1000, 40, 45]}, "modes": {}}"""u8)).IsTube);
+        Assert.False(FixtureDefinition.From(J.ParseElement("""{"kind": "par_bar", "model": "Batten", "physical": {"size_mm": [1000, 100, 100]}, "modes": {}}"""u8)).IsTube);
+        var doc = new RigDocument("r", "s", """
+            {"stage": {"width_m": 8}, "fixtures": [{"id": "t", "fixture": "x/stick", "mode": "m", "x": 0.25, "y_m": 1, "z_m": 0, "mount": "floor"},
+                                                   {"id": "h", "fixture": "x/stick", "mode": "m", "x": 0.5, "y_m": -1, "z_m": 4, "mount": "hang"}]}
+            """u8);
+        var els = RigElements.Elements(doc, _ => stick);
+        Assert.Equal(2, els[0].Pos.X, 9);
+        Assert.Equal(2, els[1].Pos.X, 9);
+        Assert.Equal(0.3875, els[0].Pos.Z, 9);
+        Assert.Equal(1.1625, els[1].Pos.Z, 9);
+        Assert.Equal("tube", els[0].Body);
+        Assert.Equal(4, els[2].Pos.Z, 9);
+        Assert.NotEqual(els[2].Pos.X, els[3].Pos.X);
+    }
+
+    [Fact]
     public void ALightStandsTripodsStandUnderItsEndsOrItsMiddle()
     {
         var bridge = new Truss("bridge1", 3, 4, -1, 2.5) { Type = "bridge" };

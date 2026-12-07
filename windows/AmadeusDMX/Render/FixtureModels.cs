@@ -92,7 +92,7 @@ public sealed class MeshBuilder
 /// The rig's fixtures as models.
 public sealed class FixtureModels
 {
-    public enum Shape { BeamHead, SpotHead, WashHead, BeeHead, MovingBar, CurveBar, ParBar, Par, Effect, Strobe, Blinder, Laser, Smoke }
+    public enum Shape { BeamHead, SpotHead, WashHead, BeeHead, MovingBar, CurveBar, ParBar, Tube, Par, Effect, Strobe, Blinder, Laser, Smoke }
 
     // a party effect light (magic ball, derby, moonflower): a box on a U bracket, the dome lens in the middle of its
     // front, LED windows either side and the laser holes under the dome; one shape for the thousands of models
@@ -120,6 +120,8 @@ public sealed class FixtureModels
     public static readonly Vector3 Pick = new(0.25f, 0.55f, 1.0f);
     public static readonly Vector3 Lit = new(0.35f, 0.45f, 0.6f);  // under the pointer
     public static readonly Vector3 StandColor = new(0.13f, 0.135f, 0.15f);
+    public static readonly Vector3 TubeGlass = new(0.32f, 0.33f, 0.35f);   // an LED tube's frosted cover, dark
+    public const float TubeR = 0.025f;                                     // an LED tube's radius
 
     readonly List<Unit> _units = [];
     public IReadOnlyList<Unit> Units => _units;
@@ -159,6 +161,7 @@ public sealed class FixtureModels
                 "moving_bar" => Shape.MovingBar,
                 "curve_bar" => Shape.CurveBar,
                 "par_bar" => Shape.ParBar,
+                "tube" => Shape.Tube,
                 "strobe" => Shape.Strobe,
                 "blinder" => Shape.Blinder,
                 "laser" => Shape.Laser,
@@ -168,9 +171,11 @@ public sealed class FixtureModels
                 _ => f.Kind == FixtureKind.Head ? Shape.SpotHead : idx.Length > 1 ? Shape.ParBar : Shape.Par,
             };
             if (shape == Shape.Laser) up = Vector3.Normalize(new Vector3(0, 1, 0.15f));
+            if (shape == Shape.Tube && idx.Length == 1 && !hang) across = new(0, 0, 1);   // a one-cell tube stands upright too
             var scale = IsHead(shape) ? HeadScale(f) : 1;
             var length = (float)(f.Length ?? (double)(size?.X ?? 1));
-            var stand = f.Mount == "stand" && f.Truss is null && p.Z > 0.6f;
+            // (an upright tube stands on its own base)
+            var stand = f.Mount == "stand" && f.Truss is null && p.Z > 0.6f && !(shape == Shape.Tube && MathF.Abs(across.Z) > 0.9f);
             _units.Add(new Unit
             {
                 Id = k, Shape = shape, Idx = idx, P = p, Up = up, Across = across, Length = length, Scale = scale, Size = size,
@@ -263,6 +268,7 @@ public sealed class FixtureModels
                 {
                     Shape.BeamHead or Shape.SpotHead or Shape.WashHead or Shape.BeeHead => u.P.Z - (HeadGeometryOf(u).ArmLen + 0.12f * u.Scale),
                     Shape.MovingBar or Shape.CurveBar => u.P.Z - 0.25f,
+                    Shape.Tube => u.P.Z - 0.05f,
                     _ => u.P.Z - 0.2f,
                 };
                 Tripod(m, u.P, bottom, u.Selected ? Pick : u.Hovered ? Lit : StandColor, em);
@@ -315,6 +321,20 @@ public sealed class FixtureModels
                     foreach (var e in new[] { -1f, 1f })   // the U bracket round the sides, its strap over the back
                         m.Box(u.P - u.Up * (s.Z / 2) + b.X * ((s.X / 2 + 0.012f) * e), b, new(0.012f, 0.05f, s.Z * 0.9f), col * 1.2f, emissive: em);
                     m.Box(u.P - u.Up * (s.Z + 0.03f), b, new(s.X + 0.036f, 0.05f, 0.012f), col * 1.2f, emissive: em);
+                    break;
+                }
+                case Shape.Tube:
+                {
+                    // its end caps; standing upright, the round foot it stands on (its cells glow in between, dynamic)
+                    foreach (var e in new[] { -1f, 1f })
+                        m.Cylinder(u.P + u.Across * ((u.Length / 2 + 0.015f) * e), u.Across, radius: TubeR * 1.15f, length: 0.03f,
+                                   col * 1.3f, emissive: em, segments: 10);
+                    if (MathF.Abs(u.Across.Z) > 0.9f)
+                    {
+                        var foot = u.P - new Vector3(0, 0, u.Length / 2 + 0.03f);
+                        m.Cylinder(new(foot.X, foot.Y, MathF.Max(0.008f, foot.Z - 0.004f)), new(0, 0, 1), radius: 0.09f, length: 0.016f, col,
+                                   emissive: em, segments: 16);
+                    }
                     break;
                 }
                 case Shape.Par:
@@ -532,6 +552,19 @@ public sealed class FixtureModels
                         var (dim, lc) = Light(i, frame, hl);
                         var along = Vector3.Dot(_positions[i] - u.P, u.Across);
                         Lens(m, u.P + u.Across * along + u.Up * 0.002f, u.Up, MathF.Min(MathF.Min(0.05f, d * 0.4f), pitch * 0.4f), dim, lc);
+                    }
+                    break;
+                }
+                case Shape.Tube:
+                {
+                    // a frosted stick: each cell a stretch of it, glowing all round in its colour (milky white when dark)
+                    var pitch = u.Length / Math.Max(1, u.Idx.Length);
+                    foreach (var i in u.Idx)
+                    {
+                        var (dim, lc) = Light(i, frame, hl);
+                        var c = u.P + u.Across * Vector3.Dot(_positions[i] - u.P, u.Across);
+                        m.Cylinder(c, u.Across, radius: TubeR, length: pitch * 0.98f, dim > 0.01f ? lc : TubeGlass,
+                                   emissive: dim > 0.01f ? 1.6f * dim + 0.05f : 0, segments: 10, caps: false);
                     }
                     break;
                 }

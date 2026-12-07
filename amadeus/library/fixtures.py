@@ -63,6 +63,29 @@ def effect_light(defn: dict) -> bool:
     return bool(EFFECT_WORDS.search(f"{defn.get('model', '')} {defn.get('name', '')}"))
 
 
+# an LED tube (Astera Titan/Helios/Hyperion, Chauvet Freedom Stick, a pixel tube): a slim stick of light that glows all
+# round, no beam. Standing (on its base on the floor or a stand) it stands upright, its cells stacked from the bottom
+# (head 1) to the top; hung from a truss it lies along it like a batten. The same test in mac RigModel.swift and
+# windows RigModel.cs (FixtureDefinition isTube): the apps draw it as a glowing stick.
+TUBE_WORDS = re.compile(r"\btubes?\b|\bstick\b|titan|helios|hyperion|pavotube", re.I)
+TUBE_SLENDER = 12  # or a pixel fixture at least this many times longer than it is thick
+
+
+def tube(defn: dict) -> bool:
+    """Is this an LED tube: a par or pixel bar its name calls a tube or stick, or a pixel bar that slender?"""
+    if defn.get("kind") not in ("par", "par_bar") or effect_light(defn):
+        return False
+    if TUBE_WORDS.search(f"{defn.get('model', '')} {defn.get('name', '')}"):
+        return True
+    size = sorted(float(v) for v in defn.get("physical", {}).get("size_mm") or [] if v)
+    return defn.get("kind") == "par_bar" and len(size) == 3 and size[2] >= TUBE_SLENDER * size[1]
+
+
+def upright(fx: dict, defn: dict) -> bool:
+    """Does this fixture stand upright: a tube that isn't hung?"""
+    return fx.get("mount", "stand") != "hang" and tube(defn)
+
+
 def party_laser(defn: dict) -> bool:
     """Does the show play a laser in this effect light (the mapper's "Laser" role on one of its channels)?"""
     return any(c["attr"] == PARTY_LASER for m in defn.get("modes", {}).values() for c in m)
@@ -555,24 +578,28 @@ def bar_length_m(fx: dict, defn: dict) -> float:
     if fx.get("length_m"):
         return float(fx["length_m"])
     size = defn.get("physical", {}).get("size_mm")
+    if size and tube(defn):  # a tube's length is its longest side, whichever axis the file put it on
+        return max(size) / 1000
     return size[0] / 1000 if size and size[0] else 1.0
 
 
 def expand(fx: dict, stage_w: float | None = None) -> list[dict]:
     """Rig fixture → elements. Cells of a bar sit along the bar (`offset_m` from its centre, along its own
     axis, which `rot_deg` turns); `x` is the element's stage position as a fraction of the stage width
-    (exact when `stage_w` is given, for ordering otherwise)."""
+    (exact when `stage_w` is given, for ordering otherwise). The cells of an upright tube are stacked above its
+    base (`offset_m` from its middle, upwards): they share its `x`."""
     defn = get(fx["fixture"])
     kind = "inert" if inert(defn) else ELEMENT_KIND.get(defn["kind"], "par")
     hs = heads(defn, fx["mode"])
     n = len(hs)
     length = bar_length_m(fx, defn)
     rot = math.radians(fx.get("rot_deg", 0.0))
+    standing = upright(fx, defn)
     out = []
     for i, h in enumerate(hs):
-        k = n - 1 - i if fx.get("reverse") else i  # "reverse": head 1 is on the audience's right
+        k = n - 1 - i if fx.get("reverse") else i  # "reverse": head 1 is on the audience's right (a tube's top)
         off = 0.0 if n == 1 else -length / 2 + length * (k + 0.5) / n
-        if n == 1:
+        if n == 1 or standing:
             x = fx["x"]
         elif stage_w:
             x = fx["x"] + off * math.cos(rot) / stage_w
@@ -589,6 +616,8 @@ def expand(fx: dict, stage_w: float | None = None) -> list[dict]:
         }
         if n > 1:
             e["offset_m"] = round(off, 4)
+        if standing:  # (geometry.position stacks it above the tube's base)
+            e["upright"], e["length_m"] = True, round(length, 4)
         out.append(e)
     return out
 

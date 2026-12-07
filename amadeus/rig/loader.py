@@ -40,8 +40,8 @@ def load_rig_dict(rig: dict, keep_unplaced: bool = False) -> dict:
         rig["fixtures"] = [f for f in rig["fixtures"] if not f.get(UNPLACED)]
     w = geometry.stage(rig)["width_m"]
     rig["elements"] = [e for f in rig["fixtures"] for e in fxlib.expand(f, w)]
-    up = uplights.uplight_fixtures(rig)  # tilting bars on the floor by a wall: they light up, not with the heads
+    up = uplights.uplight_fixtures(rig)  # tilting bars and pars on the floor by a wall: they light it up, apart
     for e in rig["elements"]:
-        if e["fixture"] in up and e["kind"] == "head":
+        if e["fixture"] in up and e["kind"] in ("head", "par"):
             e["uplight"] = True
     return rig

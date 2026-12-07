@@ -88,7 +88,7 @@ def test_the_tac_is_the_snare_on_its_pattern():
 
 
 def flicker(e: Engine, rig: dict, a) -> int:
-    ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]
+    ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par") and not x.get("uplight")]
     ts = np.arange(0.05, a.duration - 0.1, 1 / FPS)
     tr = np.array([[max(st[i].dimmer, st[i].white) for i in ids] for st in (e.render(float(t))[1] for t in ts)])
     return sum(fast_cycles(c) for c in tr.T)
@@ -105,7 +105,7 @@ def test_reggaeton_plays_boom_tac(dembow_track, path):
     e = Engine(a, plan, rig)
     # two voices, and still no flicker: no more fast on-off cycles than the same track lit as latin
     assert flicker(Engine(a, plan, rig), rig, a) <= flicker(Engine(a, plans["latin"], rig), rig, a)
-    lights = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]
+    lights = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par") and not x.get("uplight")]
     if len(lights) < 2:
         return
     voices = {i: e._voice(body[0], i) for i in lights}
@@ -131,7 +131,11 @@ def _boom_tac_engine(dembow_track):
                   verbose=False)  # fmt: skip
     e = Engine(a, plan, rig)
     d = max((d for d in plan if d.trigger == "dembow"), key=lambda d: d.end - d.start)
-    boom = next(x["id"] for x in rig["elements"] if x["kind"] in ("head", "par") and e._voice(d, x["id"]) == "boom")
+    boom = next(
+        x["id"]
+        for x in rig["elements"]
+        if x["kind"] in ("head", "par") and not x.get("uplight") and e._voice(d, x["id"]) == "boom"
+    )
     return e, d, boom
 
 

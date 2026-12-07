@@ -1,0 +1,130 @@
+{
+  "kind": "par",
+  "manufacturer": "Chauvet DJ",
+  "model": "Freedom H1",
+  "modes": {
+    "12ch": [
+      {
+        "attr": "dimmer"
+      },
+      {
+        "attr": "red"
+      },
+      {
+        "attr": "green"
+      },
+      {
+        "attr": "blue"
+      },
+      {
+        "attr": "amber",
+        "default": 0
+      },
+      {
+        "attr": "white"
+      },
+      {
+        "attr": "uv",
+        "default": 0
+      },
+      {
+        "attr": "strobe",
+        "default": 0,
+        "strobe_range": [
+          11,
+          255
+        ]
+      },
+      {
+        "attr": "color_macros",
+        "default": 0
+      },
+      {
+        "attr": "programs",
+        "default": 0
+      },
+      {
+        "attr": "unknown",
+        "default": 0
+      },
+      {
+        "attr": "dimmer_speed",
+        "default": 0
+      }
+    ],
+    "6ch": [
+      {
+        "attr": "red"
+      },
+      {
+        "attr": "green"
+      },
+      {
+        "attr": "blue"
+      },
+      {
+        "attr": "amber",
+        "default": 0
+      },
+      {
+        "attr": "white"
+      },
+      {
+        "attr": "uv",
+        "default": 0
+      }
+    ],
+    "8ch": [
+      {
+        "attr": "dimmer"
+      },
+      {
+        "attr": "red"
+      },
+      {
+        "attr": "green"
+      },
+      {
+        "attr": "blue"
+      },
+      {
+        "attr": "amber",
+        "default": 0
+      },
+      {
+        "attr": "white"
+      },
+      {
+        "attr": "uv",
+        "default": 0
+      },
+      {
+        "attr": "strobe",
+        "default": 0,
+        "strobe_range": [
+          11,
+          255
+        ]
+      }
+    ]
+  },
+  "ofl": {
+    "categories": [
+      "Color Changer"
+    ],
+    "converter": 6,
+    "key": "chauvet-dj/freedom-h1"
+  },
+  "physical": {
+    "_lumens_note": "estimated from the power (20 lm/W)",
+    "beam_deg": 21,
+    "beam_deg_max": 32,
+    "lumens": 700,
+    "size_mm": [
+      75,
+      139,
+      97
+    ]
+  },
+  "source": "Open Fixture Library (chauvet-dj/freedom-h1), converted automatically: check it once with `amadeus test`"
+}

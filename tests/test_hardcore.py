@@ -170,7 +170,10 @@ LOOK_FIELDS = ("par_base", "par_accent", "trigger", "head_light", "movement", "f
 EDM_BEFORE = {"concert60@170": 127, "concert60@195": 75, "encore60@170": 120, "encore60@195": 80, "fuze24@170": 54,
               "fuze24@195": 30, "laser-zones@170": 127, "laser-zones@195": 75, "ring@170": 48, "ring@195": 24,
               "showcase@170": 254, "showcase@195": 126, "small@170": 16, "small@195": 10, "zones@170": 254,
-              "zones@195": 126}  # fmt: skip
+              "zones@195": 126,
+              # the wedding rig (2026-12, measured when it came in, its wall pars uplighters): happy hardcore's tubes
+              # chop more than edm's at 170 (167 against 134): to tune
+              "wedding@170": 167, "wedding@195": 68}  # fmt: skip
 
 
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)

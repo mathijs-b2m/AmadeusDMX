@@ -690,6 +690,13 @@ function draw() {
       g.addColorStop(1, "rgba(200,220,255,0)");
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
       ctx.fillStyle = `rgba(255,255,255,${0.02 * dim})`; ctx.fillRect(0, 0, cv.width, cv.height);  // the room lights up
+    } else if (fx.body === "tube") {  // an LED tube glows all round, no beam: a soft halo along the cell
+      const p = P(fx.pos);
+      if (p) {
+        const r = Math.max(0.12, 1.5 * (fx.length || 1) / (fx.cells || 1)) * p[3], g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+        g.addColorStop(0, rgb(c, 0.45 * dim)); g.addColorStop(1, rgb(c, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+      }
     } else {
       const d = fx.dir || [0, 0.18, 1], end = beamEnd(fx.pos, d, st);  // up-lighter, slightly towards the crowd
       // the cells of a bar share its light: many small beams, not many full-strength ones
@@ -724,13 +731,18 @@ function draw() {
   // housings of bars (LED bars, moving bars, Sunstrips): one box along the bar, behind its cells
   ctx.globalCompositeOperation = "source-over";
   const bars = {};
-  show.fixtures.forEach(fx => { if (fx.cells > 1) (bars[fx.fixture] ||= []).push(fx); });
+  show.fixtures.forEach(fx => { if (fx.cells > 1 || fx.body === "tube") (bars[fx.fixture] ||= []).push(fx); });
   Object.values(bars).forEach(cells => {
     const f = cells[0], L = f.length || 1, r = (f.rot || 0) * Math.PI / 180;
     const cx = cells.reduce((t, c) => t + c.pos[0], 0) / cells.length, cy = cells.reduce((t, c) => t + c.pos[1], 0) / cells.length;
-    const a = P([cx - Math.cos(r) * L / 2, cy - Math.sin(r) * L / 2, f.pos[2]]), b = P([cx + Math.cos(r) * L / 2, cy + Math.sin(r) * L / 2, f.pos[2]]);
+    const cz = cells.reduce((t, c) => t + c.pos[2], 0) / cells.length;
+    // a standing tube: upright from its base; a bar (or a hung tube): along its rotation
+    const a = f.upright ? P([cx, cy, cz - L / 2]) : P([cx - Math.cos(r) * L / 2, cy - Math.sin(r) * L / 2, f.pos[2]]);
+    const b = f.upright ? P([cx, cy, cz + L / 2]) : P([cx + Math.cos(r) * L / 2, cy + Math.sin(r) * L / 2, f.pos[2]]);
     if (!a || !b) return;
-    ctx.strokeStyle = "#2a2e3a"; ctx.lineCap = "round"; ctx.lineWidth = Math.max(3, 0.14 * (a[3] + b[3]) / 2);
+    const tube = f.body === "tube";  // a slim frosted stick, not a box
+    ctx.strokeStyle = tube ? "#4a4e58" : "#2a2e3a"; ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(tube ? 2 : 3, (tube ? 0.05 : 0.14) * (a[3] + b[3]) / 2);
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineCap = "butt";
   });
 
@@ -756,6 +768,16 @@ function draw() {
       ctx.fillStyle = rgb(c, Math.min(1, dim * 1.2));
       ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.62, 0, 7); ctx.fill();
       for (const x of [-1, 1]) for (const y of [-1, 1]) ctx.fillRect(p[0] + x * s * 1.05 - s * 0.15, p[1] + y * s * 0.45 - s * 0.15, s * 0.3, s * 0.3);
+      return;
+    }
+    if (fx.body === "tube") {  // its stretch of the stick, lit in its colour
+      const L = (fx.length || 1) / (fx.cells || 1) / 2, r = (fx.rot || 0) * Math.PI / 180;
+      const ax = fx.upright ? [0, 0, L] : [Math.cos(r) * L, Math.sin(r) * L, 0];
+      const a = P(fx.pos.map((v, k) => v - ax[k])), b = P(fx.pos.map((v, k) => v + ax[k]));
+      if (!a || !b || dim <= 0.01) return;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = rgb(c, Math.min(1, dim * 1.3)); ctx.lineWidth = Math.max(1.5, 0.045 * p[3]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
       return;
     }
     const size = (fx.cells > 1 ? 0.05 : fx.kind === "head" ? 0.16 : fx.kind === "strobe" ? 0.2 : 0.1) * p[3];

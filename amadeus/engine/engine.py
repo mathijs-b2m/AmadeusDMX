@@ -107,7 +107,10 @@ class Engine(
         self.plan = plan
         self.rig = rig
         self.starts = [d.start for d in plan]
-        self.pars = sorted([e for e in rig["elements"] if e["kind"] == "par"], key=lambda e: e["x"])
+        # (a par on the floor by a wall is a wall uplighter too: engine/uplights.py plays it)
+        self.pars = sorted(
+            [e for e in rig["elements"] if e["kind"] == "par" and not e.get("uplight")], key=lambda e: e["x"]
+        )
         # (a tilting bar on the floor by a wall is no head: it lights up the wall, engine/uplights.py)
         self.heads = sorted(
             [e for e in rig["elements"] if e["kind"] == "head" and not e.get("uplight")], key=lambda e: e["x"]
