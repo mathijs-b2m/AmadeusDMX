@@ -36,6 +36,7 @@ public sealed class NightCard(AppModel model)
     readonly FontIcon _hand = UI.Icon("hand.raised.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly FontIcon _fog = UI.Icon("cloud.fog.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly FontIcon _sparkles = UI.Icon("metronome", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
+    readonly FontIcon _joe = UI.Icon("figure.walk", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly FontIcon _star = UI.Icon("star.circle.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
     readonly TextBlock _clock = UI.Text("", Font.Caption).Secondary();
     readonly TextBlock _countdown = UI.Text("", Font.Title2).Bold();
@@ -51,7 +52,7 @@ public sealed class NightCard(AppModel model)
         {
             Content = UI.HStack(10,
                 _moon,
-                UI.VStack(1, UI.HStack(5, _title, _sparkles, _star, _fog, _hand).Leading(), _clock.Leading()),
+                UI.VStack(1, UI.HStack(5, _title, _sparkles, _star, _joe, _fog, _hand).Leading(), _clock.Leading()),
                 UI.Spacer(8),
                 _countdown,
                 _chevron),
@@ -99,7 +100,7 @@ public sealed class NightCard(AppModel model)
     void Refresh()
     {
         if (Arc is not { } arc || _card is null) return;
-        var shape = $"{_open}|{_knobsOpen}|{arc.On}|{arc.Hazers > 0}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        var shape = $"{_open}|{_knobsOpen}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -133,6 +134,7 @@ public sealed class NightCard(AppModel model)
         _moon.Glyph = Symbols.Glyph(arc.On ? "moon.stars" : "moon.zzz");
         _title.Text = Night.Title(arc);
         _hand.Visible(arc.Manual.Count > 0).Tooltip(Night.HeldHelp(arc));
+        _joe.Visible(arc.UncleJoe == true && arc.Uplighters > 0).Tooltip(L("Uncle Joe: the uplighting stays lit"));
         _fog.Visible(arc.Haze is not null).Tooltip(L("You push the haze"));
         _sparkles.Visible(arc.Lightshow == true).Tooltip(L("Timecode show: every track played from a show written for it"));
         _star.Visible(arc.NamedShow is not null).Tooltip(arc.NamedShow is { } named ? L("Named show: {0}", named.Title) : "");
@@ -170,6 +172,12 @@ public sealed class NightCard(AppModel model)
                     _body.Children.Add(UI.Text(title.ToUpperInvariant(), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
                     foreach (var k in knobs) _body.Children.Add(KnobRow(k));
                 }
+            _body.Children.Add(UI.Divider());
+        }
+        if (arc.Uplighters > 0 && arc.UncleJoe is not null)
+        {
+            _body.Children.Add(UI.Text(L("UPLIGHTING"), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
+            _body.Children.Add(UncleJoeRow());
             _body.Children.Add(UI.Divider());
         }
         if (arc.Hazers > 0)
@@ -316,6 +324,28 @@ public sealed class NightCard(AppModel model)
         var title = UI.Text(L("Named Show"), Font.Callout).Bold();
         return UI.HStack(8, icon, UI.VStack(1, title.Leading(), status.Wrap().Leading()).Grow(), picker)
             .Tooltip(Night.NamedShowHelp);
+    }
+
+    // MARK: Uncle Joe: the wall uplighting never goes dark, all night (engine/uplights.py): nobody walking to the
+    // toilets in a blackout trips over a chair. The uplighters still play the music, by changing colour.
+
+    UIElement UncleJoeRow()
+    {
+        var icon = UI.Icon("figure.walk").Frame(width: 18);
+        var status = UI.Text("", Font.Caption);
+        var toggle = UI.Toggle("", Arc?.UncleJoe == true, v => Send(ArcMessage.UncleJoe(v)));
+        _updates.Add(a =>
+        {
+            var on = a.UncleJoe == true;
+            toggle.SetOn(on);
+            status.Text = on ? L("The uplighting stays lit all night: it plays with colour") : L("The uplighting may go dark with the music");
+            var tint = on ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
+            status.Foreground(tint);
+            icon.Foreground(tint);
+        });
+        var title = UI.Text(L("Uncle Joe"), Font.Callout).Bold();
+        return UI.HStack(8, icon, UI.VStack(1, title.Leading(), status.Wrap().Leading()).Grow(), toggle)
+            .Tooltip(L("Keeps the uplighting round the walls on all night, so a guest walking to the toilets never ends up in the dark. The uplights still move with the music: the rhythm and the variation play as colour, they just never go dim or dark."));
     }
 
     // MARK: the haze push: the hazers at a level for a while (to fill the room), then the room kept that hazy

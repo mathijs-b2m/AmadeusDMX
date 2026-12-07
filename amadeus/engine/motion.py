@@ -225,6 +225,10 @@ DOWN_LOWEST_DEG = -88.0  # a tilt wave played down stays this side of straight d
 RIG_CLEAR_M = 0.5  # a beam passing this close by another head shines into it
 
 
+STAGE_FRONT_M = 1.0  # the stage aim (back at the DJ) only from a standing head at least this far in front of the DJ:
+# from beside or behind them it lights nothing but the floor and the wall behind the booth; it frames them going up
+
+
 LOW_HEAD_M = 1.0  # heads below this over what they stand on (the floor, the deck) aim up and over the crowd
 # instead of down onto it
 
@@ -334,11 +338,22 @@ class MotionMixin:
 
     def _aim_name(self, name: str, j: int) -> str:
         """The director's aim for head j, turned by its truss's aim. A head on the floor can't play up the back wall
-        while beams may not point back (the back guard would bend them down into the floor next to it): it plays up."""
+        while beams may not point back (the back guard would bend them down into the floor next to it): it plays up.
+        Nor does a head standing beside or behind the DJ (totems flanking the booth): aimed back it lights only the
+        wall behind the booth, which nobody watches; its beams go up behind the DJ, framing them. A head hung over
+        the stage still aims back: from up there it lights the stage floor round the DJ."""
         mode = self.truss_aim[j] if getattr(self, "truss_aim", None) else None
         name = TRUSS_AIMS.get(mode, {}).get(name, name)
+        if name != "stage":
+            return name
         low = geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M
-        if name == "stage" and low and self.stage.get("back_guard", True):
+        if low and self.stage.get("back_guard", True):
+            return "sky"
+        dj = getattr(self, "dj_head", None)
+        if dj is None:
+            return name
+        hung = self.head_fx[j][0].get("mount", "hang") == "hang"  # (hung over the stage: a backlight on its floor)
+        if not hung and float(self.head_pos[j][1]) < float(dj[1]) + STAGE_FRONT_M:
             return "sky"
         return name
 

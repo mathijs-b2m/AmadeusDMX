@@ -427,11 +427,15 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     /// The operator's intensity level, 1 … `levels` (2: the show as designed; nil: an engine without levels).
     public var level: Int?
     public var levels: Int?
+    /// Uncle Joe: the uplighting never goes dark (nil: an engine without it).
+    public var uncleJoe: Bool?
+    /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
+    public var uplighters: Int?
 
     enum CodingKeys: String, CodingKey {
         case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
         case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
-        case named, namedShows = "named_shows", level, levels
+        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters
     }
 
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }

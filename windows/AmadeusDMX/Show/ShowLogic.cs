@@ -223,6 +223,7 @@ public static class ArcMessage
     public static Dictionary<string, object> Reset() => Make("reset", true);
     /// The Lightshow on or off: every track played as a show piece.
     public static Dictionary<string, object> Lightshow(bool on) => Make("lightshow", on);
+    public static Dictionary<string, object> UncleJoe(bool on) => Make("uncle_joe", on);
     /// The DJ's named show by its key ("": none, each track in its genre's style).
     public static Dictionary<string, object> Named(string key) => Make("named", key);
     /// The operator's intensity level (1..5; 2: the show as designed).
