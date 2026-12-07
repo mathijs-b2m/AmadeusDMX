@@ -347,6 +347,7 @@ async def run(
                         continue
                     a, _, engine, _ = show
                     engine.colour_variety, engine.drop_strength = arc.colour_variety(), arc.drop_strength()
+                    engine.uncle_joe = arc.uncle_joe  # (the uplighting never dark: engine/uplights.py)
                     pos = locks.setdefault(deck.deck, PhaseLock()).at(deck, now, a.beats, deck.file)
                     bar_beat = deck.bar_beat_at(now + lead)  # the DJ software's bars (djay), for a groove
                     if standin:  # the groove loops on the track's beat grid
@@ -430,6 +431,7 @@ async def run(
                 else:
                     arc.observe(wall)
                 arc.haze(states, engine, t, period)  # the operator's haze push, with or without music
+                arc.joe(states)  # Uncle Joe: the uplighting stays lit, whatever plays (or nothing)
                 if engine is not None:
                     engine._caps(states)  # (again: nothing the night adds may lift a group past its ceiling)
 

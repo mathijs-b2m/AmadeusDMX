@@ -1253,9 +1253,14 @@ class LooksMixin:
         self._accents(d, t, out, accent)
         self._uplight_states(d, t, out)  # (engine/uplights.py: their level is the phrase's, set just below)
         level = d.intensity if getattr(d, "brightness", -1) < 0 else d.brightness
-        master = INTENSITY_MASTER[max(0, min(3, level))] * self.rig["safety"]["master"]
-        for st in out.values():
-            st.dimmer *= master
+        safe = self.rig["safety"]["master"]
+        master = INTENSITY_MASTER[max(0, min(3, level))] * safe
+        joe = set(self.uplight_ids) if getattr(self, "uncle_joe", False) else ()
+        for fid, st in out.items():
+            if fid in joe:  # Uncle Joe: the phrase scales only the run above the uplighting's floor
+                st.dimmer = self._joe_dimmer(st.dimmer, INTENSITY_MASTER[max(0, min(3, level))], safe)
+            else:
+                st.dimmer *= master
         return out
 
     def _star_lights(self) -> list[str]:

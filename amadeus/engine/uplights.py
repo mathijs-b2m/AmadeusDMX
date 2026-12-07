@@ -17,6 +17,10 @@ camera. A par has no motor: it plays the run and its cells, and at the surprise 
 - **move**: only at the night's surprise (`surprise`: a phrase the show arc grants once or twice a night, the
   moment the LED wall counts into; show/arc.py). On its downbeat the steps lean in towards the room, one a beat,
   lit full; four bars later they stand back up, one a beat. Never more: a move seen every drop is no surprise.
+- **Uncle Joe** (the night card's switch, show/arc.py): the uplighting never goes dark, so nobody walking to the
+  toilets in the dark trips. The run keeps playing, as colour: every uplighter rests at JOE_LEVEL in the phrase's
+  base colour, and a step's note lifts it from there towards full in the accent colour. A phrase that would black
+  them out (dark) keeps them at rest.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ LEAN_DEG = 35.0  # the surprise: leaning in this far from straight up …
 EYE_MARGIN_DEG = 3.0  # … never under the eye rule for low heads (audience_min_up_deg) plus this
 SURPRISE_HOLD_BEATS = 16  # leaning for four bars, then back up
 COMET_RELEASE = 1.2  # a comet's cells let go this slowly: a long tail behind the head
+JOE_LEVEL = 0.5  # Uncle Joe: the uplighters never go under this
 
 # A cell's start in a step (in steps after its beat), by pattern: rank is its place along the bar (0 at the stage
 # end, 1 at the back end), j the step's number in the run, k the cell's number along the bar.
@@ -66,6 +71,8 @@ PATTERNS = {
 
 class UplightsMixin:
     """Wall uplighters: light and aim, worked out once per track."""
+
+    uncle_joe = False  # the night card's Uncle Joe: the uplighting stays lit (set by show/live.py from the arc)
 
     def _init_uplights(self, rig: dict, fixtures: dict):
         self.surprise: int | None = None  # the phrase they lean in at (set by the show arc, or the player)
@@ -183,22 +190,36 @@ class UplightsMixin:
             out.append(_ease(min(max((t - t_in) / travel, 0.0), 1.0)) - _ease(min(max((t - t_out) / travel, 0.0), 1.0)))
         return out
 
+    @staticmethod
+    def _joe_dimmer(level: float, intensity: float, safe: float) -> float:
+        """Uncle Joe: an uplighter's level after the phrase's intensity, which scales only the run above the floor
+        (scaled whole, a calm phrase would sink the uplighting under it)."""
+        return safe * (JOE_LEVEL + max(level - JOE_LEVEL, 0.0) * intensity)
+
     def _uplight_states(self, d, t: float, out: dict[str, State]) -> None:
         """The uplighters' states in a look (before its intensity: the phrase sets their level)."""
         if not self.uplight_ids:
             return
-        col = self._colours(d)[0]
+        cols = self._colours(d)
+        col = cols[0]
+        accent = cols[2 % len(cols)]
+        joe = self.uncle_joe
         pattern = self._uplight_pattern(d)
         lean_now, lean_dmx = self._uplight_lean(t), self._uplight_lean(t + DMX_LEAD_S)
         for s, ids in enumerate(self.up_steps):
             for eid in ids:
                 level = max(self._uplight_run(d, t, s, eid, pattern), lean_now[s])  # leaning in: lit full
+                c = col
+                if joe:  # never dark: the run's notes lift the light from its rest and play the accent colour
+                    k = min(level / PEAK_LEVEL, 1.0)
+                    level = JOE_LEVEL + (1.0 - JOE_LEVEL) * k
+                    c = tuple(a + (b - a) * k for a, b in zip(col, accent))
                 pan, up, lean, _ = self.up_aim[eid]
                 out[eid] = State(
                     dimmer=level,
-                    r=col[0],
-                    g=col[1],
-                    b=col[2],
+                    r=c[0],
+                    g=c[1],
+                    b=c[2],
                     pan=pan,
                     tilt=up + (lean - up) * lean_now[s],
                     dmx_pan=pan,

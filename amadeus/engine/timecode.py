@@ -52,6 +52,7 @@ from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
 from amadeus.engine.state import State
+from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.timecode import choreo, pads, tape
@@ -675,6 +676,8 @@ class TimecodeMixin(LightshowMixin):
         ts, env, rgb = wall
         i = min(max(int(t / CALM_WALL_STEP), 0), len(ts) - 1)
         v = float(np.interp(t, ts, env))
+        if self.uncle_joe:  # (the uplighting never dark: engine/uplights.py)
+            v = max(v, JOE_LEVEL)
         for eid in self.uplight_ids:  # (straight up all song: no lean, no run)
             pan, up, _, _ = self.up_aim[eid]
             out[eid] = State(

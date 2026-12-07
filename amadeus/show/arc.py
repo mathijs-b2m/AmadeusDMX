@@ -49,6 +49,7 @@ from amadeus.director.style import NAMED, named_shows
 from amadeus.engine.fog import DEFAULT_CLEAR_S, MIN_GAP_S, OUTDOOR_CLEAR_S, machine
 from amadeus.engine.looks import envelope_release
 from amadeus.engine.state import State
+from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 from amadeus.rig import geometry
@@ -65,6 +66,9 @@ COUNTDOWNS_PER_NIGHT = 2
 COUNTDOWN_GAP = 0.2, 30 * 60.0  # at least a fifth of the night, and at least half an hour
 COUNTDOWN_STAGES = ("peak", "finale")
 COUNTDOWN_AFTER_S = 5 * 60.0  # the peak has run a few minutes: the floor is up before the wall shouts at it
+
+# Uncle Joe (the night card): the uplighters' least light, and their colour before they played one
+JOE_WARM = (1.0, 0.55, 0.2)
 
 # The operator's haze push (a set with hazers): its level for its seconds, then the room held that hazy.
 HAZE_PUSH_S = 5.0, 600.0  # the operator's haze push: this long at least and at most
@@ -561,6 +565,8 @@ class ShowArc:
         self.lightshow = False  # the operator's show piece: every track played by the lightshow program
         self.named = ""  # the DJ's named show (director/style.py, NAMED): every track lit in it ("": none)
         self.level = DEFAULT_LEVEL  # the operator's intensity level (LEVELS): how hard the show plays
+        self.uncle_joe = False  # the uplighting never goes dark (engine/uplights.py; joe() here, whatever plays)
+        self.joe_colour: dict[str, tuple[float, float, float]] = {}  # each uplighter's last colour
         self.fast = self.slow = None  # heat, followed quickly and slowly
         self.bpm_fast = self.bpm_slow = None
         self.bpm_base: float | None = None  # the warm-up's tempo
@@ -637,6 +643,7 @@ class ShowArc:
             if e["kind"] == "smoke":
                 m = machine(e["id"], fxlib.get(by_fixture[e["fixture"]]["fixture"]))
                 (self.hazers if m.haze else self.foggers).add(e["id"])
+        self.uplighters = [e["id"] for e in els if e.get("uplight")]
         self.fog_credit = {eid: 0.0 for eid in self.foggers}
         self.fog_open = {eid: False for eid in self.foggers}
         self.fog_was = {eid: 0.0 for eid in self.foggers}
@@ -1187,6 +1194,24 @@ class ShowArc:
         every = self.push.get("every") or burst * self.clear_s / seconds
         return burst, max(every, burst + MIN_GAP_S)
 
+    def joe(self, states: dict) -> None:
+        """Uncle Joe: whatever plays (a drop's blackout, between tracks, no music at all), every uplighter stays lit
+        at least at JOE_LEVEL, steady, in the last colour it played (warm white before it played one)."""
+        if not self.uncle_joe:
+            return
+        for eid in self.uplighters:
+            s = states.get(eid)
+            if s is None:
+                continue
+            rgb = (s.r, s.g, s.b)
+            if s.lit > 0.05 and max(rgb) > 0.05:
+                self.joe_colour[eid] = rgb
+            if s.lit < JOE_LEVEL or s.strobe_hz > 0:
+                s.strobe_hz, s.gate = 0.0, 1.0
+                s.dimmer = max(s.dimmer, JOE_LEVEL)
+                if max(rgb) <= 0.05:
+                    s.r, s.g, s.b = self.joe_colour.get(eid, JOE_WARM)
+
     def haze_status(self) -> dict | None:
         if self.push is None:
             return None
@@ -1204,7 +1229,8 @@ class ShowArc:
         reset: true (end the night: stand by again), enabled: bool,
         haze: {level: 0..1, seconds, every} (push the hazers, then keep the room that hazy: a burst every `every` s)
         | "auto" (back to the show), lightshow: bool (every track played as a show piece), named: a named show's key
-        | "" (the DJ's fixed style for the set, or none), level: the operator's intensity level (LEVELS)."""
+        | "" (the DJ's fixed style for the set, or none), level: the operator's intensity level (LEVELS),
+        uncle_joe: bool (the uplighting never goes dark)."""
         now = time.time() if now is None else now
         haze = msg.get("haze")
         if isinstance(haze, dict):
@@ -1248,6 +1274,9 @@ class ShowArc:
         if "named" in msg and (msg["named"] or "") in (*NAMED, ""):
             self.named = msg["named"] or ""
             print(f"  ☾ show arc: named show {NAMED[self.named].title if self.named else 'off'}", flush=True)
+        if "uncle_joe" in msg:
+            self.uncle_joe = bool(msg["uncle_joe"])
+            print(f"  ☾ show arc: Uncle Joe {'on: the uplighting stays lit' if self.uncle_joe else 'off'}", flush=True)
         if "level" in msg:
             try:
                 level = int(msg["level"])
@@ -1293,6 +1322,8 @@ class ShowArc:
             "named_shows": named_shows(),
             "level": self.level,
             "levels": len(LEVELS),
+            "uncle_joe": self.uncle_joe,
+            "uplighters": len(self.uplighters),
         }
 
     # ------------------------------------------------------------ remembered between engine starts
@@ -1316,6 +1347,7 @@ class ShowArc:
             "lightshow": self.lightshow,
             "named": self.named,
             "level": self.level,
+            "uncle_joe": self.uncle_joe,
             "revealed": sorted(getattr(self, "revealed", ())),
             "countdowns": self.countdowns,
             "heat": [self.fast, self.slow],
@@ -1340,6 +1372,7 @@ class ShowArc:
         self.manual = {k: float(v) for k, v in (d.get("manual") or {}).items() if k in KNOBS}
         self.locked = bool(d.get("locked", False))
         self.level = d.get("level") if d.get("level") in LEVELS else DEFAULT_LEVEL  # (the operator's: it stays)
+        self.uncle_joe = bool(d.get("uncle_joe", False))  # (a safety setting: it stays, night after night)
         recent = now - float(d.get("seen") or 0) <= NEW_NIGHT_AFTER_S
         if recent:
             self.seen = float(d["seen"])

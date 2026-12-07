@@ -613,6 +613,10 @@ public sealed record ArcStatus
     /// The operator's intensity level, 1 … `Levels` (2: the show as designed; null: an engine without levels).
     public int? Level { get; init; }
     public int? Levels { get; init; }
+    /// Uncle Joe: the uplighting never goes dark (null: an engine without it).
+    public bool? UncleJoe { get; init; }
+    /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
+    public int? Uplighters { get; init; }
 
     public string StageName => Stages.FirstOrDefault(s => s.Count > 0 && s[0] == Stage) is { Count: > 0 } s ? s[^1] : Stage;
     public double? Remaining => Elapsed is { } e ? Length - e : null;
@@ -641,6 +645,7 @@ public sealed record ArcStatus
             Lightshow = J.Val(c, "lightshow", J.Bool),
             Named = J.Ref(c, "named", J.String), NamedShows = J.Ref(c, "named_shows", J.ArrayOf(AmadeusKit.NamedShow.From)),
             Level = J.Val(c, "level", J.Int), Levels = J.Val(c, "levels", J.Int),
+            UncleJoe = J.Val(c, "uncle_joe", J.Bool), Uplighters = J.Val(c, "uplighters", J.Int),
         };
     }
 
@@ -654,6 +659,7 @@ public sealed record ArcStatus
         && Manual.SequenceEqual(o.Manual) && Groups == o.Groups && Playing == o.Playing
         && MovementLevel == o.MovementLevel && Hold == o.Hold && Hazers == o.Hazers && Equals(Haze, o.Haze)
         && Lightshow == o.Lightshow && Named == o.Named && Level == o.Level && Levels == o.Levels
+        && UncleJoe == o.UncleJoe && Uplighters == o.Uplighters
         && (NamedShows is null ? o.NamedShows is null : o.NamedShows is not null && NamedShows.SequenceEqual(o.NamedShows));
 
     public override int GetHashCode() => HashCode.Combine(Stage, Heat, Elapsed, Manual.Count, Values.Count);

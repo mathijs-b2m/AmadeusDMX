@@ -40,6 +40,7 @@ from amadeus.engine.state import State
 from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.timecode import TimecodeMixin
 from amadeus.engine.timing import TimingMixin, _ease, note_env, pick_stabs
+from amadeus.engine.tubes import TubesMixin
 from amadeus.engine.uplights import UplightsMixin
 from amadeus.engine.wheels import WheelsMixin
 from amadeus.engine.zoom import ZoomMixin
@@ -82,6 +83,7 @@ class Engine(
     ZoomMixin,
     WheelsMixin,
     UplightsMixin,
+    TubesMixin,
     BarRowMixin,
     LeadMixin,
     CapsMixin,
@@ -248,6 +250,7 @@ class Engine(
         self._init_blinders(rig)
         self._init_party_lasers(rig)
         self._init_uplights(rig, fixtures)
+        self._init_tubes(rig, fixtures)
         self._init_lead(rig)  # the rig's main character: the plan told around its heads (lead.py)
         self._init_caps(rig)  # each group's ceiling, set by eye (rig/group_settings.py)
         self.program = program_of(analysis, plan)
@@ -354,6 +357,7 @@ class Engine(
         self._kick_return(t, states, skip=dark)
         self._drop_moment(t, states)
         states.update(up)  # the wall uplighters keep to their run: no roll, kick return or drop flash lights them
+        self._tubes(d, t, states)  # LED tubes: the look's light spread along their cells (engine/tubes.py)
         self._party_lasers(i, d, states)
         self._caps(states)  # each group under the ceiling set for it on the rig
         return i, self._finish(states, t, peek)

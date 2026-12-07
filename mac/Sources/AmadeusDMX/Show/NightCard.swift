@@ -79,6 +79,11 @@ struct NightCard: View {
                     }
                     Divider()
                 }
+                if (arc.uplighters ?? 0) > 0, let joe = arc.uncleJoe {
+                    Text("UPLIGHTING").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
+                    UncleJoeRow(on: joe, send: send)
+                    Divider()
+                }
                 if (arc.hazers ?? 0) > 0 {
                     Text("HAZE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
                     HazeRow(haze: arc.haze, send: send)
@@ -103,6 +108,10 @@ struct NightCard: View {
                         if let show = arc.namedShow {
                             Image(systemName: "star.circle.fill").font(.caption).foregroundStyle(.orange)
                                 .help("Named show: \(show.title)")
+                        }
+                        if arc.uncleJoe == true && (arc.uplighters ?? 0) > 0 {
+                            Image(systemName: "figure.walk").font(.caption).foregroundStyle(.orange)
+                                .help("Uncle Joe: the uplighting stays lit")
                         }
                         if arc.haze != nil {
                             Image(systemName: "cloud.fog.fill").font(.caption).foregroundStyle(.orange)
@@ -243,6 +252,28 @@ private struct TimecodeRow: View {
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .help("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.")
+    }
+}
+
+/// Uncle Joe: the wall uplighting never goes dark, all night (engine/uplights.py): nobody walking to the toilets in a
+/// blackout trips over a chair. The uplighters still play the music, by changing colour: they only can't go dim.
+private struct UncleJoeRow: View {
+    let on: Bool
+    let send: ([String: Any]) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "figure.walk").frame(width: 18).foregroundStyle(on ? Color.orange : Color.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Uncle Joe").font(.callout.weight(.semibold))
+                Text(on ? "The uplighting stays lit all night: it plays with colour" : "The uplighting may go dark with the music")
+                    .font(.caption).foregroundStyle(on ? Color.orange : Color.secondary)
+            }
+            Spacer()
+            Toggle("Uncle Joe", isOn: Binding(get: { on }, set: { send(["uncle_joe": $0]) }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+        .help("Keeps the uplighting round the walls on all night, so a guest walking to the toilets never ends up in the dark. The uplights still move with the music: the rhythm and the variation play as colour, they just never go dim or dark.")
     }
 }
 
