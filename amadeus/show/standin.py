@@ -1,10 +1,11 @@
 """A stand-in show for a track that plays before it is prepared: a steady groove on the deck's tempo.
 
-A track loaded late (or a streamed track whose copy is still on its way) can start playing before even its first
-analysis is done. Instead of dark lights, the deck plays a simple show built from what the DJ software already
-knows: the tempo. No audio is read. It is a plain groove (kick on every beat, 8-bar phrases, no
-drops), planned by the rule director for the rig like any other show, so the lights land on the beat and the
-heads move. As soon as the track's own show is ready, the deck switches to it (live.py crossfades).
+A track loaded late (a streamed track whose copy is on its way, or none was found) can start playing before even
+its first analysis is done. Instead of dark lights, the deck plays a simple show built from what the DJ software
+already knows: the tempo (else the one the night last played at). No audio is read. It is a plain groove (kick on
+every beat, 8-bar phrases, no drops), planned by the rule director for the rig like any other show, so the lights
+land on the beat and the heads move. As soon as the track's own show is ready, the deck switches to it (live.py
+crossfades).
 """
 
 from __future__ import annotations
@@ -22,18 +23,46 @@ BARS = 8  # per phrase
 DEFAULT_BPM = 120.0  # the DJ software doesn't say the tempo (rare)
 LOOP_PHRASES = 4  # the groove repeats after this many phrases
 
+# What the groove plays as, when the DJ software says which part of the track plays (djay Pro 6's OSC: its own
+# sections). A song part makes the rule director pick that section's looks (rules.PART_SECTION); the rest is how
+# loud, how much low end and kick, so the engine's triggers feel it too. "groove": nothing said.
+KINDS = {  # kind: (part, loudness %, low end %, kick strength, snares per beat, snare trend, drop score)
+    "groove": ("", 60, 65, 1.0, 0.5, 0.0, 0.0),
+    "intro": ("intro", 35, 40, 0.6, 0.3, 0.0, 0.0),
+    "verse": ("verse", 50, 55, 0.9, 0.5, 0.0, 0.0),
+    "buildup": ("prechorus", 65, 50, 0.7, 2.0, 0.8, 0.0),
+    "chorus": ("chorus", 75, 70, 1.0, 0.5, 0.0, 0.0),
+    "drop": ("drop", 88, 88, 1.0, 0.5, 0.0, 1.0),
+    "breakdown": ("", 45, 15, 0.0, 0.0, 0.0, 0.0),  # no kick: the rule director hears a breakdown
+    "outro": ("outro", 40, 45, 0.6, 0.3, 0.0, 0.0),
+}
+DJAY_KINDS = {  # djay's section names (lower case, no dash or space) → kind
+    "trim": "intro", "intro": "intro", "verse": "verse", "prechorus": "buildup", "buildup": "buildup",
+    "chorus": "chorus", "drop": "drop", "breakdown": "breakdown", "groove": "groove", "outro": "outro",
+}  # fmt: skip
 
-def track_bpm(deck) -> float:
-    """The track's own tempo (positions are in track seconds, so the grid uses the unpitched tempo)."""
+
+def kind_of(section: str) -> str:
+    """The groove's kind for a section as the DJ software names it ("Pre-Chorus", "Drop"); unknown: "groove"."""
+    return DJAY_KINDS.get("".join(c for c in (section or "").lower() if c.isalpha()), "groove")
+
+
+def track_bpm(deck, last: float = 0.0) -> float:
+    """The track's own tempo (positions are in track seconds, so the grid uses the unpitched tempo). Not known
+    (the DJ software doesn't say, no copy of a streamed track): the tempo the night last played at, as a DJ mixes
+    in near it."""
     if deck.bpm0 > 1:
         return deck.bpm0
     if deck.bpm > 1:
         return deck.bpm / (deck.speed or 1.0)
-    return DEFAULT_BPM
+    return last if last > 1 else DEFAULT_BPM
 
 
-def groove_analysis(bpm: float, duration: float) -> Analysis:
-    """An analysis of a steady groove: beats from 0 at `bpm`, a kick on every beat, every phrase alike."""
+def groove_analysis(bpm: float, duration: float, kind: str = "groove") -> Analysis:
+    """An analysis of a steady groove: beats from 0 at `bpm`, a kick on every beat, every phrase alike; `kind`
+    (KINDS) makes every phrase that part of a track."""
+    part, loud, low, kick, snares, trend, drop = KINDS.get(kind, KINDS["groove"])
+    gain = (loud - 60) / 10  # dB louder or softer than the plain groove
     beat = 60.0 / bpm
     n_beats = max(round(duration / beat), BARS * 4)
     duration = n_beats * beat
@@ -43,11 +72,11 @@ def groove_analysis(bpm: float, duration: float) -> Analysis:
     downbeats = np.arange(0, n_beats, 4)
     pulse = np.exp(-(t % beat) / 0.08)  # the kick: band energy jumps on the beat and decays
     bands = {
-        "sub": -30 + 8 * pulse,
-        "bass": -28 + 7 * pulse,
-        "mid": np.full(n, -24.0) + 0.5 * np.sin(t),  # a little life, so band_norm isn't flat
-        "high": -30 + 2 * ((t % (beat / 2)) < 0.03),
-        "air": np.full(n, -40.0) + 0.5 * np.cos(t),
+        "sub": -30 + gain + (low - 65) / 5 + 8 * kick * pulse + 0.5 * np.sin(1.3 * t),
+        "bass": -28 + gain + (low - 65) / 5 + 7 * kick * pulse + 0.5 * np.cos(1.1 * t),
+        "mid": np.full(n, -24.0 + gain) + 0.5 * np.sin(t),  # a little life, so band_norm isn't flat
+        "high": -30 + gain + 2 * ((t % (beat / 2)) < 0.03),
+        "air": np.full(n, -40.0 + gain) + 0.5 * np.cos(t),
     }
     bands = {k: v.astype(np.float32) for k, v in bands.items()}
     eighths = np.sort(np.concatenate([beats, beats + beat / 2]))
@@ -55,9 +84,11 @@ def groove_analysis(bpm: float, duration: float) -> Analysis:
     def events(times, strength):
         return np.asarray(times, float), np.full(len(times), strength, np.float32)
 
+    rolls = np.sort(np.concatenate([eighths, eighths + beat / 4]))  # a buildup's snare roll: sixteenths
+    snare_times = {0.0: [], 0.3: beats[3::4], 0.5: beats[1::2], 2.0: rolls}
     onsets = {
-        "kick": events(beats, 1.0),
-        "snare": events(beats[1::2], 0.6),
+        "kick": events(beats if kick else [], kick),
+        "snare": events(snare_times.get(snares, beats[1::2]), 0.6),
         "hat": events(eighths, 0.4),
         "accent": events(beats[downbeats], 0.7),
         "lead": events([], 0.0),
@@ -70,16 +101,18 @@ def groove_analysis(bpm: float, duration: float) -> Analysis:
             end=round(min((i + 1) * step, duration), 3),
             bars=BARS,
             bpm=bpm,
-            loudness_pct=60,
-            loudness_slope_db=0.0,
-            low_pct=65,
+            loudness_pct=loud,
+            loudness_slope_db=3.0 if trend else 0.0,
+            low_pct=low,
             mid_pct=55,
             high_pct=50,
-            kick_ratio=1.0,
+            kick_ratio=1.0 if kick else 0.1,
             hat_density=2.0,
-            snare_density=0.5,
-            snare_trend=0.0,
+            snare_density=snares,
+            snare_trend=trend,
             brightness_trend=0.0,
+            drop_score=drop if i == 0 else 0.0,  # a drop hits once, then carries on (rules: after a drop)
+            part=part,
         )
         for i in range(int(np.ceil(n_beats / (BARS * 4))))
     ]
@@ -98,14 +131,16 @@ def groove_analysis(bpm: float, duration: float) -> Analysis:
     )
 
 
-def build(rig: dict, bpm: float, duration: float, style_genre: str = "", real_output: bool = False) -> tuple:
+def build(
+    rig: dict, bpm: float, duration: float, style_genre: str = "", real_output: bool = False, kind: str = "groove"
+) -> tuple:
     """(analysis, plan, engine, NAME): the stand-in show, in the same form as TrackShows' shows."""
     from amadeus.director import RuleDirector, direct
     from amadeus.director.style import style_for
     from amadeus.engine import Engine
     from amadeus.rig.groups import has_smoke, head_groups, laser_list
 
-    a = groove_analysis(bpm, duration)
+    a = groove_analysis(bpm, duration, kind)
     style = style_for(style_genre) if style_genre else None
     a.style = style.genre if style else ""
     d = RuleDirector(
@@ -128,40 +163,61 @@ class StandIns:
 
     A stand-in is a short groove (LOOP_PHRASES phrases) played round and round: the loop is a whole number of
     phrases on the beat grid, so wrapping keeps the beat, and it builds in a fraction of a second whatever the
-    track's length."""
+    track's length. When the DJ software says which part of the track plays (djay: Buildup, Drop, Breakdown …), the
+    groove plays as that part (KINDS); the part it says comes next is built ahead."""
 
     def __init__(self, rig: dict, real_output: bool = False, style_genre=lambda: ""):
         self.rig, self.real_output, self.style_genre = rig, real_output, style_genre
-        self.shows: dict[tuple, tuple] = {}  # (deck, bpm, the set's style) → show (an engine per deck: it keeps state)
+        self.shows: dict[tuple, tuple] = {}  # (deck, bpm, style, kind) → show (an engine per deck: it keeps state)
+        self.playing: dict[int, tuple] = {}  # deck → (kind, show) it last got: kept while the next kind builds
         self.building: set[tuple] = set()
         self.said: set[tuple] = set()  # (deck, file, bpm) already logged
+        self.last_bpm = 0.0  # the tempo the night last played at: for a track whose own tempo nobody knows
         self.lock = threading.Lock()
 
     def get(self, deck):
         """The stand-in show for this deck's tempo (None while it is being built). Ask early, as soon as an
         unprepared track is on a deck, so it is there when the DJ presses play."""
-        bpm = round(track_bpm(deck), 1)
-        key = (deck.deck, bpm, self.style_genre())
+        bpm, style = round(track_bpm(deck, self.last_bpm), 1), self.style_genre()
+        kind, after = kind_of(getattr(deck, "section", "")), kind_of(getattr(deck, "upcoming", ""))
         with self.lock:
-            show = self.shows.get(key)
-            if show is None and key not in self.building:
-                self.building.add(key)
-                threading.Thread(target=self._build, args=(key,), daemon=True).start()
+            for k in dict.fromkeys((kind, "groove", after)):  # its part; a plain groove first-aid; the next part
+                key = (deck.deck, bpm, style, k)
+                if key not in self.shows and key not in self.building:
+                    self.building.add(key)
+                    threading.Thread(target=self._build, args=(key,), daemon=True).start()
+            show = self.shows.get((deck.deck, bpm, style, kind))
+            was = self.playing.get(deck.deck)
+            if show is None and was and was[1][0].bpm == bpm:
+                show = was[1]  # the part before plays on while this one builds
+            elif show is None:
+                show = self.shows.get((deck.deck, bpm, style, "groove"))
+            if show is not None:
+                if was and was[1] is not show and kind != "groove" and deck.play:
+                    print(f"  ♩ deck {deck.deck}: {deck.section} by the DJ software: the groove plays a {kind}")
+                self.playing[deck.deck] = (kind, show)
         if show is not None and deck.play and (deck.deck, deck.file, bpm) not in self.said:
             self.said.add((deck.deck, deck.file, bpm))
-            name = Path(deck.file).name if deck.file else f"deck {deck.deck}"
-            print(f"  ♩ {name}: not prepared yet, a groove on its {bpm:.1f} BPM meanwhile", flush=True)
+            title = f"{deck.artist} – {deck.title}".strip(" –")
+            name = Path(deck.file).name if deck.file else title or f"deck {deck.deck}"
+            why = "no copy to light it from" if deck.copy == "failed" else "not prepared yet"
+            print(f"  ♩ {name}: {why}, a groove on its {bpm:.1f} BPM meanwhile", flush=True)
         return show
 
     @staticmethod
-    def position(show, pos: float) -> float:
-        """Where in the looped groove a track position falls."""
+    def position(show, pos: float, bar_beat: float | None = None) -> float:
+        """Where in the looped groove a track position falls. `bar_beat`: how many beats into its bar the track is
+        (0..4), when the DJ software says (djay's beat grid): the groove's bars then fall on the track's."""
+        if bar_beat is not None:
+            beat = 60.0 / show[0].bpm
+            b = max(pos, 0.0) / beat
+            pos = (round((b - bar_beat) / 4) * 4 + bar_beat) * beat
         return min(max(pos, 0.0) % show[0].duration, show[0].duration - 0.05)
 
     def _build(self, key: tuple):
-        _, bpm, style = key
+        _, bpm, style, kind = key
         try:
-            show = build(self.rig, bpm, LOOP_PHRASES * BARS * 4 * 60.0 / bpm, style, self.real_output)
+            show = build(self.rig, bpm, LOOP_PHRASES * BARS * 4 * 60.0 / bpm, style, self.real_output, kind)
             with self.lock:
                 self.shows[key] = show
         except BaseException as e:  # noqa: BLE001 - a stand-in must never stop the show

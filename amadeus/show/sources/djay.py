@@ -91,6 +91,7 @@ LATE_S = 0.15  # a label is at most this late (djay redraws ~10× a second, plus
 OFF = "dark (to light it: Settings ▸ Integrations ▸ Streamed tracks, or --opt streamed=1)"
 NO_YTDLP = "dark (yt-dlp isn't installed: Settings ▸ General ▸ Optional packs, or pip install -e '.[streamed]')"
 KEEP = 8  # ticks to keep: the least late of them anchors the playhead
+TRACKS_S = 0.2  # look up the decks' tracks this often (their own thread)
 SCAN_S = 2.0  # look for djay's controls again this often (tracks load, decks are added)
 
 
@@ -502,13 +503,30 @@ class Djay(Source):
         self.running = True
         self.window.scan()
         threading.Thread(target=self._scan, daemon=True).start()
-        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._run, daemon=True, name="djay-playhead").start()
+        threading.Thread(target=self._tracks, daemon=True, name="djay-tracks").start()
 
     def _scan(self):  # finding the controls takes ~0.1 s: never in the way of the playhead
         self.window.attach()
         while self.running:
             time.sleep(SCAN_S if self.window.controls else 5.0 if self._osc_on() else 0.5)
             self.window.scan()
+
+    def _tracks(self):
+        """Which track each deck has: djay's library, the music folders, a streamed track's copy. Its own thread:
+        a slow lookup (the library read again, a busy computer, djay's window not answering) must never hold up
+        the playhead, or the show takes djay for silent and the lights go dark."""
+        self.window.attach()
+        while self.running:
+            now = time.monotonic()
+            try:
+                if self._osc_on(now):
+                    self._osc_slow(now)
+                elif self.window.controls:
+                    self._window_tracks()
+            except Exception as e:  # noqa: BLE001 - a lookup that fails must not stop the next ones
+                print(f"  ⚠ djay: looking up a deck's track: {e}", flush=True)
+            time.sleep(TRACKS_S)
 
     def _run(self):
         self.window.attach()
@@ -517,9 +535,6 @@ class Djay(Source):
             now = time.monotonic()
             if self._osc_on(now):  # djay sends its decks itself: nothing to read off its window
                 self._switch(True)
-                if now - slow > 0.2:
-                    slow = now
-                    self._osc_slow(now)
                 if now - sent >= 0.02:
                     sent = now
                     self._osc_reading(now)
@@ -529,7 +544,7 @@ class Djay(Source):
             if not self.window.controls:  # djay isn't running (yet)
                 time.sleep(0.2)
                 continue
-            if now - slow > 0.2:  # what changes slowly: track, tempo, faders
+            if now - slow > 0.2:  # what changes slowly: tempo, faders (the track: _tracks)
                 slow = now
                 self._slow(now)
             for n in self.window.decks():  # what must be on time: the playhead
@@ -601,19 +616,23 @@ class Djay(Source):
         readings = []
         xfader = self.osc.crossfader if self.osc.crossfader is not None else 0.5
         for n, d in sorted(self.osc.decks.items()):
-            info = self.info.get(n)
-            if d.loaded is False or not info or not info.get("title"):
+            info = self.info.get(n) or {}
+            if d.loaded is False or not (info.get("title") or d.title):
                 continue
-            if d.title is not None and d.title != info["title"]:
-                continue  # a new track: its file is looked up first
+            if d.title is not None and d.title != info.get("title"):  # a new track, its file still looked up:
+                info = {"title": d.title, "artist": d.artist or "", "file": "", "length": d.duration}  # lit meanwhile
             play = d.play(now)
-            bpm, speed = d.bpm, d.speed
+            stream = info.get("stream")
+            own = d.song_bpm or getattr(stream, "bpm", 0.0)  # djay's tempo, else its library's
+            speed = d.bpm / own if d.bpm > 1 and own > 1 else 1.0
+            bpm = d.bpm or own
             readings.append(
                 Deck(
-                    n, info["file"], d.pos(now), info["length"] or d.duration, play, bpm, bpm / speed if bpm else 0.0,
+                    n, info["file"], d.pos(now), info["length"] or d.duration, play, bpm, own or bpm,
                     d.line * d.external * gain(n, xfader), now, info["title"], info["artist"],
                     rate=speed if play else 0.0,
-                    stream=info["stream"].service if info.get("stream") else "", copy=info.get("copy", ""),
+                    stream=stream.service if stream else "", copy=info.get("copy", ""),
+                    section=d.section, upcoming=d.upcoming, bar_beat=d.bar_beat(now),
                 )
             )  # fmt: skip
         self.received(readings, now=now)
@@ -624,13 +643,18 @@ class Djay(Source):
         if x is not None:
             self.xfader = x
         for n in w.decks():
-            title, artist = w.value(label(TITLE, n)) or "", w.value(label(ARTIST, n)) or ""
-            info = self._track(n, title, artist, lambda n=n, title=title, artist=artist: self._guess(n, title, artist))
+            info = self.info.setdefault(n, {})
             info["vol"] = percent(w.value(label(VOLUME, n)))
             tempo = percent(w.value(label(TEMPO, n))) or 0.0
             info["bpm"] = w.bpm(n)
             info["sync"] = w.value(label(SYNC, n)) == ACTIVE
             self.heads.setdefault(n, Playhead()).set_speed(1.0 + tempo, now)
+
+    def _window_tracks(self):
+        w = self.window
+        for n in w.decks():
+            title, artist = w.value(label(TITLE, n)) or "", w.value(label(ARTIST, n)) or ""
+            self._track(n, title, artist, lambda n=n, title=title, artist=artist: self._guess(n, title, artist))
 
     def _clock(self, n: int) -> float | None:
         """Deck n's playhead as its clock says: djay 5's elapsed time, or djay 6's clock (either way round)."""
@@ -665,7 +689,7 @@ class Djay(Source):
             if not info or not info.get("title"):
                 continue
             vol = (info["vol"] if info.get("vol") is not None else 1.0) * gain(n, self.xfader)
-            bpm = info.get("bpm", 0.0)
+            bpm = info.get("bpm") or getattr(info.get("stream"), "bpm", 0.0)  # the window's, else its library's
             phase = None  # on SYNC, at Link's tempo: the deck's beats are Link's beats
             if self.link and head.play and info.get("sync") and self.link.peers and abs(self.link.tempo - bpm) < 0.1:
                 phase = self.link.phase()

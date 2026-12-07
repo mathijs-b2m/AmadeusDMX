@@ -38,12 +38,21 @@ class Deck:
     stream: str = ""  # the service the DJ software streams this track from ("spotify"), "" for a local file
     copy: str = ""  # a streamed track's local copy: "running" (being fetched), "done", "failed"
     stream_info: object = None  # a streamed track: what the DJ software knows of it (streamed.Stream)
+    section: str = ""  # the part of the track playing, as the DJ software names it (djay: "Buildup", "Drop" …)
+    upcoming: str = ""  # the part it says comes next
+    bar_beat: float | None = None  # beats into the bar (0..4) at `received`, by the DJ software's beat grid
 
     def now(self, t: float) -> float:
         """Track position right now: last reported position + time since, at the current playback speed."""
         if not self.play:
             return self.pos
         return self.pos + (t - self.received) * self.speed
+
+    def bar_beat_at(self, t: float) -> float | None:
+        """Beats into the bar right now (the DJ software's grid), or None."""
+        if self.bar_beat is None:
+            return None
+        return (self.bar_beat + ((t - self.received) * self.bpm / 60.0 if self.play and self.bpm else 0.0)) % 4.0
 
     def phase_at(self, t: float) -> float | None:
         if self.phase is None:

@@ -6,6 +6,8 @@ import struct
 import threading
 import time
 
+import pytest
+
 from amadeus.show.sources.djay_osc import MOVED_S, Clock, Osc, message, parse, text
 
 
@@ -183,3 +185,83 @@ def test_mid_set_the_title_comes_from_the_window_and_djay_is_asked(monkeypatch):
     d._osc_slow(0.18)
     d._osc_reading(0.18)
     assert asked and d.decks[1].title == "MATADORA" and d.decks[1].play
+
+
+def test_a_new_track_is_lit_while_its_file_is_looked_up(monkeypatch):
+    from amadeus.show.sources import djay as djay_module
+
+    monkeypatch.setattr(djay_module, "length_of", lambda f: 144.0)
+    osc = Osc(listen=False)
+    d = make_djay(osc)
+    for addr, v in [
+        ("/djay/turntable1/song/title", "MATADORA"), ("/djay/turntable1/song/artist", "KAROL G"),
+        ("/djay/turntable1/song/duration", 144.65), ("/djay/turntable1/song/bpm", 89.0),
+        ("/djay/turntable1/song/loaded", 1), ("/djay/turntable1/playback/playing", 1),
+    ]:  # fmt: skip
+        osc.handle(addr, [v], 0.0)
+    for i in range(10):
+        osc.handle("/djay/turntable1/playback/time", [5.0 + i * 0.02], i * 0.02)
+    d._osc_reading(0.18)  # its track not looked up yet (_tracks runs on its own thread)
+    deck = d.decks[1]
+    assert deck.file == "" and deck.title == "MATADORA" and deck.play and deck.bpm0 == 89.0  # the stand-in's tempo
+
+
+def test_a_slow_lookup_never_holds_up_the_playhead(monkeypatch):
+    """A library read that hangs (a busy computer, djay's window not answering) must not stop the readings: the
+    show would take djay for silent and go dark."""
+    import time
+
+    from amadeus.show.sources import djay as djay_module
+
+    monkeypatch.setattr(djay_module, "length_of", lambda f: 144.0)
+    osc = Osc(listen=False)
+    d = make_djay(osc)
+    hang = threading.Event()
+
+    class SlowLibrary:
+        def find(self, title, artist):
+            hang.wait(5.0)
+            return ""
+
+    d.library, d.running, d.period = SlowLibrary(), True, 0.005
+    for addr, v in [("/djay/turntable1/song/title", "MATADORA"), ("/djay/turntable1/song/loaded", 1),
+                    ("/djay/turntable1/playback/playing", 1)]:  # fmt: skip
+        osc.handle(addr, [v], time.monotonic())
+
+    def feed():
+        while d.running:
+            osc.handle("/djay/turntable1/playback/time", [time.monotonic()], time.monotonic())
+            time.sleep(0.02)
+
+    threads = [threading.Thread(target=f, daemon=True) for f in (feed, d._tracks, d._run)]
+    try:
+        for th in threads:
+            th.start()
+        time.sleep(0.6)  # the lookup hangs all this while
+        assert d.alive() and d.decks[1].play and d.decks[1].title == "MATADORA"
+    finally:
+        d.running = False
+        hang.set()
+
+
+def test_djays_section_and_bar_reach_the_deck(monkeypatch):
+    from amadeus.show.sources import djay as djay_module
+
+    monkeypatch.setattr(djay_module, "length_of", lambda f: 144.0)
+    osc = Osc(listen=False)
+    d = make_djay(osc)
+    for addr, v in [
+        ("/djay/turntable1/song/title", "MATADORA"), ("/djay/turntable1/song/bpm", 120.0),
+        ("/djay/turntable1/playback/bpm", 120.0), ("/djay/turntable1/song/loaded", 1),
+        ("/djay/turntable1/playback/playing", 1), ("/djay/turntable1/playback/segment/type", "Buildup"),
+        ("/djay/turntable1/playback/segment/upcomingType", "Drop"),
+    ]:  # fmt: skip
+        osc.handle(addr, [v], 0.0)
+    for i in range(10):
+        osc.handle("/djay/turntable1/playback/time", [5.0 + i * 0.02], i * 0.02)
+    osc.handle("/djay/turntable1/playback/barPhase", [2.5], 0.18)  # beats into the bar
+    d._osc_slow(0.18)
+    d._osc_reading(0.18)
+    deck = d.decks[1]
+    assert (deck.section, deck.upcoming) == ("Buildup", "Drop") and deck.bar_beat == pytest.approx(2.5)
+    assert deck.bar_beat_at(0.18 + 0.5) == pytest.approx(3.5)  # 120 BPM: a beat on, half a second later

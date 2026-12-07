@@ -59,3 +59,58 @@ def test_tempo_from_the_deck():
 
     assert standin.track_bpm(deck(130.0, 125.0)) == 125.0  # the track's own tempo: positions are track seconds
     assert standin.track_bpm(deck(0.0, 0.0)) == standin.DEFAULT_BPM
+
+
+def test_no_tempo_known_grooves_on_the_nights_last():
+    nothing = Deck(1, "", 10.0, 300.0, True, 0.0, 0.0, 1.0, 0.0, title="Keep Rocking", stream="spotify", copy="failed")
+    assert standin.track_bpm(nothing, 126.0) == 126.0  # no copy, no tempo from the DJ software: the night's tempo
+    assert standin.track_bpm(nothing) == standin.DEFAULT_BPM  # nothing played yet
+
+
+SECTION_OF = {"intro": {"intro"}, "verse": {"verse"}, "buildup": {"buildup"}, "chorus": {"chorus"},
+              "drop": {"drop"}, "breakdown": {"breakdown", "intro"}, "outro": {"outro"}}  # fmt: skip
+
+
+@pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("kind", sorted(SECTION_OF))
+def test_the_groove_plays_the_part_the_dj_software_names(path, kind):
+    rig = load_rig(path)
+    a, plan, engine, _ = standin.build(rig, BPM, standin.LOOP_PHRASES * standin.BARS * 4 * 60.0 / BPM, kind=kind)
+    assert {d.section for d in plan} <= SECTION_OF[kind]
+    ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]
+    frames = [engine.render(float(t))[1] for t in np.arange(0.05, a.duration - 0.1, 1 / FPS)]
+    level = np.array([[max(st[i].dimmer, st[i].white) for i in ids] for st in frames])
+    dark, run = 0, 0
+    for lit in level.max(axis=1) > 0.05:
+        run = 0 if lit else run + 1
+        dark = max(dark, run)
+    assert dark / FPS < 60.0 / BPM  # never dark, whatever the part: at most a moment between two hits
+    if kind != "drop":  # (a drop may strobe)
+        assert sum(fast_cycles(c) for c in level.T) == 0
+
+
+def test_djays_section_names():
+    assert standin.kind_of("Pre-Chorus") == "buildup" and standin.kind_of("Buildup") == "buildup"
+    assert standin.kind_of("Drop") == "drop" and standin.kind_of("Trim") == "intro"
+    assert standin.kind_of("") == standin.kind_of("Something new") == "groove"
+
+
+def test_the_grooves_bars_fall_on_the_dj_softwares():
+    show = _loop(load_rig(SETS[0]))
+    beat = 60.0 / BPM
+    t = standin.StandIns.position(show, 41 * beat + 0.1 * beat, bar_beat=2.1)  # 2.1 beats into djay's bar
+    assert (t / beat) % 4 == pytest.approx(2.1)
+
+
+def test_another_part_waits_for_its_groove_and_the_next_is_built_ahead(monkeypatch):
+    built = []
+    monkeypatch.setattr(standin.threading, "Thread", lambda target, args, daemon: type(
+        "T", (), {"start": lambda self: built.append(args[0])})())  # fmt: skip
+    ins = standin.StandIns({}, False)
+    deck = Deck(1, "", 10.0, 300.0, True, BPM, BPM, 1.0, 0.0, title="x", section="Buildup", upcoming="Drop")
+    assert ins.get(deck) is None
+    assert [k[3] for k in built] == ["buildup", "groove", "drop"]
+    ins.shows[(1, BPM, "", "groove")] = (type("A", (), {"bpm": BPM})(),)
+    assert ins.get(deck) is ins.shows[(1, BPM, "", "groove")]  # a plain groove until the buildup is in
+    deck.section = "Drop"
+    assert ins.get(deck) is ins.shows[(1, BPM, "", "groove")]  # the part before plays on while the drop builds
