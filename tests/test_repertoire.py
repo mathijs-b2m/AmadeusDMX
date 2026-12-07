@@ -134,3 +134,16 @@ def test_the_second_layer_plays_from_the_set_too():
     tonight = {m for v in rep.tracks["/x/song.wav"].values() for m in v}
     assert {d.movement2 for d in played} <= tonight | {"still"}
     assert all(d.movement2 != d.movement for d in played)
+
+
+def test_after_an_hour_the_genre_still_plays_its_own_moves():
+    """An hour of house wore its moves; the never-played "still" must not take over a calm phrase for that
+    (2026-12-07: Flush held its heads still through whole grooves after a restart)."""
+    from amadeus.show.repertoire import preferred
+
+    rep = Repertoire()
+    for m in preferred("house"):
+        rep.played({"movement": m, "seconds": 3600.0})
+    rep.apply("/x/flush.wav", "house", rules_plan())
+    took = {m for v in rep.tracks["/x/flush.wav"].values() for m in v}
+    assert took <= preferred("house") and "still" not in took
