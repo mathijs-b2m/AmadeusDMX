@@ -59,3 +59,9 @@ def test_tempo_from_the_deck():
 
     assert standin.track_bpm(deck(130.0, 125.0)) == 125.0  # the track's own tempo: positions are track seconds
     assert standin.track_bpm(deck(0.0, 0.0)) == standin.DEFAULT_BPM
+
+
+def test_no_tempo_known_grooves_on_the_nights_last():
+    nothing = Deck(1, "", 10.0, 300.0, True, 0.0, 0.0, 1.0, 0.0, title="Keep Rocking", stream="spotify", copy="failed")
+    assert standin.track_bpm(nothing, 126.0) == 126.0  # no copy, no tempo from the DJ software: the night's tempo
+    assert standin.track_bpm(nothing) == standin.DEFAULT_BPM  # nothing played yet

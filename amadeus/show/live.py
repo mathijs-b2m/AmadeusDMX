@@ -38,6 +38,7 @@ from amadeus.show.vdj import UDP_PORT, Listener
 from amadeus.web.server import serve as serve_http
 
 DEFAULT_LINK_PORT = 7123
+SILENT_GRACE_S = 4.0  # the DJ software's readings late this long (a busy computer): the decks play on, never dark
 HANDOVER_S = 1.5  # a deck's stand-in groove, or the show a new plan replaces, crossfades into its new show this long
 DJ_LOOKUP_TRIES = 5  # × 3 s: how long to look for a DJ laptop by name before giving up
 
@@ -278,7 +279,7 @@ async def run(
     if sender:
         print(f"{sender.describe()}, universes {universes}")
     hs = {"t0": time.monotonic(), "frames": 0, "worst": 0.0, "packets": 0}
-    next_tick, was_alive = time.monotonic(), False
+    next_tick, was_alive, last_up = time.monotonic(), False, -1e9
     async with serve(feed.handler, "127.0.0.1", ws_port):
         try:
             while True:
@@ -293,7 +294,11 @@ async def run(
                     next_tick = now
                 if follower:
                     follower.poll(now)
-                alive = listener.alive()
+                up = listener.alive()
+                if up:
+                    last_up = now
+                # readings late for a moment: the decks play on where they would be (Deck.now) instead of a blackout
+                alive = up or (was_alive and now - last_up < SILENT_GRACE_S)
                 if alive != was_alive:
                     print(f"  {dj} connected" if alive else f"  {dj} silent: lights dark")
                     was_alive = alive
@@ -303,7 +308,9 @@ async def run(
                 for deck in sorted(listener.decks.values(), key=lambda d: d.deck) if alive else []:
                     show = shows.get(deck.file) if deck.file else None  # no file: a track not on this computer
                     # not prepared yet (loaded late, a streamed copy on its way): a groove on its tempo meanwhile
-                    standin = standins.get(deck) if show is None and (deck.file or deck.bpm > 1) else None
+                    # (any track on the deck: no copy of a streamed one either; its tempo, else the night's: standin.py)
+                    known = deck.file or deck.bpm > 1 or deck.title or deck.stream
+                    standin = standins.get(deck) if show is None and known else None
                     if show is not None and deck.deck in on_standin:  # its own show is ready: fade over to it
                         handover[deck.deck] = (now, standins.get(deck), True)
                     elif show is not None and own.get(deck.deck, (None, show))[0] == deck.file:
@@ -405,6 +412,8 @@ async def run(
                 shows.set_named(arc.named)  # the DJ's named show (every track rebuilt in its style, in the background)
                 if parts:
                     bpm = deck.bpm or a.bpm * deck.speed
+                    if used != STANDIN and bpm > 1:
+                        standins.last_bpm = bpm  # a track nobody knows the tempo of grooves on this one
                     arc.observe(wall, *((plan[i], bpm) if used != STANDIN else ()))  # a stand-in tells nothing
                     arc.apply(states, engine, t, period)
                 else:

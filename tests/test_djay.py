@@ -147,15 +147,18 @@ def test_a_streamed_track_is_fetched_as_soon_as_it_is_loaded(capsys):
     d.book, d.latency, d.packets = DeckBook(), 0.0, 0
     d.resolver.ready.set()
     d._slow(0.0)
+    d._window_tracks()
     guess = d.fetcher.asked[0]
     assert guess.guess and (guess.title, guess.artist, guess.length) == ("Toxic", "Britney Spears", 200.0)
-    d._slow(0.2)  # the copy is in: the deck has its file while still paused
+    d._slow(0.2)
+    d._window_tracks()  # the copy is in: the deck has its file while still paused
     d._reading(0.2)
     deck = d.decks[1]
     assert deck.file == "/cache/streamed/copy.m4a" and not deck.play and deck.length == 200.0
     real = Stream("spotify", "6I9", "Toxic", "Britney Spears", "US1", 198.8)
     Streams.known[("Toxic", "Britney Spears")] = real
-    d._slow(0.4)  # played: djay's library knows it now
+    d._slow(0.4)
+    d._window_tracks()  # played: djay's library knows it now
     assert d.fetcher.asked[-1] is real and d.info[1]["stream"] is real and d.info[1]["length"] == 198.8
     assert "looking for a copy by artist and title" in capsys.readouterr().out
 

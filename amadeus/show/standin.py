@@ -1,10 +1,11 @@
 """A stand-in show for a track that plays before it is prepared: a steady groove on the deck's tempo.
 
-A track loaded late (or a streamed track whose copy is still on its way) can start playing before even its first
-analysis is done. Instead of dark lights, the deck plays a simple show built from what the DJ software already
-knows: the tempo. No audio is read. It is a plain groove (kick on every beat, 8-bar phrases, no
-drops), planned by the rule director for the rig like any other show, so the lights land on the beat and the
-heads move. As soon as the track's own show is ready, the deck switches to it (live.py crossfades).
+A track loaded late (a streamed track whose copy is on its way, or none was found) can start playing before even
+its first analysis is done. Instead of dark lights, the deck plays a simple show built from what the DJ software
+already knows: the tempo (else the one the night last played at). No audio is read. It is a plain groove (kick on
+every beat, 8-bar phrases, no drops), planned by the rule director for the rig like any other show, so the lights
+land on the beat and the heads move. As soon as the track's own show is ready, the deck switches to it (live.py
+crossfades).
 """
 
 from __future__ import annotations
@@ -23,13 +24,15 @@ DEFAULT_BPM = 120.0  # the DJ software doesn't say the tempo (rare)
 LOOP_PHRASES = 4  # the groove repeats after this many phrases
 
 
-def track_bpm(deck) -> float:
-    """The track's own tempo (positions are in track seconds, so the grid uses the unpitched tempo)."""
+def track_bpm(deck, last: float = 0.0) -> float:
+    """The track's own tempo (positions are in track seconds, so the grid uses the unpitched tempo). Not known
+    (the DJ software doesn't say, no copy of a streamed track): the tempo the night last played at, as a DJ mixes
+    in near it."""
     if deck.bpm0 > 1:
         return deck.bpm0
     if deck.bpm > 1:
         return deck.bpm / (deck.speed or 1.0)
-    return DEFAULT_BPM
+    return last if last > 1 else DEFAULT_BPM
 
 
 def groove_analysis(bpm: float, duration: float) -> Analysis:
@@ -135,12 +138,13 @@ class StandIns:
         self.shows: dict[tuple, tuple] = {}  # (deck, bpm, the set's style) → show (an engine per deck: it keeps state)
         self.building: set[tuple] = set()
         self.said: set[tuple] = set()  # (deck, file, bpm) already logged
+        self.last_bpm = 0.0  # the tempo the night last played at: for a track whose own tempo nobody knows
         self.lock = threading.Lock()
 
     def get(self, deck):
         """The stand-in show for this deck's tempo (None while it is being built). Ask early, as soon as an
         unprepared track is on a deck, so it is there when the DJ presses play."""
-        bpm = round(track_bpm(deck), 1)
+        bpm = round(track_bpm(deck, self.last_bpm), 1)
         key = (deck.deck, bpm, self.style_genre())
         with self.lock:
             show = self.shows.get(key)
@@ -149,8 +153,10 @@ class StandIns:
                 threading.Thread(target=self._build, args=(key,), daemon=True).start()
         if show is not None and deck.play and (deck.deck, deck.file, bpm) not in self.said:
             self.said.add((deck.deck, deck.file, bpm))
-            name = Path(deck.file).name if deck.file else f"deck {deck.deck}"
-            print(f"  ♩ {name}: not prepared yet, a groove on its {bpm:.1f} BPM meanwhile", flush=True)
+            title = f"{deck.artist} – {deck.title}".strip(" –")
+            name = Path(deck.file).name if deck.file else title or f"deck {deck.deck}"
+            why = "no copy to light it from" if deck.copy == "failed" else "not prepared yet"
+            print(f"  ♩ {name}: {why}, a groove on its {bpm:.1f} BPM meanwhile", flush=True)
         return show
 
     @staticmethod
