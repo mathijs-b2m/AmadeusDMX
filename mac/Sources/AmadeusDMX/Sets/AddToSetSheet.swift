@@ -102,6 +102,8 @@ struct AddToSetSheet: View {
         case "moving head": "light.overhead.right"
         case "laser": "rays"
         case "par": "light.recessed"
+        case "led bar", "moving bar": "light.strip.2"
+        case "led tube": "capsule.portrait"
         case "blinder": "light.panel"
         case "smoke": "cloud.fog"
         default: "lightbulb"

@@ -1,4 +1,5 @@
-"""Wall uplighters (rig/uplights.py): tilting bars on the floor by the walls, for depth in the room and on camera.
+"""Wall uplighters (rig/uplights.py): tilting bars and pars on the floor by the walls, for depth in the room and on
+camera. A par has no motor: it plays the run and its cells, and at the surprise it only lights up full.
 
 - **aim**: straight up, along the wall onto the ceiling, all night. They are no moving heads: the heads' motion
   never drives them.
@@ -91,6 +92,10 @@ class UplightsMixin:
                 self.up_rank[cells[i]["id"]] = r / max(len(cells) - 1, 1)
                 self.up_index[cells[i]["id"]] = r
             placed.append((float(pos[1]), [e["id"] for e in cells]))
+            if not fxlib.is_moving(defn):  # a par: no aim to send, nothing to lean
+                for e in cells:
+                    self.up_aim[e["id"]] = (0.0, 0.0, 0.0, 0.0)
+                continue
             pan, up = geometry.to_dmx(fx, defn, *geometry.ik(fx, defn, np.array([0.0, 0.0, 1.0]), None))
             lean_deg = LEAN_DEG
             if st.get("eye_safety"):
@@ -174,7 +179,7 @@ class UplightsMixin:
                 out.append(0.0)
                 continue
             t_in, t_out = float(b[k + s]), float(b[k + s + SURPRISE_HOLD_BEATS])
-            travel = next(iter(self.up_aim.values()))[3]
+            travel = max((a[3] for a in self.up_aim.values()), default=0.0) or 0.3  # (pars only: their light comes up)
             out.append(_ease(min(max((t - t_in) / travel, 0.0), 1.0)) - _ease(min(max((t - t_out) / travel, 0.0), 1.0)))
         return out
 

@@ -424,6 +424,24 @@ public struct FixtureDefinition: Decodable, Sendable {
         return model.range(of: #"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser"#,
                            options: [.regularExpression, .caseInsensitive]) != nil
     }
+    /// An LED tube (a Freedom Stick, an Astera Titan): a stick that glows all round. Standing, it stands upright with
+    /// its cells stacked from the bottom; hung, it lies along its truss (amadeus/library/fixtures.py tube).
+    public var isTube: Bool {
+        guard kind == "par" || kind == "par_bar", !isEffectLight else { return false }
+        if model.range(of: #"\btubes?\b|\bstick\b|titan|helios|hyperion|pavotube"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        guard kind == "par_bar", let s = physical?.sizeMM, s.count == 3, s.allSatisfy({ $0 > 0 }) else { return false }
+        let o = s.sorted()
+        return o[2] >= 12 * o[1]   // (fixtures.py TUBE_SLENDER)
+    }
+    /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
+    public var look: String { isTube ? "tube" : isEffectLight ? "effect" : kind }
+    /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
+    public var barLength: Double {
+        if isTube, let s = physical?.sizeMM, s.count == 3, let m = s.max(), m > 0 { return m / 1000 }
+        return size.x
+    }
     /// A zoom channel in any mode: the lens has a tightest and a widest beam.
     public var hasZoom: Bool { modes.values.joined().contains { $0["attr"]?.string == "zoom" } }
     /// Does the show light anything in this mode? (amadeus/library/mapper.py `plays`) A fixture that plays
@@ -699,17 +717,19 @@ public enum RigElements {
             let def = definitions(f.key)
             let kind = def?.elementKind ?? .par
             let n = def?.cells(f.mode) ?? 1
-            let length = def?.size.x ?? 1
+            let length = def?.barLength ?? 1
             let base = f.position(width: doc.width)
             let r = f.rotDeg * .pi / 180
+            // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
+            let upright = f.mount != "hang" && def?.isTube == true
             for k in 0..<n {
                 let off = n == 1 ? 0 : -length / 2 + length * (Double(k) + 0.5) / Double(n)
-                let pos = base + SIMD3(off * cos(r), off * sin(r), 0)
+                let pos = upright ? base + SIMD3(0, 0, length / 2 + off) : base + SIMD3(off * cos(r), off * sin(r), 0)
                 var info = FixtureInfo(id: n == 1 ? f.id : "\(f.id).\(k + 1)", kind: kind, label: def?.name ?? f.key,
                                        pos: pos, mount: f.mount, beamDeg: def?.physical?.beamDeg ?? 25,
                                        beamWide: def?.physical?.beamDegMax)
                 info.fixture = f.id
-                info.body = def.map { $0.isEffectLight ? "effect" : $0.kind }
+                info.body = def?.look
                 if kind == .head {
                     info.flux = BeamLight.flux(lumens: def?.physical?.lumens)
                     if let fd = def?.physical?.fieldDeg, fd > info.beamDeg { info.field = fd / info.beamDeg }
@@ -718,7 +738,7 @@ public enum RigElements {
                 info.truss = f.truss
                 if kind == .head { info.up = f.up }
                 info.size = def.map { [$0.size.x, $0.size.y, $0.size.z] }
-                if n > 1 { info.cells = n; info.length = length }
+                if n > 1 || upright { info.cells = n; info.length = length }
                 if kind == .par || kind == .blinder || kind == .strobe || kind == .smoke {
                     // a hung par shines down over the floor in front (geometry.static_aim): an uplighter's aim is up
                     let aim = f.aim ?? (kind == .par && f.mount == "hang" ? [0, -40] : staticAim[kind] ?? [0, 80])

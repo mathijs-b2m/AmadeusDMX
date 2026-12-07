@@ -239,6 +239,11 @@ extension StageRenderer {
                 sprites.append(SpriteInstance(centerSize: SIMD4(p, 0.3 * (1 + 0.6 * dim)), color: SIMD4(0.9, 0.95, 1, dim * 1.2),
                                               extra: [1, 0, 0, 0]))
                 lightSum += SIMD3(repeating: dim * 2)   // the room lights up
+            case .par where fx.body == "tube":
+                // an LED tube glows all round, no beam: a soft halo along each cell, the size of the cell
+                let pitch = Float(fx.length ?? 1) / Float(max(1, fx.cells ?? 1))
+                sprites.append(SpriteInstance(centerSize: SIMD4(p, max(0.07, pitch * 1.5)), color: SIMD4(col, dim * 0.45),
+                                              extra: .zero))
             case .par, .smoke, .other:
                 // a bar's cells share its light: many small beams, not many full-strength ones
                 let cellK: Float = (fx.cells ?? 1) > 1 ? 1.6 / Float(fx.cells!) : 1

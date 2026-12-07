@@ -271,6 +271,13 @@ public sealed partial class StageRenderer
                     lightSum += new Vector3(dim * 2);   // the room lights up
                     break;
                 }
+                case FixtureKind.Par when fx.Body == "tube":
+                {
+                    // an LED tube glows all round, no beam: a soft halo along each cell, the size of the cell
+                    var pitch = (float)(fx.Length ?? 1) / Math.Max(1, fx.Cells ?? 1);
+                    sprites.Add(new SpriteInstance(new(p, MathF.Max(0.07f, pitch * 1.5f)), new(col, dim * 0.45f), Vector4.Zero));
+                    break;
+                }
                 default:  // par, smoke, other
                 {
                     // a bar's cells share its light: many small beams, not many full-strength ones

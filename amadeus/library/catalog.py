@@ -58,6 +58,8 @@ def _typed(c: dict) -> dict:
     if "type" not in c:
         cats = c.get("categories", [])
         c["type"] = next((t for cat, t in OFL_TYPES if cat in cats), LOCAL_TYPES.get(c.get("kind"), "other"))
+    if c["type"] in ("led bar", "par") and fxlib.TUBE_WORDS.search(c.get("model", "")):
+        c["type"] = "led tube"  # (fixtures.tube: a stick that glows all round)
     if c["type"] == "moving head" and not c.get("look"):
         from amadeus.library.qlc import LOOKS
 

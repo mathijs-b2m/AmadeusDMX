@@ -288,3 +288,33 @@ def test_a_beat_driven_timecode_show_keeps_the_run(timecode_shows):
     assert not e.tc_tape["calm"] and e.tc_wall is None
     _, lv, _ = _wall(e)
     assert np.ptp(lv, axis=1).max() > 0.1  # steps and cells: not one glow
+
+
+# ---------------------------------------------------------------- pars by the walls (a ballroom's uplighting)
+
+WEDDING = Path(__file__).parent / "sets" / "wedding.json"  # 16 battery pars round the walls of a 14 × 16 m room
+
+
+def test_floor_pars_by_the_walls_the_rig_gives_are_uplighters():
+    rig = load_rig_dict(json.loads(WEDDING.read_text()))
+    up = {f["id"] for f in rig["fixtures"] if is_uplight(rig, f)}
+    assert up == {f"uplight{k}" for k in range(1, 17)}  # side walls, the far wall and the wall behind the DJ
+    par = next(f for f in rig["fixtures"] if f["id"] == "uplight5")
+    assert not is_uplight(rig, {**par, "aim": [-90, 20]})  # aimed into the room: a par like any other
+    assert not is_uplight(rig, {**par, "x": 0.5})  # out on the floor
+    stick = next(f for f in rig["fixtures"] if f["id"] == "stick1")
+    assert not is_uplight(rig, {**stick, "x": 0.01})  # an LED tube by a wall glows: no uplighter
+    guessed = {**rig, "stage": {k: v for k, v in rig["stage"].items() if not k.startswith("room_")}}
+    assert not any(is_uplight(guessed, f) for f in rig["fixtures"])  # a wall the rig doesn't give lights nothing
+
+
+def test_par_uplighters_run_along_the_walls_not_with_the_pars():
+    rig = load_rig_dict(json.loads(WEDDING.read_text()))
+    a = synthetic_analysis()
+    plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), False), verbose=False)
+    e = Engine(a, plan, rig)
+    ups = set(e.uplight_ids)
+    assert len(ups) == 16 and not ups & {p["id"] for p in e.pars}
+    assert len(e.up_steps) >= 4  # the run: from the stage to the back of the room
+    lit = [max(e.render(float(t))[1][i].dimmer for i in ups) for t in np.arange(1, a.duration - 1, 0.5)]
+    assert max(lit) > 0.3  # they play

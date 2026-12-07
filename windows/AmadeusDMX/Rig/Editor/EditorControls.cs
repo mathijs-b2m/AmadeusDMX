@@ -181,6 +181,8 @@ public static class EditorUI
     {
         "moving_head" => "light.overhead.right",
         "moving_bar" or "par_bar" => "light.strip.2",
+        "tube" => "capsule.portrait",   // an LED tube (FixtureDefinition.Look)
+        "effect" => "circle.hexagongrid",
         "laser" => Symbol("rays"),
         "strobe" => Symbol("bolt"),
         "blinder" => "light.panel",

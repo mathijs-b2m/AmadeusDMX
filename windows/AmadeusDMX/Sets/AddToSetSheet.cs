@@ -149,6 +149,8 @@ public sealed class AddToSetSheet
         "moving head" => "light.overhead.right",
         "laser" => "rays",
         "par" => "light.recessed",
+        "led bar" or "moving bar" => "light.strip.2",
+        "led tube" => "capsule.portrait",
         "blinder" => "light.panel",
         "smoke" => "cloud.fog",
         _ => "lightbulb",

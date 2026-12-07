@@ -1,0 +1,468 @@
+{
+  "kind": "par_bar",
+  "manufacturer": "Chauvet",
+  "model": "Freedom Stick",
+  "modes": {
+    "3ch": [
+      {
+        "attr": "red"
+      },
+      {
+        "attr": "green"
+      },
+      {
+        "attr": "blue"
+      }
+    ],
+    "48ch": [
+      {
+        "attr": "red",
+        "head": 1
+      },
+      {
+        "attr": "green",
+        "head": 1
+      },
+      {
+        "attr": "blue",
+        "head": 1
+      },
+      {
+        "attr": "red",
+        "head": 2
+      },
+      {
+        "attr": "green",
+        "head": 2
+      },
+      {
+        "attr": "blue",
+        "head": 2
+      },
+      {
+        "attr": "red",
+        "head": 3
+      },
+      {
+        "attr": "green",
+        "head": 3
+      },
+      {
+        "attr": "blue",
+        "head": 3
+      },
+      {
+        "attr": "red",
+        "head": 4
+      },
+      {
+        "attr": "green",
+        "head": 4
+      },
+      {
+        "attr": "blue",
+        "head": 4
+      },
+      {
+        "attr": "red",
+        "head": 5
+      },
+      {
+        "attr": "green",
+        "head": 5
+      },
+      {
+        "attr": "blue",
+        "head": 5
+      },
+      {
+        "attr": "red",
+        "head": 6
+      },
+      {
+        "attr": "green",
+        "head": 6
+      },
+      {
+        "attr": "blue",
+        "head": 6
+      },
+      {
+        "attr": "red",
+        "head": 7
+      },
+      {
+        "attr": "green",
+        "head": 7
+      },
+      {
+        "attr": "blue",
+        "head": 7
+      },
+      {
+        "attr": "red",
+        "head": 8
+      },
+      {
+        "attr": "green",
+        "head": 8
+      },
+      {
+        "attr": "blue",
+        "head": 8
+      },
+      {
+        "attr": "red",
+        "head": 9
+      },
+      {
+        "attr": "green",
+        "head": 9
+      },
+      {
+        "attr": "blue",
+        "head": 9
+      },
+      {
+        "attr": "red",
+        "head": 10
+      },
+      {
+        "attr": "green",
+        "head": 10
+      },
+      {
+        "attr": "blue",
+        "head": 10
+      },
+      {
+        "attr": "red",
+        "head": 11
+      },
+      {
+        "attr": "green",
+        "head": 11
+      },
+      {
+        "attr": "blue",
+        "head": 11
+      },
+      {
+        "attr": "red",
+        "head": 12
+      },
+      {
+        "attr": "green",
+        "head": 12
+      },
+      {
+        "attr": "blue",
+        "head": 12
+      },
+      {
+        "attr": "red",
+        "head": 13
+      },
+      {
+        "attr": "green",
+        "head": 13
+      },
+      {
+        "attr": "blue",
+        "head": 13
+      },
+      {
+        "attr": "red",
+        "head": 14
+      },
+      {
+        "attr": "green",
+        "head": 14
+      },
+      {
+        "attr": "blue",
+        "head": 14
+      },
+      {
+        "attr": "red",
+        "head": 15
+      },
+      {
+        "attr": "green",
+        "head": 15
+      },
+      {
+        "attr": "blue",
+        "head": 15
+      },
+      {
+        "attr": "red",
+        "head": 16
+      },
+      {
+        "attr": "green",
+        "head": 16
+      },
+      {
+        "attr": "blue",
+        "head": 16
+      }
+    ],
+    "50ch": [
+      {
+        "attr": "red",
+        "head": 1
+      },
+      {
+        "attr": "green",
+        "head": 1
+      },
+      {
+        "attr": "blue",
+        "head": 1
+      },
+      {
+        "attr": "red",
+        "head": 2
+      },
+      {
+        "attr": "green",
+        "head": 2
+      },
+      {
+        "attr": "blue",
+        "head": 2
+      },
+      {
+        "attr": "red",
+        "head": 3
+      },
+      {
+        "attr": "green",
+        "head": 3
+      },
+      {
+        "attr": "blue",
+        "head": 3
+      },
+      {
+        "attr": "red",
+        "head": 4
+      },
+      {
+        "attr": "green",
+        "head": 4
+      },
+      {
+        "attr": "blue",
+        "head": 4
+      },
+      {
+        "attr": "red",
+        "head": 5
+      },
+      {
+        "attr": "green",
+        "head": 5
+      },
+      {
+        "attr": "blue",
+        "head": 5
+      },
+      {
+        "attr": "red",
+        "head": 6
+      },
+      {
+        "attr": "green",
+        "head": 6
+      },
+      {
+        "attr": "blue",
+        "head": 6
+      },
+      {
+        "attr": "red",
+        "head": 7
+      },
+      {
+        "attr": "green",
+        "head": 7
+      },
+      {
+        "attr": "blue",
+        "head": 7
+      },
+      {
+        "attr": "red",
+        "head": 8
+      },
+      {
+        "attr": "green",
+        "head": 8
+      },
+      {
+        "attr": "blue",
+        "head": 8
+      },
+      {
+        "attr": "red",
+        "head": 9
+      },
+      {
+        "attr": "green",
+        "head": 9
+      },
+      {
+        "attr": "blue",
+        "head": 9
+      },
+      {
+        "attr": "red",
+        "head": 10
+      },
+      {
+        "attr": "green",
+        "head": 10
+      },
+      {
+        "attr": "blue",
+        "head": 10
+      },
+      {
+        "attr": "red",
+        "head": 11
+      },
+      {
+        "attr": "green",
+        "head": 11
+      },
+      {
+        "attr": "blue",
+        "head": 11
+      },
+      {
+        "attr": "red",
+        "head": 12
+      },
+      {
+        "attr": "green",
+        "head": 12
+      },
+      {
+        "attr": "blue",
+        "head": 12
+      },
+      {
+        "attr": "red",
+        "head": 13
+      },
+      {
+        "attr": "green",
+        "head": 13
+      },
+      {
+        "attr": "blue",
+        "head": 13
+      },
+      {
+        "attr": "red",
+        "head": 14
+      },
+      {
+        "attr": "green",
+        "head": 14
+      },
+      {
+        "attr": "blue",
+        "head": 14
+      },
+      {
+        "attr": "red",
+        "head": 15
+      },
+      {
+        "attr": "green",
+        "head": 15
+      },
+      {
+        "attr": "blue",
+        "head": 15
+      },
+      {
+        "attr": "red",
+        "head": 16
+      },
+      {
+        "attr": "green",
+        "head": 16
+      },
+      {
+        "attr": "blue",
+        "head": 16
+      },
+      {
+        "attr": "shutter",
+        "default": 0,
+        "strobe_range": [
+          11,
+          255
+        ]
+      },
+      {
+        "attr": "dimmer"
+      }
+    ],
+    "8ch": [
+      {
+        "attr": "dimmer"
+      },
+      {
+        "attr": "red"
+      },
+      {
+        "attr": "green"
+      },
+      {
+        "attr": "blue"
+      },
+      {
+        "attr": "color_macros",
+        "default": 0
+      },
+      {
+        "attr": "shutter",
+        "default": 0,
+        "strobe_range": [
+          11,
+          255
+        ]
+      },
+      {
+        "attr": "auto_programs",
+        "default": 0
+      },
+      {
+        "attr": "auto_speed_ch7_is_011_234_sound_sensitivity_ch7_is_235_255",
+        "default": 0
+      }
+    ]
+  },
+  "physical": {
+    "_lumens_note": "estimated from the power (20 lm/W)",
+    "beam_deg": 25.0,
+    "lumens": 700,
+    "size_mm": [
+      161,
+      1550,
+      161
+    ],
+    "watts": 35
+  },
+  "qlc": {
+    "converter": 13,
+    "key": "Chauvet/Chauvet-Freedom-Stick.qxf",
+    "type": "LED Bar (Pixels)"
+  },
+  "source": "QLC+ fixture library (Chauvet/Chauvet-Freedom-Stick.qxf), converted automatically: check it once with `amadeus test`"
+}

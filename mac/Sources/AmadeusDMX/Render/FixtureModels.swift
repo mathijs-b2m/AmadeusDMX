@@ -74,7 +74,7 @@ struct MeshBuilder {
 
 /// The rig's fixtures as models.
 final class FixtureModels {
-    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, par, effect, strobe, blinder, laser, smoke }
+    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, tube, par, effect, strobe, blinder, laser, smoke }
 
     // a party effect light (magic ball, derby, moonflower): a box on a U bracket, the dome lens in the middle of its
     // front, LED windows either side and the laser holes under the dome; one shape for the thousands of models
@@ -101,6 +101,8 @@ final class FixtureModels {
     static let pick: SIMD3<Float> = [0.25, 0.55, 1.0]
     static let lit: SIMD3<Float> = [0.35, 0.45, 0.6]  // under the pointer
     static let standColor: SIMD3<Float> = [0.13, 0.135, 0.15]
+    static let tubeGlass: SIMD3<Float> = [0.32, 0.33, 0.35]   // an LED tube's frosted cover, dark
+    static let tubeR: Float = 0.025                         // an LED tube's radius
 
     private(set) var units: [Unit] = []
     private var tiltAxis: [String: SIMD3<Float>] = [:]   // the last tilt axis per head (when the beam is along the pan axis)
@@ -133,6 +135,7 @@ final class FixtureModels {
             case "moving_bar": shape = .movingBar
             case "curve_bar": shape = .curveBar
             case "par_bar": shape = .parBar
+            case "tube": shape = .tube
             case "strobe": shape = .strobe
             case "blinder": shape = .blinder
             case "laser": shape = .laser
@@ -143,9 +146,11 @@ final class FixtureModels {
             default: shape = f.kind == .head ? .spotHead : idx.count > 1 ? .parBar : .par
             }
             if shape == .laser { up = simd_normalize(SIMD3(0, 1, 0.15)) }
+            if shape == .tube && idx.count == 1 && !hang { across = [0, 0, 1] }   // a one-cell tube stands upright too
             let scale = Self.isHead(shape) ? Self.headScale(f) : 1
             let length = Float(f.length ?? Double(size?.x ?? 1))
-            let stand = f.mount == "stand" && f.truss == nil && p.z > 0.6
+            // (an upright tube stands on its own base)
+            let stand = f.mount == "stand" && f.truss == nil && p.z > 0.6 && !(shape == .tube && abs(across.z) > 0.9)
             units.append(Unit(id: k, shape: shape, idx: idx, p: p, up: up, across: across, length: length, scale: scale,
                               size: size, selected: selected.contains("fixture:\(k)"), hovered: selected.contains("hover:fixture:\(k)"),
                               onStand: stand))
@@ -221,6 +226,7 @@ final class FixtureModels {
                 switch u.shape {
                 case .beamHead, .spotHead, .washHead, .beeHead: bottom = u.p.z - (headGeometry(u).armLen + 0.12 * u.scale)
                 case .movingBar, .curveBar: bottom = u.p.z - 0.25
+                case .tube: bottom = u.p.z - 0.05
                 default: bottom = u.p.z - 0.2
                 }
                 tripod(&m, at: u.p, top: bottom, u.selected ? Self.pick : u.hovered ? Self.lit : Self.standColor, em: em)
@@ -251,6 +257,17 @@ final class FixtureModels {
                 for e: Float in [-1, 1] {   // the brackets
                     m.box(u.p - u.up * (h * 0.9) + u.across * (u.length / 2 - 0.08) * e, b, [0.03, d * 1.2, h * 0.9],
                           col * 1.2, emissive: em)
+                }
+            case .tube:
+                // its end caps; standing upright, the round foot it stands on (its cells glow in between, dynamic)
+                for e: Float in [-1, 1] {
+                    m.cylinder(u.p + u.across * (u.length / 2 + 0.015) * e, u.across, radius: Self.tubeR * 1.15, length: 0.03,
+                               col * 1.3, emissive: em, segments: 10)
+                }
+                if abs(u.across.z) > 0.9 {
+                    let foot = u.p - SIMD3(0, 0, u.length / 2 + 0.03)
+                    m.cylinder(SIMD3(foot.x, foot.y, max(0.008, foot.z - 0.004)), [0, 0, 1], radius: 0.09, length: 0.016, col,
+                               emissive: em, segments: 16)
                 }
             case .par:
                 m.cylinder(u.p - u.up * 0.1, u.up, radius: 0.1, length: 0.2, col, emissive: em)
@@ -431,6 +448,15 @@ final class FixtureModels {
                     lens(&m, u.p + u.across * along + u.up * 0.002, u.up, min(min(0.05, d * 0.4), pitch * 0.4), dim, lc)
                 }
                 _ = h
+            case .tube:
+                // a frosted stick: each cell a stretch of it, glowing all round in its colour (milky white when dark)
+                let pitch = u.length / Float(max(1, u.idx.count))
+                for i in u.idx {
+                    let (dim, lc) = light(i, frame, hl)
+                    let c = u.p + u.across * simd_dot(positions[i] - u.p, u.across)
+                    m.cylinder(c, u.across, radius: Self.tubeR, length: pitch * 0.98, dim > 0.01 ? lc : Self.tubeGlass,
+                               emissive: dim > 0.01 ? 1.6 * dim + 0.05 : 0, segments: 10, caps: false)
+                }
             case .par:
                 let (dim, lc) = light(u.idx[0], frame, hl)
                 lens(&m, u.p + u.up * 0.002, u.up, 0.085, dim, lc)

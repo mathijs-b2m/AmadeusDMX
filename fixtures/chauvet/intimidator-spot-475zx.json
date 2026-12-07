@@ -1,0 +1,327 @@
+{
+  "beam_fx": {
+    "gobo": {
+      "gobo": [
+        11,
+        19,
+        27,
+        35,
+        43,
+        51,
+        59
+      ]
+    },
+    "gobo2": {
+      "gobo2": [
+        10,
+        17,
+        24,
+        31,
+        38,
+        45,
+        52,
+        59
+      ]
+    },
+    "gobo_shake": {
+      "gobo": [
+        67,
+        75,
+        83,
+        91,
+        99,
+        107,
+        115
+      ]
+    },
+    "gobo_spin": {
+      "gobo": {
+        "range": [
+          128,
+          189
+        ]
+      }
+    },
+    "open": {},
+    "prism": {
+      "prism": 5
+    },
+    "prism_spin": {
+      "prism": {
+        "range": [
+          7,
+          65
+        ],
+        "reverse": [
+          66,
+          123
+        ]
+      }
+    }
+  },
+  "color_wheel": {
+    "_note": "Slot colours from the QLC+ library.",
+    "slots": [
+      {
+        "from": 0,
+        "name": "open",
+        "rgb": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "to": 7
+      },
+      {
+        "from": 8,
+        "name": "orange",
+        "rgb": [
+          1.0,
+          0.647,
+          0.0
+        ],
+        "to": 15
+      },
+      {
+        "from": 16,
+        "name": "lime green",
+        "rgb": [
+          0.196,
+          0.804,
+          0.196
+        ],
+        "to": 23
+      },
+      {
+        "from": 24,
+        "name": "cyan",
+        "rgb": [
+          0.0,
+          1.0,
+          1.0
+        ],
+        "to": 31
+      },
+      {
+        "from": 32,
+        "name": "red",
+        "rgb": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "to": 39
+      },
+      {
+        "from": 40,
+        "name": "green",
+        "rgb": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "to": 47
+      },
+      {
+        "from": 48,
+        "name": "magenta",
+        "rgb": [
+          1.0,
+          0.0,
+          1.0
+        ],
+        "to": 55
+      },
+      {
+        "from": 56,
+        "name": "yellow",
+        "rgb": [
+          1.0,
+          1.0,
+          0.0
+        ],
+        "to": 63
+      },
+      {
+        "from": 64,
+        "name": "white",
+        "rgb": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "to": 64
+      }
+    ],
+    "verified": true
+  },
+  "gobo_images": {
+    "gobo": [
+      "qlc/Chauvet/gobo00014",
+      "qlc/Chauvet/gobo00045",
+      "qlc/Chauvet/gobo00037",
+      "qlc/Others/gobo00108",
+      "qlc/Others/gobo00044",
+      "qlc/Chauvet/gobo00057",
+      "qlc/Others/gobo00039"
+    ],
+    "gobo_shake": [
+      "qlc/Others/gobo00039",
+      "qlc/Chauvet/gobo00057",
+      "qlc/Others/gobo00044",
+      "qlc/Others/gobo00108",
+      "qlc/Chauvet/gobo00037",
+      "qlc/Chauvet/gobo00045",
+      "qlc/Others/gobo00013"
+    ]
+  },
+  "gobo_names": [
+    "Gobo 1",
+    "Gobo 2",
+    "Gobo 3",
+    "Gobo 4",
+    "Gobo 5",
+    "Gobo 6",
+    "Gobo 7"
+  ],
+  "kind": "moving_head",
+  "manufacturer": "Chauvet",
+  "model": "Intimidator Spot 475ZX",
+  "modes": {
+    "10ch": [
+      {
+        "attr": "pan"
+      },
+      {
+        "attr": "tilt"
+      },
+      {
+        "attr": "color_wheel"
+      },
+      {
+        "attr": "gobo",
+        "default": 0
+      },
+      {
+        "attr": "gobo_rotation",
+        "default": 0
+      },
+      {
+        "attr": "gobo2",
+        "default": 0
+      },
+      {
+        "attr": "prism",
+        "default": 0
+      },
+      {
+        "attr": "focus",
+        "default": 0
+      },
+      {
+        "attr": "zoom",
+        "tight": 0,
+        "wide": 255
+      },
+      {
+        "attr": "shutter",
+        "default": 5,
+        "strobe_range": [
+          8,
+          76
+        ]
+      }
+    ],
+    "16ch": [
+      {
+        "attr": "pan"
+      },
+      {
+        "attr": "pan_fine"
+      },
+      {
+        "attr": "tilt"
+      },
+      {
+        "attr": "tilt_fine"
+      },
+      {
+        "attr": "pan_tilt_speed",
+        "default": 0
+      },
+      {
+        "attr": "color_wheel"
+      },
+      {
+        "attr": "gobo",
+        "default": 0
+      },
+      {
+        "attr": "gobo_rotation",
+        "default": 0
+      },
+      {
+        "attr": "gobo2",
+        "default": 0
+      },
+      {
+        "attr": "prism",
+        "default": 0
+      },
+      {
+        "attr": "focus",
+        "default": 0
+      },
+      {
+        "attr": "zoom",
+        "tight": 0,
+        "wide": 255
+      },
+      {
+        "attr": "dimmer"
+      },
+      {
+        "attr": "shutter",
+        "default": 5,
+        "strobe_range": [
+          8,
+          76
+        ]
+      },
+      {
+        "attr": "control",
+        "default": 0
+      },
+      {
+        "attr": "movement_macros",
+        "default": 0
+      }
+    ]
+  },
+  "motion": {
+    "_note": "Estimated; measure with `amadeus motion`.",
+    "accel_dps2": 800,
+    "estimated": true,
+    "pan_speed_dps": 200,
+    "tilt_speed_dps": 160
+  },
+  "physical": {
+    "beam_deg": 13.0,
+    "beam_deg_max": 28.0,
+    "lumens": 10710,
+    "pan_deg": 540,
+    "size_mm": [
+      363,
+      531,
+      250
+    ],
+    "tilt_deg": 270,
+    "watts": 372
+  },
+  "qlc": {
+    "converter": 13,
+    "key": "Chauvet/Chauvet-Intimidator-Spot-475ZX.qxf",
+    "type": "Moving Head"
+  },
+  "source": "QLC+ fixture library (Chauvet/Chauvet-Intimidator-Spot-475ZX.qxf), converted automatically: check it once with `amadeus test`"
+}

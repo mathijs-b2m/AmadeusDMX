@@ -487,6 +487,28 @@ public sealed class FixtureDefinition
             || System.Text.RegularExpressions.Regex.IsMatch(Model, @"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser",
                                                             System.Text.RegularExpressions.RegexOptions.IgnoreCase));
 
+    /// An LED tube (a Freedom Stick, an Astera Titan): a stick that glows all round. Standing, it stands upright with
+    /// its cells stacked from the bottom; hung, it lies along its truss (amadeus/library/fixtures.py tube).
+    public bool IsTube
+    {
+        get
+        {
+            if (Kind is not ("par" or "par_bar") || IsEffectLight) return false;
+            if (System.Text.RegularExpressions.Regex.IsMatch(Model, @"\btubes?\b|\bstick\b|titan|helios|hyperion|pavotube",
+                                                             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return true;
+            if (Kind != "par_bar" || Physical?.SizeMM is not { Length: 3 } s || !s.All(v => v > 0)) return false;
+            var o = s.OrderBy(v => v).ToArray();
+            return o[2] >= 12 * o[1];   // (fixtures.py TUBE_SLENDER)
+        }
+    }
+
+    /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
+    public string Look => IsTube ? "tube" : IsEffectLight ? "effect" : Kind;
+
+    /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
+    public double BarLength => IsTube && Physical?.SizeMM is { Length: 3 } s && s.Max() > 0 ? s.Max() / 1000 : Size.X;
+
     static readonly HashSet<string> Light = ["dimmer", "red", "green", "blue", "white", "uv", "cyan", "magenta", "yellow"];
 
     /// Does the show light anything in this mode? (amadeus/library/mapper.py `plays`) A fixture that plays
@@ -830,18 +852,20 @@ public static class RigElements
             var def = definitions(f.Key);
             var kind = def?.ElementKind ?? FixtureKind.Par;
             var n = def?.Cells(f.Mode) ?? 1;
-            var length = def?.Size.X ?? 1;
+            var length = def?.BarLength ?? 1;
             var basePos = f.Position(doc.Width);
             var r = f.RotDeg * Math.PI / 180;
+            // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
+            var upright = f.Mount != "hang" && def?.IsTube == true;
             for (var k = 0; k < n; k++)
             {
                 var off = n == 1 ? 0 : -length / 2 + length * (k + 0.5) / n;
-                var pos = basePos + new Vec3(off * Math.Cos(r), off * Math.Sin(r), 0);
+                var pos = upright ? basePos + new Vec3(0, 0, length / 2 + off) : basePos + new Vec3(off * Math.Cos(r), off * Math.Sin(r), 0);
                 var info = new FixtureInfo(n == 1 ? f.Id : $"{f.Id}.{k + 1}", kind, def?.Name ?? f.Key, pos, f.Mount,
                     def?.Physical?.BeamDeg ?? 25, def?.Physical?.BeamDegMax)
                 {
                     Fixture = f.Id,
-                    Body = def is null ? null : def.IsEffectLight ? "effect" : def.Kind,
+                    Body = def?.Look,
                     Rot = f.RotDeg,
                     Truss = f.Truss,
                 };
@@ -852,7 +876,7 @@ public static class RigElements
                 }
                 if (kind == FixtureKind.Head) info.Up = f.Up;
                 info.Size = def is null ? null : def.Size.ToArray();
-                if (n > 1) { info.Cells = n; info.Length = length; }
+                if (n > 1 || upright) { info.Cells = n; info.Length = length; }
                 if (kind is FixtureKind.Par or FixtureKind.Blinder or FixtureKind.Strobe or FixtureKind.Smoke)
                 {
                     // a hung par shines down over the floor in front (geometry.static_aim): an uplighter's aim is up
