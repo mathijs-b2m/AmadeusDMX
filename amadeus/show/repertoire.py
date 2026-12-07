@@ -205,25 +205,31 @@ class Repertoire:
         seen: Counter = Counter()
         out = []
         for d in plan:
-            kind = KIND_OF.get(d.movement)
-            if kind is None or not took.get(kind) or forced(genre, d.section) or d.source.startswith(PROGRAMMED):
+            if forced(genre, d.section) or d.source.startswith(PROGRAMMED):
                 out.append(d)
                 continue
-            options = tuple(m for m in took[kind] if m not in PEAK_ONLY or d.section == "drop")
-            if not options:
-                out.append(d)
-                continue
-            n, seen[kind] = seen[kind], seen[kind] + 1
-            out.append(replace(d, movement=pick(d, options, seed, n)))
+            change = {}
+            for field in ("movement", "movement2"):  # the second: the other groups' movement in a split
+                kind = KIND_OF.get(getattr(d, field))
+                if kind is None or not took.get(kind):
+                    continue
+                options = tuple(m for m in took[kind] if m not in PEAK_ONLY or d.section == "drop")
+                if field == "movement2":  # a counter-movement: not the main one where the set has another
+                    options = tuple(m for m in options if m != change.get("movement", d.movement)) or options
+                if not options:
+                    continue
+                n, seen[field, kind] = seen[field, kind], seen[field, kind] + 1
+                change[field] = pick(d, options, seed + (field == "movement2"), n, field)
+            out.append(replace(d, **change) if change else d)
         return out
 
 
-def pick(d, options: tuple, seed: int, n: int) -> str:
-    """The move of the set for phrase `d`: its own if in the set, else the AI's favourite of the set, else (the rules)
-    one in turn every SAME_FOR phrases of its kind."""
-    if d.movement in options:
-        return d.movement
-    probs = getattr(d, "probabilities", {}).get("movement", {})
+def pick(d, options: tuple, seed: int, n: int, field: str = "movement") -> str:
+    """The move of the set for phrase `d`'s `field`: its own if in the set, else the AI's favourite of the set, else
+    (the rules) one in turn every SAME_FOR phrases of its kind."""
+    if getattr(d, field) in options:
+        return getattr(d, field)
+    probs = getattr(d, "probabilities", {}).get(field, {})
     if probs:
         return max(options, key=lambda m: (probs.get(m, 0.0), -options.index(m)))
     return options[(seed + n // SAME_FOR) % len(options)]

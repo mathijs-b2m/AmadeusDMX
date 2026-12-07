@@ -121,3 +121,16 @@ def test_the_memory_lasts_one_night():
 def test_programs_are_left_alone():
     plan = rules_plan()
     assert Repertoire().apply("/x/t.wav", "techno", plan, "lightshow") is plan
+
+
+def test_the_second_layer_plays_from_the_set_too():
+    """A split's other groups (movement2) dance tonight's moves too, and not the main one where the set has another
+    (2026-12-07: pendulum played on in the second layer after the night had turned it out)."""
+    plan = rules_plan()
+    ai = [replace(d, grouping="split", movement=ALL[k % len(ALL)], movement2=ALL[(k + 7) % len(ALL)],
+                  probabilities={}) for k, d in enumerate(plan)]  # fmt: skip
+    rep = Repertoire()
+    played = rep.apply("/x/song.wav", "house", ai)
+    tonight = {m for v in rep.tracks["/x/song.wav"].values() for m in v}
+    assert {d.movement2 for d in played} <= tonight | {"still"}
+    assert all(d.movement2 != d.movement for d in played)
