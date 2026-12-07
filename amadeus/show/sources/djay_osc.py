@@ -168,7 +168,18 @@ class OscDeck:
     external: float = 1.0  # an external mixer's line fader (djay hears it over MIDI)
     section: str = ""
     upcoming: str = ""
+    bar_phase: tuple[float, float] | None = None  # (when, djay's barPhase then)
+    bar_phase_max: float = 0.0  # the largest barPhase seen: above 1, it counts beats (0..4), else bars (0..1)
     clock: Clock = field(default_factory=Clock)
+
+    def bar_beat(self, t: float) -> float | None:
+        """Beats into the bar at t, by djay's beat grid (None: djay hasn't said)."""
+        if self.bar_phase is None:
+            return None
+        at, v = self.bar_phase
+        beats = v if self.bar_phase_max > 1.0 else 4.0 * v
+        tempo = self.bpm or self.song_bpm
+        return (beats + ((t - at) * tempo / 60.0 if self.play(t) and tempo else 0.0)) % 4.0
 
     def play(self, t: float) -> bool:
         """Playing: djay says so (or hasn't said) and its time moves (or just started)."""
@@ -268,6 +279,8 @@ class Osc:
             d.line = float(v)
         elif what == "externalLineFader":
             d.external = float(v)
+        elif what == "playback/barPhase":
+            d.bar_phase, d.bar_phase_max = (t, float(v)), max(d.bar_phase_max, float(v))
         elif what == "playback/segment/type":
             d.section = text(str(v))
         elif what == "playback/segment/upcomingType":

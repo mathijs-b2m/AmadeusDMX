@@ -6,6 +6,8 @@ import struct
 import threading
 import time
 
+import pytest
+
 from amadeus.show.sources.djay_osc import MOVED_S, Clock, Osc, message, parse, text
 
 
@@ -240,3 +242,26 @@ def test_a_slow_lookup_never_holds_up_the_playhead(monkeypatch):
     finally:
         d.running = False
         hang.set()
+
+
+def test_djays_section_and_bar_reach_the_deck(monkeypatch):
+    from amadeus.show.sources import djay as djay_module
+
+    monkeypatch.setattr(djay_module, "length_of", lambda f: 144.0)
+    osc = Osc(listen=False)
+    d = make_djay(osc)
+    for addr, v in [
+        ("/djay/turntable1/song/title", "MATADORA"), ("/djay/turntable1/song/bpm", 120.0),
+        ("/djay/turntable1/playback/bpm", 120.0), ("/djay/turntable1/song/loaded", 1),
+        ("/djay/turntable1/playback/playing", 1), ("/djay/turntable1/playback/segment/type", "Buildup"),
+        ("/djay/turntable1/playback/segment/upcomingType", "Drop"),
+    ]:  # fmt: skip
+        osc.handle(addr, [v], 0.0)
+    for i in range(10):
+        osc.handle("/djay/turntable1/playback/time", [5.0 + i * 0.02], i * 0.02)
+    osc.handle("/djay/turntable1/playback/barPhase", [2.5], 0.18)  # beats into the bar
+    d._osc_slow(0.18)
+    d._osc_reading(0.18)
+    deck = d.decks[1]
+    assert (deck.section, deck.upcoming) == ("Buildup", "Drop") and deck.bar_beat == pytest.approx(2.5)
+    assert deck.bar_beat_at(0.18 + 0.5) == pytest.approx(3.5)  # 120 BPM: a beat on, half a second later

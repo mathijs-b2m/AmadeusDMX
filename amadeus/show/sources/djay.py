@@ -632,6 +632,7 @@ class Djay(Source):
                     d.line * d.external * gain(n, xfader), now, info["title"], info["artist"],
                     rate=speed if play else 0.0,
                     stream=stream.service if stream else "", copy=info.get("copy", ""),
+                    section=d.section, upcoming=d.upcoming, bar_beat=d.bar_beat(now),
                 )
             )  # fmt: skip
         self.received(readings, now=now)
