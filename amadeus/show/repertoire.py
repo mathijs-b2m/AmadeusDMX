@@ -38,7 +38,8 @@ ROTATE_MIN = {  # minutes of music between two turns of the set, per genre (defa
 DEFAULT_ROTATE_MIN = 6  # songs: pop, latin, reggaeton, rock… (a wedding night)
 # Per genre the moves that suit it, in the order a night brings them in (after the style's own preferred moves,
 # director/style.py): the first are tonight's opening looks, the last come in late. Moves not named here play only
-# once these have had their turn (NOT_PREFERRED_S); what the style avoids, never.
+# where the genre names too few of a kind to fill the set; what the style avoids, never (2026-12-07: after an hour of
+# house the never-played "still" outranked the well-worn house moves, and Flush stood still through its grooves).
 TASTE = {
     "techno": ("sweep", "step_on_beat", "tilt_wave", "scissor", "pendulum", "knot", "zigzag", "interleave", "bed",
                "pour", "twister", "spiral"),
@@ -67,7 +68,6 @@ TASTE = {
     "rnb": ("sweep", "swing", "pendulum", "circle", "rose", "sway", "bed"),
     "chill": ("sweep", "still", "circle", "pendulum", "bed", "rose", "spiral", "knot"),
 }  # fmt: skip
-NOT_PREFERRED_S = 15 * 60.0  # a move the genre does not prefer counts as if it played this long tonight already
 SAME_FOR = 2  # the rules' plans: a movement plays this many phrases of its kind before the next of the set
 PEAK_ONLY = {"ballyhoo"}  # only in drops
 PROGRAMMED = ("lightshow", "cinematic", "timecode", "standin")  # their own shows: never touched
@@ -148,8 +148,9 @@ class Repertoire:
 
     # ------------------------------------------------------------ the set
 
-    def _score(self, m: str, genre: str) -> float:
-        return self.seconds.get(m, 0.0) + (0.0 if m in preferred(genre) else NOT_PREFERRED_S)
+    def _score(self, m: str, genre: str) -> tuple:
+        """The genre's own moves first, however long they played tonight; among them, the least played."""
+        return m not in preferred(genre), self.seconds.get(m, 0.0)
 
     def _best(self, kind: str, genre: str, n: int, keep=()) -> list[str]:
         """The n moves of a kind for the genre: those played least tonight (preferred ones first), keeping `keep`
