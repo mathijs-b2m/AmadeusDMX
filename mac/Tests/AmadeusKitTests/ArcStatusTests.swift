@@ -94,4 +94,7 @@ import simd
     #expect(waiting.standingBy && waiting.remaining == nil && waiting.stageName == "Headliner")
     let started = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": true, "elapsed": 60}"#).utf8))
     #expect(!started.standingBy && started.remaining == 14340)
+    #expect(!started.isPicked && started.closed == nil)  // (an engine without picks)
+    let picked = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": true, "picked": true, "closed": ["warmup"]}"#).utf8))
+    #expect(picked.isPicked && picked.closed == ["warmup"])
 }

@@ -1150,6 +1150,8 @@
   "you hold {0}": "controlas {0}",
   "Held: the arc stays in this stage": "Mantenido: el arco se queda en esta etapa",
   "The music decides the stage": "La música decide la etapa",
+  "Your pick: the arc carries on from here": "Tu elección: el arco sigue desde aquí",
+  "The arc moved on to {0}.": "El arco pasó a {0}.",
   "Music heat": "Calor de la música",
   "Event": "Evento",
   "Length": "Duración",

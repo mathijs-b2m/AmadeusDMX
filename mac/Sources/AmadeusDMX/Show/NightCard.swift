@@ -9,7 +9,7 @@ struct NightCard: View {
     var arc: ArcStatus
     @AppStorage("nightCardOpen") private var open = false
     @AppStorage("nightCardKnobsOpen") private var knobsOpen = false
-    /// Said for a few seconds when the night starts: the stage it went to.
+    /// Said for a few seconds when the night starts (the stage it went to) and when the music moves the night on.
     @State private var notice: String?
 
     var body: some View {
@@ -37,6 +37,12 @@ struct NightCard: View {
             // the night started (here or from another screen): say where it went
             guard was, !now, arc.running == true else { return }
             notice = "The night has started: the show is in \(arc.stageName) now. The music decides the stage from here."
+        }
+        .onChange(of: arc) { was, now in
+            // the music moved a running night on by itself (not the operator's pick, not the night's start): say so
+            guard was.running == true, now.running == true, was.stage != now.stage, !now.isPicked, !now.locked
+            else { return }
+            notice = "The arc moved on to \(now.stageName)."
         }
         .task(id: notice) {
             guard notice != nil else { return }
@@ -430,8 +436,9 @@ private struct StageRow: View {
             }
             if open {
                 Text(arc.standingBy ? "The show stays in this stage until you start the night"
-                     : arc.locked ? "Held: the arc stays in this stage" : "The music decides the stage")
-                    .font(.caption).foregroundStyle(arc.locked ? Color.orange : Color.secondary)
+                     : arc.locked ? "Held: the arc stays in this stage"
+                     : arc.isPicked ? "Your pick: the arc carries on from here" : "The music decides the stage")
+                    .font(.caption).foregroundStyle(arc.locked || arc.isPicked ? Color.orange : Color.secondary)
                     .padding(.leading, 26)
             }
         }

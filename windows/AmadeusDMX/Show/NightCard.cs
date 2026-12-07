@@ -27,6 +27,7 @@ public sealed class NightCard(AppModel model)
     readonly TextBlock _noticeText = UI.Text("", Font.Caption).Bold().Foreground(Tint.Orange).Wrap();
     Stack? _notice;
     bool? _wasStandingBy;
+    ArcStatus? _last;
     int _noticeTurn;
 
     // the header
@@ -112,7 +113,10 @@ public sealed class NightCard(AppModel model)
         foreach (var u in _updates) u(arc);
         // the night started (here or from another screen): say where it went
         if (_wasStandingBy is { } was && Night.StartedNotice(was, arc) is { } notice) Notice(notice);
+        // the music moved the night on by itself: say where to
+        else if (_last is { } last && Night.MovedOnNotice(last, arc) is { } moved) Notice(moved);
         _wasStandingBy = arc.StandingBy;
+        _last = arc;
     }
 
     async void Notice(string text)
@@ -394,7 +398,7 @@ public sealed class NightCard(AppModel model)
             hold.IsChecked = a.Locked;
             hold.Tooltip(a.Locked ? L("Held: the arc stays in this stage. Click to let the music decide again")
                 : L("Keep the night in this stage until you let go"));
-            var tint = a.Locked ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
+            var tint = a.Locked || a.IsPicked ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             icon.Foreground(tint);
             held.Text = Night.StageNote(a);
             held.Foreground(tint);

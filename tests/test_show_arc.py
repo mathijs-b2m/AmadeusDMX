@@ -68,7 +68,8 @@ def test_the_dj_picks_the_path(tmp_path):
 
 def test_a_picked_stage_stays_outside_its_part_of_the_night(tmp_path):
     """The operator picks the finale early in the night (its place is late): it is played, not undone at once;
-    the music moves on from it in its own time, and the night's own detection takes over from there."""
+    the stages before it stay closed a while (a pick moves the night forward), then the music moves on from it
+    in its own time, and the night's own detection takes over from there."""
     arc = ShowArc(load_rig(RIG), tmp_path / "arc.json", now=0.0)
     arc.control({"event": "club", "length_s": 4 * 3600, "start": True}, now=0.0)
     playing = SimpleNamespace(intensity=2, section="groove")
@@ -80,9 +81,53 @@ def test_a_picked_stage_stays_outside_its_part_of_the_night(tmp_path):
         arc.observe(float(t), playing, 126)
     assert STAGE_KEYS[arc.stage] == "finale" and arc.picked
     assert ShowArc(load_rig(RIG), tmp_path / "arc.json", now=9060.0).picked  # (a restart keeps the pick)
-    for t in range(9060, 9060 + 1800, 10):  # half an hour of the same music later
+    for t in range(9060, 9060 + 1800, 10):  # half an hour of the same music later: no going back yet
+        arc.observe(float(t), playing, 126)
+    assert STAGE_KEYS[arc.stage] == "finale"
+    for t in range(9060 + 1800, 9060 + 3600, 10):  # the pick has settled: the music leads again
         arc.observe(float(t), playing, 126)
     assert STAGE_KEYS[arc.stage] != "finale" and not arc.picked
+
+
+def test_a_pick_moves_the_night_forward(tmp_path):
+    """Twenty minutes of warm-up, the operator picks building the floor while the same music plays on: the arc
+    believes the pick and never goes back to the warm-up, though the music alone would still say warm-up."""
+    arc = ShowArc(load_rig(RIG), tmp_path / "arc.json", now=0.0)
+    arc.control({"event": "club", "level": 2, "length_s": 4 * 3600, "start": True}, now=0.0)
+    warm = SimpleNamespace(intensity=1, section="groove")
+    for t in range(0, 1200, 10):
+        arc.observe(float(t), warm, 120)
+    assert STAGE_KEYS[arc.stage] == "warmup"
+    arc.control({"stage": "build"}, now=1200.0)
+    assert arc.heat() == pytest.approx(0.63, abs=0.01)  # (it starts out agreeing with the pick)
+    snap = arc.snapshot(1200.0)
+    assert snap["picked"] and snap["closed"] == ["warmup"]
+    seen = set()
+    for t in range(1200, 1200 + 2 * 3600, 10):  # two hours of the same warm-up music
+        arc.observe(float(t), warm, 120)
+        seen.add(STAGE_KEYS[arc.stage])
+    assert "warmup" not in seen
+    assert ShowArc(load_rig(RIG), tmp_path / "arc.json", now=float(t)).warmup_done  # (a restart keeps it)
+
+
+def test_after_a_pick_the_music_still_leads_forward_and_later_back(tmp_path):
+    """A pick of the peak: the music may take the night on (a breather is later in the night's order) but not back
+    to building the floor until the pick has settled; after that a new build-up is the DJ's path again."""
+    arc = ShowArc(load_rig(RIG), tmp_path / "arc.json", now=0.0)
+    arc.control({"event": "club", "level": 2, "length_s": 4 * 3600, "start": True}, now=0.0)
+    mid = SimpleNamespace(intensity=2, section="groove")
+    for t in range(0, 3600, 10):
+        arc.observe(float(t), mid, 124)
+    arc.control({"stage": "peak"}, now=3600.0)
+    assert arc.snapshot(3600.0)["closed"] == ["warmup", "build"]
+    for t in range(3600, 3600 + 1800, 10):  # half an hour of mid music: not back to building the floor
+        arc.observe(float(t), mid, 124)
+        assert STAGE_KEYS[arc.stage] != "build"
+    assert arc.snapshot(3600.0 + 2880)["closed"] == ["warmup"]  # (settled: only the warm-up stays closed)
+    calm = SimpleNamespace(intensity=1, section="breakdown")
+    for t in range(5400, 5400 + 1800, 10):
+        arc.observe(float(t), calm, 122)
+    assert STAGE_KEYS[arc.stage] == "deep"  # the music moved on to a breather
 
 
 def test_events_have_their_own_character(tmp_path):

@@ -184,6 +184,10 @@ MOODS = {
 HEAT_WIDTH = 0.1  # a stage fits the heat within about this much
 TREND_WEIGHT = 15.0  # a rising or falling mix counts this much (the trend is a few hundredths)
 STICK = 0.6  # the stage the night is in counts this much extra: no flapping between two close ones
+# The operator's pick moves the night forward: the arc believes it (its heat starts where the picked stage
+# sits) and does not go back. The stages before the pick in the night's order stay closed for this share of the
+# night (within lo..hi seconds), the warm-up for the rest of the night once a pick has moved past it.
+PICK_SETTLE = (0.2, 900, 3600)
 PULL = 1.0  # a stage in its own part of the night (the warm-up early, the finale late) counts this much extra
 
 # The event types: the stages' names, where in the night a stage may come (share from, to) and where it is
@@ -545,6 +549,8 @@ class ShowArc:
         self.stage_since = 0.0  # night time the stage began
         self.locked = False  # the operator holds the stage
         self.picked = False  # the operator picked this stage: it stays, even outside its part of the night
+        self.floor, self.floor_until = 0, 0.0  # after a pick: no stage before `floor` until night time `floor_until`
+        self.warmup_done = False  # a pick moved the night past its warm-up: it does not come back tonight
         self.manual: dict[str, float] = {}
         self.lightshow = False  # the operator's show piece: every track played by the lightshow program
         self.named = ""  # the DJ's named show (director/style.py, NAMED): every track lit in it ("": none)
@@ -690,11 +696,13 @@ class ShowArc:
         """How well each stage fits the music now (higher is better), with the event's nudges from the clock."""
         ev = EVENTS[self.event]
         h, tr = self.heat(), self.trend()
-        out = {}
+        out, closed = {}, self.closed(share * self.length)
         for k, key in enumerate(STAGE_KEYS):
             lo, hi = ev["allowed"].get(key, _ANYWHERE)
             if not lo <= share < hi and not (self.picked and k == self.stage):
                 continue  # (a picked stage stays in the running: the music moves on from it in its own time)
+            if k in closed:
+                continue  # (the operator moved the night on: it does not go back)
             centre, likes = MOODS[key]
             v = -(((h - centre) / HEAT_WIDTH) ** 2) + TREND_WEIGHT * tr * likes
             plo, phi = ev["pull"].get(key, (9.0, 9.0))
@@ -702,6 +710,35 @@ class ShowArc:
             v += STICK if k == self.stage else 0.0
             out[key] = v
         return out
+
+    def closed(self, t: float) -> set[int]:
+        """The stages the arc may not go to at night time `t`: the ones before the operator's pick, for a while (the
+        warm-up for the rest of the night once a pick passed it). The picked stage itself is never closed."""
+        out = set()
+        if self.warmup_done:
+            out.add(0)
+        if t < self.floor_until:
+            out.update(range(self.floor))
+        out.discard(self.stage)
+        return out
+
+    def _pick(self, stage: int, now: float):
+        """The operator moves the night to `stage`: the arc believes it and carries on from there. Its heat starts
+        where the stage sits (it then follows the music again), and the stages before it stay closed a while."""
+        self._enter(stage, now)
+        self.picked = True
+        self.floor = stage
+        lo_share, lo, hi = PICK_SETTLE
+        self.floor_until = self.elapsed(now) + self._scaled(lo_share, lo, hi)
+        if stage > 0:
+            self.warmup_done = True
+        ev = EVENTS[self.event]
+        w = ev["bpm"]
+        rel = 0.0
+        if self.bpm_fast and self.bpm_base:
+            rel = min(max((fold_tempo(self.bpm_fast, self.bpm_base) - 1.0) * 12.0, -0.5), 1.0)
+        fast = (MOODS[STAGE_KEYS[stage]][0] - w * (0.5 + 0.5 * rel) - ev.get("heat", 0.0)) / max(1 - w, 1e-6)
+        self.fast = self.slow = min(max(fast, 0.0), 1.0)  # (heat() comes out at the stage's centre, no trend)
 
     def _detect(self, now: float, dt: float):
         """The stage the music fits best, once it has fitted best for a while (any order: the DJ's path)."""
@@ -734,7 +771,8 @@ class ShowArc:
     def _new_night(self, now: float):
         self.started, self.stage, self.stage_since, self.candidate, self.evidence = now, 0, 0.0, 0, 0.0
         self.seen = now  # (the music may come a while after the start)
-        self.picked = self.locked = False
+        self.picked = self.locked = self.warmup_done = False
+        self.floor, self.floor_until = 0, 0.0
         self.fast = self.slow = self.bpm_fast = self.bpm_slow = self.bpm_base = None
         self.revealed = set()  # every surprise back in the box
         self.countdowns, self.countdown_for = [], {}
@@ -747,7 +785,8 @@ class ShowArc:
         """Back to standing by: no clock, the stage held (the show in full) until the operator starts a night."""
         self.started, self.stage, self.stage_since = None, STAGE_KEYS.index(stage), 0.0
         self.candidate, self.evidence = self.stage, 0.0
-        self.locked = self.picked = False
+        self.locked = self.picked = self.warmup_done = False
+        self.floor, self.floor_until = 0, 0.0
         self.revealed = set()
         self.countdowns, self.countdown_for = [], {}
         self.fast = self.slow = self.bpm_fast = self.bpm_slow = self.bpm_base = None
@@ -1182,8 +1221,10 @@ class ShowArc:
         if msg.get("start") and self.started is None:
             self._new_night(now)
         if msg.get("stage") in STAGE_KEYS:
-            self._enter(STAGE_KEYS.index(msg["stage"]), now)
-            self.picked = self.started is not None
+            if self.started is not None:
+                self._pick(STAGE_KEYS.index(msg["stage"]), now)
+            else:
+                self._enter(STAGE_KEYS.index(msg["stage"]), now)  # (standing by: it stays there anyway)
         if "lock" in msg and self.started is not None:  # (standing by, the stage stays anyway)
             self.locked = bool(msg["lock"])
         if msg.get("event") in EVENTS:
@@ -1225,6 +1266,8 @@ class ShowArc:
             "event": self.event,
             "events": [[k, e["title"]] for k, e in EVENTS.items()],
             "locked": self.locked,
+            "picked": self.picked,
+            "closed": [STAGE_KEYS[k] for k in sorted(self.closed(self.elapsed(now)))],
             "heat": round(self.heat(), 3),
             "trend": round(self.trend(), 3),
             "bpm": round(self.bpm_fast, 1) if self.bpm_fast else None,
@@ -1260,6 +1303,8 @@ class ShowArc:
             "stage_since": self.stage_since,
             "locked": self.locked,
             "picked": self.picked,
+            "floor": [self.floor, self.floor_until],
+            "warmup_done": self.warmup_done,
             "standby": None if self.started is not None else STAGE_KEYS[self.stage],
             "manual": self.manual,
             "lightshow": self.lightshow,
@@ -1304,6 +1349,8 @@ class ShowArc:
         self.stage = STAGE_KEYS.index(d["stage"]) if d.get("stage") in STAGE_KEYS else 0
         self.stage_since = float(d.get("stage_since", 0.0))
         self.picked = bool(d.get("picked", False))
+        self.floor, self.floor_until = (d.get("floor") or [0, 0.0])[:2]
+        self.warmup_done = bool(d.get("warmup_done", False))
         self.fast, self.slow = (d.get("heat") or [None, None])[:2]
         self.bpm_fast, self.bpm_slow, self.bpm_base = (d.get("bpm") or [None, None, None])[:3]
 

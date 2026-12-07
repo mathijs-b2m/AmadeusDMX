@@ -94,7 +94,8 @@ public static class Night
     /// Under the stage row in the open card.
     public static string StageNote(ArcStatus arc) =>
         arc.StandingBy ? L("The show stays in this stage until you start the night")
-        : arc.Locked ? L("Held: the arc stays in this stage") : L("The music decides the stage");
+        : arc.Locked ? L("Held: the arc stays in this stage")
+        : arc.IsPicked ? L("Your pick: the arc carries on from here") : L("The music decides the stage");
 
     /// The Start Night button beside the stage (it stands where Hold does until the night is started).
     public static string StartHelp(ArcStatus arc) =>
@@ -118,6 +119,12 @@ public static class Night
     public static string? StartedNotice(bool wasStandingBy, ArcStatus now) =>
         wasStandingBy && !now.StandingBy && now.Running == true
             ? L("The night has started: the show is in {0} now. The music decides the stage from here.", now.StageName) : null;
+
+    /// Said for a few seconds when the music moves a running night on by itself (not the operator's pick, not the
+    /// night's start, not while held). Null otherwise.
+    public static string? MovedOnNotice(ArcStatus was, ArcStatus now) =>
+        was.Running == true && now.Running == true && was.Stage != now.Stage && !now.IsPicked && !now.Locked
+            ? L("The arc moved on to {0}.", now.StageName) : null;
 
     /// How long that notice stays.
     public const double NoticeSeconds = 8;
