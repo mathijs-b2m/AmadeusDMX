@@ -1,5 +1,5 @@
-"""Wall uplighters: tilting bars on the floor by a wall shine straight up, light up in a run on the beat grid, and
-lean in only at the night's surprise."""
+"""Wall uplighters: tilting bars on the floor by a wall shine straight up, light up in a run on the beat grid (one of
+the ring's plays), and lean in only at the night's surprise."""
 
 import json
 from pathlib import Path
@@ -59,7 +59,9 @@ def show():
     rig = _rig()
     a = synthetic_analysis()
     plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
-    return Engine(a, plan, rig, real_output=False), plan
+    e = Engine(a, plan, rig, real_output=False)
+    e.up_plays = {d.phrase: "run" for d in plan}  # (these tests are about the run: the ring's other plays below)
+    return e, plan
 
 
 def _fx(e, fid):
@@ -318,3 +320,75 @@ def test_par_uplighters_run_along_the_walls_not_with_the_pars():
     assert len(e.up_steps) >= 4  # the run: from the stage to the back of the room
     lit = [max(e.render(float(t))[1][i].dimmer for i in ups) for t in np.arange(1, a.duration - 1, 0.5)]
     assert max(lit) > 0.3  # they play
+
+
+# ---------------------------------------------------------------- the ring's plays (a light jockey's 16 pars)
+
+
+@pytest.fixture(scope="module")
+def wedding():
+    rig = load_rig_dict(json.loads(WEDDING.read_text()))
+    a = synthetic_analysis()
+    plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), False), verbose=False)
+    return Engine(a, plan, rig, real_output=False), plan
+
+
+def _ring(e, d, play, step=0.05):
+    e.up_plays[d.phrase] = play
+    try:
+        ts = np.arange(d.start + 0.1, d.end - 0.1, step)
+        out = [e.render(float(t))[1] for t in ts]
+    finally:
+        e.up_plays.pop(d.phrase)
+    lv = np.array([[s[i].dimmer for i in e.uplight_ids] for s in out])
+    rgb = np.array([[(s[i].r, s[i].g, s[i].b) for i in e.uplight_ids] for s in out])
+    return ts, lv, rgb
+
+
+def test_the_ring_goes_round_the_room(wedding):
+    e, _ = wedding
+    assert e.up_n == 16 and sorted({e.up_ring[i] for i in e.uplight_ids}) == list(range(16))
+    assert {e.up_side[i] for i in e.uplight_ids} == {0, 1}
+
+
+def test_the_ring_plays_turn_from_phrase_to_phrase(wedding):
+    from amadeus.engine.uplights import PLAYS
+
+    e, plan = wedding
+    seen = {e._up_play(d, False) for d in plan if d.section in ("groove", "drop")}
+    assert len(seen) >= 3
+    assert {e._up_play(d, True) for d in plan} <= set(PLAYS["calm"])
+
+
+@pytest.mark.parametrize("play", ["pulse", "boomtac", "sides", "chase", "flash", "rainbow"])
+def test_every_beat_play_keeps_many_lit_and_moves_on_the_beat(wedding, play):
+    from tests.test_flicker import fast_cycles
+
+    e, plan = wedding
+    d = next(d for d in plan if d.section == "drop" and d.wall_cells != "dark")
+    ts, lv, rgb = _ring(e, d, play, step=1 / 40)
+    assert (lv > 0.25).mean() > 0.9  # the ring stays lit under its notes: never one light going round
+    assert lv.max() > 0.9  # … and plays full in a drop
+    assert np.ptp(lv, axis=1).max() > 0.2 or play in ("pulse", "rainbow")  # not all alike (pulse: all on the beat)
+    assert sum(fast_cycles(c) for c in lv.T) == 0  # notes, no flicker
+    colours = {tuple(np.round(c, 1)) for c in rgb.reshape(-1, 3)}
+    assert len(colours) >= 2  # the colour plays too
+
+
+@pytest.mark.parametrize("play", ["tide", "breathe", "spin"])
+def test_calm_plays_glow_and_change_colour_round_the_room(wedding, play):
+    e, plan = wedding
+    d = next(d for d in plan if d.section in ("breakdown", "intro"))
+    ts, lv, rgb = _ring(e, d, play, step=0.1)
+    assert lv.min() > 0.25  # all lit (after the calm phrase's intensity)
+    changes = np.abs(np.diff(rgb, axis=0)).max(axis=(1, 2))
+    assert (changes > 0.01).sum() > 4  # the colour moves
+
+
+def test_the_ring_fills_up_through_a_build(wedding):
+    e, plan = wedding
+    d = next(d for d in plan if d.section == "buildup")
+    ts, lv, _ = _ring(e, d, "fill", step=0.1)
+    lit = (lv > 0.35).sum(axis=1)
+    early, late = lit[: len(lit) // 4].mean(), lit[-len(lit) // 4 :].mean()
+    assert late > early + 6
