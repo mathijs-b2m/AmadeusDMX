@@ -266,8 +266,9 @@ private struct UncleJoeRow: View {
             Image(systemName: "figure.walk").frame(width: 18).foregroundStyle(on ? Color.orange : Color.secondary)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Uncle Joe").font(.callout.weight(.semibold))
-                Text(on ? "The uplighting stays lit all night: it plays with colour" : "The uplighting may go dark with the music")
+                Text("Keep Uncle Joe from tripping in the dark: turn on so the uplights never go dim during the night")
                     .font(.caption).foregroundStyle(on ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Toggle("Uncle Joe", isOn: Binding(get: { on }, set: { send(["uncle_joe": $0]) }))

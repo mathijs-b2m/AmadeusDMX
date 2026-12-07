@@ -9,24 +9,36 @@ one light); this layer plays its cells.
   grooves scroll the palette up the tube on the beat or split it in two colours that swap on the bar; a build-up
   fills the tube from the bottom as it builds; a drop runs a full rainbow up the tubes or sends a bright band up
   them once a bar.
+- **on the beat**: grooves and drops also step on the beat, a note at a time: zigzag (top and bottom halves taking
+  turns, every other tube the other way round: a checkerboard), hop (a band jumping up and down the tube, each tube
+  elsewhere), turns (the tubes taking turns in 2, 3 or all-apart groups, the rest glowing) and stack (the tube
+  building up in four steps a bar, the colours of the palette stacked, every other tube from the top). Never all
+  the tubes flashing as one.
 - **no flicker**: the light moves along the tube, smoothly; a cell never blinks on its own. A strobe or a flash on
   the tube (the look's) is left as it is.
 """
 
 from __future__ import annotations
 
+import bisect
 import colorsys
 import math
 
 import numpy as np
 
 from amadeus.director.style import BEAT_SECTIONS
+from amadeus.engine.looks import TWO_VOICES
+from amadeus.engine.timing import _release
 from amadeus.library import fixtures as fxlib
 
 CALM = ("glow", "gradient")
-GROOVE = ("scroll", "split", "gradient")
+GROOVE = ("zigzag", "scroll", "hop", "turns", "split", "stack", "gradient")
 BUILD = ("fill",)
-DROP = ("rainbow", "rise", "scroll")
+DROP = ("stack", "rainbow", "turns", "hop", "rise", "zigzag")
+BEAT_PATTERNS = ("zigzag", "hop", "turns", "stack")  # stepping on the beat (engine/tubes.py _beat_shape)
+NOTE_FLOOR = 0.3  # a beat pattern: a cell between its notes glows this much
+NOTE_HOLD, NOTE_RELEASE = 0.3, 0.9  # … a note held this share of a beat, let go over this many beats
+FAST_BEAT_S = 0.36  # a beat quicker than this: the patterns step every other beat (never a flicker)
 SCROLL_BEATS = 8.0  # the palette scrolls one tube length up in this many beats (two bars)
 RAINBOW_BEATS = 8.0  # …and the rainbow
 RAINBOW_SPAN = 0.75  # how much of the colour circle one tube shows
@@ -80,8 +92,57 @@ class TubesMixin:
             options = GROOVE
         else:
             options = CALM
+        if d.trigger in TWO_VOICES:  # the look already plays two voices on the tubes: they flow, no third rhythm
+            options = tuple(p for p in options if p not in BEAT_PATTERNS) or CALM
         same = sum(1 for p in self.plan[: max(d.phrase, 0)] if p.section == d.section)  # (each next one another)
         return options[same % len(options)]
+
+    def _beat_shape(self, pattern: str, u: float, ti: int, nt: int, t: float, cols, d) -> tuple[float, tuple]:
+        """A beat pattern's light on a cell (0..1, before the look's level) and its colour: cell at `u` (0 bottom ..
+        1 top) of tube `ti` of `nt` (left to right), notes on the beat over NOTE_FLOOR."""
+        b = self.beats
+        k = bisect.bisect_right(b, t) - 1
+        nc = len(cols)
+        if k < 0:
+            return NOTE_FLOOR, cols[0]
+        k0 = min(bisect.bisect_left(b, d.start - 0.02), k)
+        length = float(b[k + 1] - b[k]) if k + 1 < len(b) else self.beat_info(t)[2]
+        every = 2 if length < FAST_BEAT_S else 1
+        flip = ti % 2 == 1
+        v, col = NOTE_FLOOR, cols[(ti + (k - k0) // 4) % nc]
+        if pattern == "stack":  # building up a step a beat through the bar, the palette stacked, every other tube
+            step = int(min(1.0 - u if flip else u, 0.999) * 4)  # from the top; let go at the next downbeat
+            bib = self._beat_in_bar(k)
+            col = cols[(step + ti) % nc]
+            if step <= bib:
+                return 1.0, col
+            dt = t - float(b[max(k - bib, 0)])  # (lit through the bar before: let go gently from its downbeat)
+            return NOTE_FLOOR + (1 - NOTE_FLOOR) * _release(dt, 1.0, 0.0, 0.5 * length), col
+        for j in range(max(k0, k - 2), k + 1):
+            q = j - k0
+            if q % every:
+                continue
+            q //= every
+            if pattern == "zigzag":  # top and bottom halves taking turns, every other tube the other way round
+                hit = (u >= 0.5) == ((q + flip) % 2 == 0)
+                cj = cols[(q // 2 + (u >= 0.5)) % nc]
+            elif pattern == "hop":  # a band a quarter of the tube jumping place each beat, each tube elsewhere
+                place = (0, 2, 1, 3)[(q + ti) % 4]
+                hit = int(min(u, 0.999) * 4) == place
+                cj = cols[(place + ti) % nc]
+            elif pattern == "turns":  # the tubes taking turns, in 2, 3 or all-apart groups by the phrase
+                g = min((2, 3, nt)[d.phrase % 3], nt) or 1
+                hit = ti % g == q % g
+                cj = cols[(ti + q // g) % nc]
+            else:
+                return 1.0, cols[0]
+            if not hit:
+                continue
+            dt = t - float(b[j])
+            e = NOTE_FLOOR + (1 - NOTE_FLOOR) * _release(dt, 1.0, NOTE_HOLD * length, NOTE_RELEASE * length)
+            if dt >= 0 and e > v:
+                v, col = e, cj
+        return v, col
 
     def _tubes(self, d, t: float, states: dict) -> None:
         """Spread the look's light along each tube's cells, by the phrase's pattern."""
@@ -114,9 +175,13 @@ class TubesMixin:
             hz = max(s.strobe_hz for s in look)
             gate = max(s.dimmer * s.gate for s in look) / level if level > 0 else 1.0
             across = self.tube_rank.get(fid, 0.0)
+            nt = len(self.tube_cells)
+            ti = round(across * (nt - 1))
             for cid, u in cells:
                 shape, col = 1.0, base
-                if pattern == "glow":
+                if pattern in BEAT_PATTERNS:
+                    shape, col = self._beat_shape(pattern, u, ti, nt, t, cols, d)
+                elif pattern == "glow":
                     col = _mix(base, cols[1 % len(cols)], 0.5 + 0.5 * math.sin(2 * math.pi * (u * 0.5 - t / GLOW_S)))
                 elif pattern == "gradient":
                     col = _along(cols, u * 0.5 + across * 0.25 + beats / 64)

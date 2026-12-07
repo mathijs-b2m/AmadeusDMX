@@ -4,15 +4,17 @@ camera. A par has no motor: it plays the run and its cells, and at the surprise 
 - **aim**: straight up, along the wall onto the ceiling, all night. They are no moving heads: the heads' motion
   never drives them.
 - **light**: the ring of uplighters plays like a light jockey's: a play per phrase (PLAYS), turning from phrase to
-  phrase and song to song. With a beat: all of them pulsing on the beat, every other one on the kick and the rest on
-  the snare, the sides answering each other, heads chasing round the room, a rainbow turning a place a beat, the whole
-  ring hit on the downbeat at the peaks, or the run along the walls (one step a beat from the stage to the back of
-  the room: bars at the same depth, a mirrored pair across the room, are one step). A build fills the ring up to the
-  drop. Calm music (no beat to lock on) glows: a colour tide round the room, a breath a bar, a slow rainbow. Every
-  note is a note (on at the beat, held, let go gently) over a bed, and colour changes land on the beat. The level is
-  the phrase's (the look's intensity), not the loudness from moment to moment, under the heads (they keep their
-  headroom), except at the peaks (a phrase at full intensity: the drops), where a note lights full. An RGBW bar has
-  no dimmer: at 55% of a saturated colour it hardly showed. A beat quicker than FAST_BEAT_S plays every other beat.
+  phrase and song to song, and never the whole ring flashing at once. With a beat: the ring split in 2, 4, 6 or 8
+  groups taking turns (GROUPS: halves, quarters round the room or there and back, six scattered groups, opposite
+  pairs turning like a propeller), every other one on the kick and the rest on the snare, the sides answering each
+  other, heads chasing round the room, a rainbow turning a place a beat, or the run along the walls (one step a beat
+  from the stage to the back of the room: bars at the same depth, a mirrored pair across the room, are one step). A
+  build fills the ring up to the drop. Calm music (no beat to lock on) glows: a colour tide round the room, a breath
+  a bar, a slow rainbow. Every note is a note (on at the beat, held, let go gently) over a bed, and colour changes
+  land on the beat. The level is the phrase's (the look's intensity), not the loudness from moment to moment, under
+  the heads (they keep their headroom), except at the peaks (a phrase at full intensity: the drops), where a note
+  lights full. An RGBW bar has no dimmer: at 55% of a saturated colour it hardly showed. A beat quicker than
+  FAST_BEAT_S plays every other beat.
 - **cells**: how a bar's cells play each step is the director's pick per phrase (`Decision.wall_cells`,
   director/rules.py; PATTERNS below): one light in calm phrases; in phrases that drive, a pattern along the bar. Each
   cell is its own short note started on the grid (never off it), so only part of the bar is lit at a time: it
@@ -62,10 +64,21 @@ FAST_BEAT_S = 0.36  # a beat quicker than this: a play's notes land on every oth
 # notes on the grid (on at the beat, held, let go) and changes colour on the beat, never between.
 PLAYS = {
     "calm": ("tide", "breathe", "spin"),  # no beat: a colour tide round the room, a breath a bar, a slow rainbow
-    "buildup": ("fill", "chase", "run"),  # the ring fills up to the drop, a chase, the run along the walls
-    "beat": ("pulse", "boomtac", "chase", "sides", "rainbow", "run"),
-    "peak": ("flash", "pulse", "boomtac", "chase", "rainbow", "sides"),
+    "buildup": ("fill", "chase", "quarters", "run"),  # the ring fills up to the drop, a chase, quarters, the run
+    "beat": ("quarters", "boomtac", "chase", "sides", "propeller", "rainbow", "bounce", "sixths", "run", "halves"),
+    "peak": ("propeller", "quarters", "boomtac", "chase", "sixths", "rainbow", "sides", "bounce"),
 }
+# The ring split into groups that take turns on the beat, never all of it at once: (groups, how it splits, order).
+# "block": groups of neighbours (a quarter of the room); "mix": every g-th light (with 8 groups on a ring of 16:
+# opposite pairs, a propeller). Order: round the groups a beat each, there and back, or a fixed scattered order.
+GROUPS = {
+    "halves": (2, "block", "round"),  # the front half of the room against the back half
+    "quarters": (4, "block", "round"),  # a quarter of the room a beat, round and round
+    "bounce": (4, "block", "pingpong"),  # … there and back
+    "sixths": (6, "mix", "scatter"),  # six interleaved groups in a scattered order
+    "propeller": (8, "mix", "round"),  # opposite pairs turning round the room
+}
+SCATTER = (0, 3, 1, 5, 2, 4, 7, 6)
 
 # A cell's start in a step (in steps after its beat), by pattern: rank is its place along the bar (0 at the stage
 # end, 1 at the back end), j the step's number in the run, k the cell's number along the bar.
@@ -293,7 +306,8 @@ class UplightsMixin:
         bed = BED_LEVEL
         v = 0.0
         c = col(0)
-        if play == "fill":  # the ring fills up from stage left and right to the drop, a light a beat; then all pulse
+        if play == "fill":  # the ring fills up from stage left and right to the drop, a light a beat; then the halves
+            # take turns on the beat
             span = max(bisect.bisect_left(b, d.end - 0.02) - k0, 1)
             lit = math.ceil((k - k0 + 1) / span * n)
             far = min(i, n - 1 - i) * 2 + (i > (n - 1) / 2)  # its place counted from both ends of the ring
@@ -302,7 +316,11 @@ class UplightsMixin:
                 bed = top * 0.8
             last_bar = bisect.bisect_left(b, d.end - 0.02) - k <= 4
             for j in range(max(k0, k - 2), k + 1):
-                hit = far == lit - 1 and j == k or (last_bar and (j - k0) % every == 0)
+                hit = (
+                    far == lit - 1
+                    and j == k
+                    or (last_bar and (j - k0) % every == 0 and (i + (j - k0) // every) % 2 == 0)
+                )
                 if hit:
                     dt = t - float(b[j])
                     if dt >= 0:
@@ -314,9 +332,22 @@ class UplightsMixin:
                 continue
             q, bib = j - k0, self._beat_in_bar(j)
             hold, release, level = 0.25, 0.75, top
-            if play == "pulse":  # all of them on every beat, the downbeat hardest
+            if play in GROUPS:  # the ring in groups taking turns, a group a beat, the downbeat's hardest
+                g, split, order = GROUPS[play]
+                g = max(min(g, n), 1)
+                mine = i * g // n if split == "block" else i % g
+                if order == "pingpong" and g > 1:
+                    r = q % (2 * g - 2)
+                    turn = r if r < g else 2 * g - 2 - r
+                elif order == "scatter":
+                    turn = [x for x in SCATTER if x < g][q % g]
+                else:
+                    turn = q % g
+                if mine != turn:
+                    continue
+                hold, release = 0.3, 1.2
                 level = top if bib == 0 else top * 0.8
-                cj = col(i % 2 + q // 4)
+                cj = col(mine + q // (g * 2))
             elif play == "boomtac":  # every other uplighter on the kick, the rest on the snare
                 if (i % 2) != (bib % 2):
                     continue
@@ -330,14 +361,8 @@ class UplightsMixin:
                 if (i - q // every) % gap:
                     continue
                 hold, release, cj = 0.2, 1.6, col(2 + q // (gap * 2))
-            elif play == "flash":  # the whole ring full on the downbeat, every other one on the other beats
-                if bib and (i + bib) % 2:
-                    continue
-                hold, release = (0.5, 1.5) if bib == 0 else (0.2, 0.6)
-                level = top if bib == 0 else top * 0.7
-                cj = col(0) if bib == 0 else col(2)
-            elif play == "rainbow":  # every uplighter its own colour, turning a place a beat; a lift each bar
-                if bib:
+            elif play == "rainbow":  # every uplighter its own colour, turning a place a beat; every other one lifted
+                if bib or (i + (q // 4)) % 2:  # on the downbeat, the other half the bar after
                     continue
                 hold, release, cj = 0.5, 2.0, None
             else:
@@ -353,7 +378,7 @@ class UplightsMixin:
             w = _ease((t - float(b[k])) / (0.2 * length))
             c = tuple(x + (y - x) * w for x, y in zip(col(i + p - 1), col(i + p)))
             bed = top * 0.6
-        elif v <= 0.0 and play != "pulse":  # between its notes: the colour it played last
+        elif v <= 0.0:  # between its notes: the colour it played last
             c = col(i % 2 + p // 4)
         return max(v, bed), c
 

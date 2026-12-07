@@ -44,13 +44,13 @@ def test_a_tube_plays_along_its_cells(show):
     for section in ("groove", "drop"):
         for t in _times(plan, section):
             _, states = e.render(float(t))
-            lit = [states[c] for c, _ in cells if states[c].lit > 0.05]
+            lit = [states[c] for cs in e.tube_cells.values() for c, _ in cs if states[c].lit > 0.05]
             if (
                 len(lit) > 4
                 and len({(round(s.r, 2), round(s.g, 2), round(s.b, 2), round(s.dimmer, 2)) for s in lit}) > 2
             ):
                 varied += 1
-    assert varied > 10  # the cells differ: a scroll, a rainbow, a rising band …
+    assert varied > 10  # the cells differ: a scroll, a rainbow, a rising band, halves, tubes taking turns …
 
 
 def test_tube_patterns_turn_with_the_phrases(show):
@@ -152,3 +152,27 @@ def test_heads_in_front_of_the_dj_still_light_the_stage():
     front = [j for j, p in enumerate(e.head_pos) if p[1] > e.dj_head[1] + 1.0]
     assert front and all(e._aim_name("stage", j) in ("stage", "sky") for j in front)
     assert any(e._aim_name("stage", j) == "stage" for j in front)
+
+
+def test_tubes_step_on_the_beat_and_never_flash_as_one(show):
+    """The beat patterns: each cell plays notes on the beat, and on no beat do all the tubes come on together."""
+    from amadeus.engine.tubes import BEAT_PATTERNS
+    from tests.test_flicker import fast_cycles
+
+    _, plan, e = show
+    d = next(d for d in plan if d.section == "drop")
+    cells = [c for cs in e.tube_cells.values() for c, _ in cs]
+    was = e._tube_pattern
+    for pattern in BEAT_PATTERNS:
+        e._tube_pattern = lambda _d, p=pattern: p
+        try:
+            ts = np.arange(d.start + 0.1, d.end - 0.1, 1 / 40)
+            lv = np.array([[s[c].dimmer for c in cells] for s in (e.render(float(t))[1] for t in ts)])
+        finally:
+            e._tube_pattern = was
+        assert sum(fast_cycles(c) for c in lv.T) == 0, pattern
+        assert np.ptp(lv, axis=0).max() > 0.3, pattern  # the cells move
+        rise = (np.diff(lv, axis=0) > 0.3).mean(
+            axis=1
+        )  # the share of the cells coming on at once (a note, not the glow)
+        assert rise.max() < 0.6, pattern
