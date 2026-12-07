@@ -153,6 +153,7 @@ class Engine(
         self.kick_t, self.kick_s = analysis.onsets["kick"]
         style = style_for(getattr(analysis, "style", ""))
         self.short_hits = bool(style and style.short_hits)  # a hard style: hits are short shots
+        self.on_grid = bool(style and style.on_grid)  # simple four-on-the-floor music: every light on the beat
         if style and style.kick_grid:  # a kick the onsets lose (hardstyle's distorted tail): the grid plays it
             self.kick_t, self.kick_s = hardstyle.grid_kicks(analysis, plan, style.kick_grid)
         self.snare_t, self.snare_s = analysis.onsets["snare"]
@@ -224,6 +225,8 @@ class Engine(
         self.stab_t, self.stab_s = pick_stabs(self.syn_t, self.syn_s)  # the synth's key hits, for accent lights
         self.accent_family: list[str] = [""] * len(plan)  # per phrase: the instrument the accent lights follow
         self._stabs_per_instrument(analysis)
+        if self.on_grid:  # disco, pop: every light keeps to the beat, the accent lights hit the snare
+            self._init_on_grid(analysis)
         self.gobo_groups = [gobos.groups(defn) for _, defn in self.head_fx]  # hand-made, else from the pictures
         self.gobo_needles = [gobos.needles(defn) for _, defn in self.head_fx]  # the ones that look like lasers
         self.gobo_all = [gobos.usable(defn) for _, defn in self.head_fx]  # a style the fixture hasn't: any of these

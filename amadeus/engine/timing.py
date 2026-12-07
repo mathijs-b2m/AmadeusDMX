@@ -32,6 +32,26 @@ RING_HOLD_S, RING_MIN_S = 0.08, 0.15  # a ringing drum (the snare and its reverb
 # its ring (at least this long), and let go before the next hit
 BREAK_MAX_BARS = 8  # a kick break builds over at most this many bars (the ones before the kick returns)
 BREAK_FROM, BREAK_TO = 0.35, 0.85  # kick break: kick-led light holds, building from this level to that
+GRID_SNAP = 0.2  # on the grid (disco, pop): a hit this close to a beat (a share of the beat) plays on it exactly,
+# one further off (a syncopated guitar, a sixteenth of the synth) not at all
+TAK_SECTIONS = ("chorus", "drop")  # where the accent lights always hit the snare; a groove or a verse every other one
+
+
+def on_beats(times: np.ndarray, strengths: np.ndarray, beats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The hits that land on a beat (within GRID_SNAP of it), moved onto it exactly, one per beat (the strongest);
+    the others dropped."""
+    times, strengths = np.asarray(times, float), np.asarray(strengths, np.float32)
+    if len(beats) < 2 or not len(times):
+        return np.zeros(0), np.zeros(0, np.float32)
+    k = np.clip(np.searchsorted(beats, times), 1, len(beats) - 1)
+    near = np.where(times - beats[k - 1] < beats[k] - times, k - 1, k)
+    period = np.diff(beats)[np.clip(near, 0, len(beats) - 2)]
+    ok = np.abs(times - beats[near]) <= GRID_SNAP * period
+    best: dict[int, float] = {}
+    for j, s in zip(near[ok].tolist(), strengths[ok].tolist()):
+        best[j] = max(best.get(j, 0.0), s)
+    idx = np.array(sorted(best), int)
+    return beats[idx].astype(float), np.array([best[j] for j in idx], np.float32)
 
 
 def _release(dt: float, level: float, hold: float, release: float) -> float:
@@ -193,6 +213,32 @@ class TimingMixin:
             self.accent_family[i] = names[best]
         if out_t:
             self.stab_t, self.stab_s = np.concatenate(out_t), np.concatenate(out_s)
+
+    def _init_on_grid(self, analysis) -> None:
+        """Simple four-on-the-floor music (a style `on_grid`: disco, pop): every hit a light plays lands on a beat.
+        The snare, the accents, the hats and the melody's notes are moved onto the beat they land on (the ones in
+        between are dropped), the snare only on the backbeat (2 and 4): boom-tak. The accent lights hit that snare
+        instead of the guitar's or the synth's notes, now and then: in every chorus and drop, every other groove or
+        verse; elsewhere they keep the kick with the rest."""
+        b = np.asarray(self.beats, float)
+        if len(b) < 2:
+            return
+        t, s = on_beats(self.snare_t, self.snare_s, b)
+        k = np.searchsorted(b, t)
+        downs = np.asarray(analysis.downbeats, int)
+        bar_pos = k - downs[np.clip(np.searchsorted(downs, k, "right") - 1, 0, None)] if len(downs) else k
+        tak = bar_pos % 2 == 1
+        self.snare_t, self.snare_s = t[tak], s[tak]
+        self.acc_t, self.acc_s = on_beats(self.acc_t, self.acc_s, b)
+        self.hat_t, self.hat_s = on_beats(self.hat_t, self.hat_s, b)
+        self.lead_t, self.lead_s = on_beats(self.lead_t, self.lead_s, b)
+        self.synth_t, self.synth_s = on_beats(self.synth_t, self.synth_s, b)
+        keep = np.zeros(len(self.snare_t), bool)
+        for i, d in enumerate(self.plan):
+            if d.section in TAK_SECTIONS or i % 2 == 1:
+                keep |= (self.snare_t >= d.start) & (self.snare_t < d.end)
+            self.accent_family[i] = "snare"
+        self.stab_t, self.stab_s = self.snare_t[keep], self.snare_s[keep]
 
     def _kick_breaks(self) -> list[tuple[float, float, bool]]:
         """Where the kick drops out inside the music: (start, end, kick_returns) on bar lines. After a running
