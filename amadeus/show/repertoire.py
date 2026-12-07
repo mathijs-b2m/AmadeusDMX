@@ -12,6 +12,12 @@ A track takes the set as it is when it comes in and keeps it (rebuilds of its en
 keeps a few looks and two songs in a row look alike; the night changes across a few songs. Within the set a phrase
 takes the AI's favourite (its probabilities) or, for the rules, one in turn every couple of phrases.
 
+Colours go the same way: the night keeps one palette of each family in play (warm, cool, mixed: director/
+vocabulary.py's FAMILY), from the genre's palettes, and turns twice as often as the moves, a family at a time in
+turn (its palette makes way for the one of the family played least tonight). A phrase's palette becomes the set's
+one of its family: a cool breakdown stays cool, a warm groove warm, but tonight's cool and warm, not always the
+genre's first.
+
 Memory lasts one night: from Start Night (the show arc's start), counted from the look counter (show/looklog.py),
 so an engine restarted in the middle of the night remembers what it played.
 """
@@ -23,6 +29,10 @@ import zlib
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+
+from amadeus.director.vocabulary import FAMILY
+
+FAMILIES = ("warm", "cool", "mixed")
 
 KINDS = {  # a movement's kind: the energy it plays (director/prompt.py's map, the same split)
     "calm": ("still", "nod", "sweep", "pendulum", "bed"),
@@ -70,6 +80,8 @@ TASTE = {
 }  # fmt: skip
 SAME_FOR = 2  # the rules' plans: a movement plays this many phrases of its kind before the next of the set
 PEAK_ONLY = {"ballyhoo"}  # only in drops
+PALETTE_TURN = 0.5  # palettes turn this often against the moves (half their minutes)
+PALETTE_ACTIVE = 1  # palettes of each family in play
 PROGRAMMED = ("lightshow", "cinematic", "timecode", "standin")  # their own shows: never touched
 
 
@@ -95,6 +107,28 @@ def fits(genre: str, kind: str) -> list[str]:
     return out + [m for m in KINDS[kind] if m not in out and m not in avoid]
 
 
+def palettes(genre: str) -> list[str]:
+    """The palettes the genre plays (its style's; without a style, the everyday ones). None for a named show: it
+    keeps its own colours."""
+    from amadeus.director.style import NAMED
+    from amadeus.director.vocabulary import DEFAULT_PALETTES
+
+    if genre in NAMED:
+        return []
+    style = _style(genre)
+    return list(style.palettes) if style else list(DEFAULT_PALETTES)
+
+
+def palette_forced(genre: str, section: str) -> bool:
+    """The genre's style decides the palette in this section itself (hardstyle's drop, a named show)."""
+    style = _style(genre)
+    if not style:
+        return False
+    return any("palette" in style.always.get(s, {}) for s in ("*", section)) or "palette" in style.looks.get(
+        section, {}
+    )
+
+
 def preferred(genre: str) -> set[str]:
     return set(taste(genre))
 
@@ -115,6 +149,7 @@ class Repertoire:
         self.log = log  # () → the look counter's entries since a time (show/looklog.read); None: start empty
         self.night: float | None = None
         self.tracks: dict[str, dict[str, tuple]] = {}  # file → the set it took (kept: a song never changes mid-way)
+        self.track_colours: dict[str, dict[str, tuple]] = {}  # file → the palettes it took
         self.reset(None)
 
     def reset(self, night: float | None):
@@ -125,9 +160,13 @@ class Repertoire:
         self.turned_at = 0.0  # self.total at the last turn
         self.genre = ""
         self.active: dict[str, list[str]] = {}
+        self.colours: Counter = Counter()  # tonight, per palette
+        self.coloured_at = 0.0  # self.total at the palettes' last turn
+        self.colour_turns = 0  # which family turns next
+        self.lit: dict[str, list[str]] = {}  # the palettes in play, per family
         if night is not None and self.log:
             for e in self.log(night):
-                self._count(e.get("movement", ""), e.get("seconds", 0.0))
+                self._count(e.get("movement", ""), e.get("seconds", 0.0), e.get("palette", ""))
 
     def set_night(self, night: float | None):
         """The show arc's night (its start); a new one starts the memory again."""
@@ -135,16 +174,20 @@ class Repertoire:
             if night != self.night:
                 self.reset(night)
 
-    def _count(self, movement: str, seconds: float):
+    def _count(self, movement: str, seconds: float, palette: str = ""):
         self.seconds[movement] += seconds
+        self.colours[palette] += seconds
         self.total += seconds
 
     def played(self, entry: dict):
         """A phrase played (the look counter's entry): counted, and the set turns when it is time."""
         with self.lock:
-            self._count(entry.get("movement", ""), entry.get("seconds", 0.0))
-            if self.genre and self.total - self.turned_at >= 60.0 * ROTATE_MIN.get(self.genre, DEFAULT_ROTATE_MIN):
+            self._count(entry.get("movement", ""), entry.get("seconds", 0.0), entry.get("palette", ""))
+            minutes = 60.0 * ROTATE_MIN.get(self.genre, DEFAULT_ROTATE_MIN)
+            if self.genre and self.total - self.turned_at >= minutes:
                 self._turn()
+            if self.genre and self.total - self.coloured_at >= minutes * PALETTE_TURN:
+                self._turn_colour()
 
     # ------------------------------------------------------------ the set
 
@@ -170,8 +213,12 @@ class Repertoire:
         for kind, n in ACTIVE.items():
             keep = [m for m in self.active.get(kind, []) if m in preferred(genre)] if not first else []
             self.active[kind] = self._best(kind, genre, n, keep)
+        own = palettes(genre)
+        for fam in FAMILIES:
+            keep = [p for p in self.lit.get(fam, []) if p in own] if not first else []
+            self.lit[fam] = self._colours(fam, own, keep)
         if first:
-            self.turned_at = self.total  # (a new genre doesn't wait for the clock, nor set it back)
+            self.turned_at = self.coloured_at = self.total  # (a new genre doesn't wait for the clock, nor set it back)
 
     def _turn(self):
         """One kind of the set turns: its move played most tonight makes way for the fitting one played least."""
@@ -186,9 +233,38 @@ class Repertoire:
         self.active[kind] = [cands[0] if m == out else m for m in now]
         print(f"  ♺ repertoire ({self.genre}): {kind} {out} → {cands[0]}", flush=True)
 
+    def _colours(self, family: str, own: list[str], keep=(), n: int = PALETTE_ACTIVE) -> list[str]:
+        """The n palettes of a family for tonight: those played least (a night of its own decides among the
+        unplayed: not every night opens in the genre's first colours), keeping `keep`."""
+        cands = [p for p in own if FAMILY.get(p) == family]
+        kept = [p for p in keep if p in cands][:n]
+        seed = int(self.night or 0)
+        rest = sorted((p for p in cands if p not in kept),
+                      key=lambda p: (self.colours.get(p, 0.0), zlib.crc32(f"{seed}:{p}".encode())))  # fmt: skip
+        return kept + rest[: n - len(kept)]
+
+    def _turn_colour(self):
+        """The families turn in turn (warm, cool, mixed): the next one with another colour to give swaps its palette
+        played most tonight for the least played of its family."""
+        self.coloured_at = self.total
+        own = palettes(self.genre)
+        for step in range(len(FAMILIES)):
+            fam = FAMILIES[(self.colour_turns + step) % len(FAMILIES)]
+            now = self.lit.get(fam, [])
+            cands = [p for p in self._colours(fam, own, n=len(own)) if p not in now]
+            if now and cands:
+                break
+        else:
+            return
+        self.colour_turns += step + 1
+        out = max(now, key=lambda p: self.colours.get(p, 0.0))
+        self.lit[fam] = [cands[0] if p == out else p for p in now]
+        print(f"  ♺ repertoire ({self.genre}): {fam} colour {out} → {cands[0]}", flush=True)
+
     def snapshot(self) -> dict:
         with self.lock:
             return {"genre": self.genre, "active": {k: list(v) for k, v in self.active.items()},
+                    "palettes": {k: list(v) for k, v in self.lit.items()},
                     "minutes": round(self.total / 60, 1)}  # fmt: skip
 
     # ------------------------------------------------------------ a track
@@ -201,15 +277,24 @@ class Repertoire:
             if file not in self.tracks:
                 self._set_genre(genre or self.genre or "pop")
                 self.tracks[file] = {k: tuple(v) for k, v in self.active.items()}
+                self.track_colours[file] = {k: tuple(v) for k, v in self.lit.items()}
             took = self.tracks[file]
+            lit = self.track_colours.get(file, {})
         seed = zlib.crc32(Path(str(file)).stem.encode())
         seen: Counter = Counter()
         out = []
+        last = None  # the previous phrase (as played)
         for d in plan:
-            if forced(genre, d.section) or d.source.startswith(PROGRAMMED):
+            if d.source.startswith(PROGRAMMED):
                 out.append(d)
                 continue
             change = {}
+            if not palette_forced(genre, d.section) and lit:
+                change["palette"] = colour(d, lit, last)
+            if forced(genre, d.section):
+                out.append(replace(d, **change) if change else d)
+                last = out[-1]
+                continue
             for field in ("movement", "movement2"):  # the second: the other groups' movement in a split
                 kind = KIND_OF.get(getattr(d, field))
                 if kind is None or not took.get(kind):
@@ -222,7 +307,30 @@ class Repertoire:
                 n, seen[field, kind] = seen[field, kind], seen[field, kind] + 1
                 change[field] = pick(d, options, seed + (field == "movement2"), n, field)
             out.append(replace(d, **change) if change else d)
+            last = out[-1]
         return out
+
+
+def colour(d, lit: dict, last=None) -> str:
+    """Phrase `d`'s palette from tonight's: the one of its own family (a cool breakdown stays cool), else the AI's
+    favourite of tonight's, else the first of them. A drop or a breakdown that comes in brings another colour than
+    the phrase before it (when tonight has another)."""
+    every = [p for ps in lit.values() for p in ps]
+    if not every:
+        return d.palette
+    if d.palette in every:
+        own = d.palette
+    elif lit.get(FAMILY.get(d.palette, "")):
+        own = lit[FAMILY[d.palette]][d.phrase % len(lit[FAMILY[d.palette]])]
+    else:
+        probs = getattr(d, "probabilities", {}).get("palette", {})
+        own = max(every, key=lambda p: (probs.get(p, 0.0), -every.index(p)))
+    fresh = d.section in ("drop", "breakdown") and last is not None and last.section != d.section
+    if fresh and own == last.palette and len(every) > 1:
+        probs = getattr(d, "probabilities", {}).get("palette", {})
+        others = [p for p in every if p != own]
+        own = max(others, key=lambda p: (probs.get(p, 0.0), -others.index(p)))
+    return own
 
 
 def pick(d, options: tuple, seed: int, n: int, field: str = "movement") -> str:

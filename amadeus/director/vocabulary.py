@@ -48,6 +48,60 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
         "White, pale cyan and blue. Clean, minimal, cold.",
         [(0.85, 0.95, 1.0), (0.3, 0.8, 1.0), (0.1, 0.35, 1.0), (1.0, 1.0, 1.0)],
     ),
+    # more colours for the night (2026-12-07): the genres' lists take them in, the night's repertoire turns through
+    # them (show/repertoire.py), so a night isn't warm and gold from start to end
+    "sunset": (
+        "Hot pink, orange and violet: a sunset over the sea. Deep house, afro, balearic.",
+        [(1.0, 0.1, 0.45), (1.0, 0.4, 0.0), (0.5, 0.0, 0.9), (1.0, 0.6, 0.1)],
+    ),
+    "ocean": (
+        "Teal, aqua and deep blue: under water. Deep, melodic, rolling.",
+        [(0.0, 0.7, 0.65), (0.0, 0.25, 0.9), (0.0, 1.0, 0.85), (0.3, 0.9, 1.0)],
+    ),
+    "ultraviolet": (
+        "UV violet, magenta and deep blue: dark and late, a warehouse at 4 am.",
+        [(0.45, 0.0, 1.0), (0.9, 0.0, 0.7), (0.1, 0.0, 0.85), (0.7, 0.2, 1.0)],
+    ),
+    "emerald": (
+        "Emerald, jade and white: fresh and hypnotic, a forest.",
+        [(0.0, 0.85, 0.3), (0.0, 0.7, 0.6), (0.85, 1.0, 0.9), (0.2, 1.0, 0.2)],
+    ),
+    "aurora": (
+        "Green, cyan, violet and magenta: northern lights. Euphoric, melodic, trance.",
+        [(0.1, 1.0, 0.5), (0.0, 0.75, 1.0), (0.55, 0.0, 1.0), (0.9, 0.0, 0.6)],
+    ),
+    "crimson": (
+        "Crimson, magenta and blush white: dark, sexy, intense.",
+        [(0.85, 0.0, 0.1), (1.0, 0.0, 0.5), (1.0, 0.8, 0.85), (0.55, 0.0, 0.2)],
+    ),
+    "citrus": (
+        "Lemon, lime and orange: sunny, summer, a beach party.",
+        [(1.0, 0.85, 0.0), (0.5, 1.0, 0.0), (1.0, 0.45, 0.0), (1.0, 1.0, 0.4)],
+    ),
+    "candy": (
+        "Bubblegum pink, sky blue and lilac: sweet and playful, pop.",
+        [(1.0, 0.3, 0.7), (0.3, 0.7, 1.0), (0.75, 0.45, 1.0), (1.0, 0.6, 0.85)],
+    ),
+    "miami": (
+        "Hot pink, cyan and violet: the 80s, Miami, synthwave and nu-disco.",
+        [(1.0, 0.0, 0.6), (0.0, 0.85, 1.0), (0.6, 0.0, 1.0), (1.0, 0.3, 0.8)],
+    ),
+    "royal": (
+        "Royal blue and gold: classy and grand, a gala.",
+        [(0.05, 0.15, 0.9), (1.0, 0.7, 0.1), (0.3, 0.0, 0.8), (1.0, 0.85, 0.4)],
+    ),
+    "rose": (
+        "Rose, red and blush: romantic, love songs, a first dance.",
+        [(1.0, 0.25, 0.45), (0.9, 0.0, 0.15), (1.0, 0.75, 0.7), (1.0, 0.45, 0.6)],
+    ),
+    "tungsten": (
+        "Amber, sodium orange and warm white: old lamps, industrial, raw.",
+        [(1.0, 0.5, 0.05), (1.0, 0.7, 0.3), (1.0, 0.95, 0.8), (0.85, 0.35, 0.0)],
+    ),
+    "contrast": (
+        "Red against deep blue, with white: hard contrast, techno, rock.",
+        [(1.0, 0.0, 0.05), (0.05, 0.15, 1.0), (1.0, 1.0, 1.0), (0.6, 0.0, 0.9)],
+    ),
     # only offered when a genre's style asks for them (amadeus/director/style.py)
     "gold": (
         "Gold, amber and deep purple. Classy, warm, hip-hop, soul, funk.",
@@ -92,7 +146,19 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
         [(0.0, 0.55, 0.12), (1.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.0, 0.7, 0.2)],
     ),
 }
-DEFAULT_PALETTES = ["warm", "cool", "neon", "fire", "ice"]  # without a style
+DEFAULT_PALETTES = [  # without a style
+    "warm", "cool", "neon", "fire", "ice", "sunset", "ocean", "ultraviolet", "emerald", "aurora", "crimson", "citrus",
+    "candy", "miami", "royal", "rose", "tungsten", "contrast",
+]  # fmt: skip
+# A palette's family, for the night's repertoire (show/repertoire.py) and the warm-up's calm colours (show/arc.py):
+# warm (reds, ambers, golds, pinks), cool (blues, greens, violets) or mixed (many hues at once, two that fight)
+FAMILY = {
+    **dict.fromkeys(("warm", "fire", "gold", "sunset", "crimson", "citrus", "rose", "tungsten", "stage", "prydz"),
+                    "warm"),
+    **dict.fromkeys(("cool", "ice", "ocean", "ultraviolet", "emerald", "aurora", "prydz_blue", "prydz_green"), "cool"),
+    **dict.fromkeys(("neon", "disco", "rave", "fiesta", "tropical", "toxic", "candy", "miami", "royal", "contrast"),
+                    "mixed"),
+}  # fmt: skip
 
 PAR_BASE = [
     ("off", "Pars dark between hits: punchy, high contrast."),

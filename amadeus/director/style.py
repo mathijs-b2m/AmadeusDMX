@@ -340,7 +340,7 @@ STYLES: dict[str, Style] = {
             "Techno: dark, minimal and hypnotic. Mostly white and cold colours with few colour changes; straight "
             "beams cutting through the dark, sharp pulses on the kick, repetitive movement that builds tension. "
             "Little decoration: no rotating prisms, no colour cycling.",
-            ["cool", "ice", "fire"],
+            ["cool", "ice", "fire", "ultraviolet", "contrast", "tungsten", "emerald", "crimson"],
             {
                 "par_base": {"fade", "full"},
                 "par_accent": {"color_pop", "sparkle", "melody"},
@@ -360,7 +360,7 @@ STYLES: dict[str, Style] = {
             "house",
             "House: warm, groovy and soulful. Warm colours, swinging, rounded movement on the groove, colour pops "
             "on the hits; it dances rather than hits hard.",
-            ["warm", "neon", "gold", "cool"],
+            ["warm", "neon", "gold", "cool", "sunset", "miami", "ocean", "rose", "citrus", "ultraviolet"],
             {"movement": {"ballyhoo", "nod"}, "par_base": {"off"}},
             {
                 "movement": ("swing", "figure8", "circle"),
@@ -372,7 +372,7 @@ STYLES: dict[str, Style] = {
             "edm",
             "Mainstage EDM: big, bright and euphoric. Saturated colours, everything on the drops (ballyhoo, "
             "prisms, the whole rig), clear builds with rising light; rarely still.",
-            ["neon", "fire", "cool", "warm"],
+            ["neon", "fire", "cool", "warm", "miami", "aurora", "ultraviolet", "citrus", "candy"],
             {"par_base": {"fade"}, "movement": {"still", "nod"}},
             {"par_base": ("dim", "off"), "movement": ("circle", "bounce", "ballyhoo")},
         ),  # fmt: skip
@@ -381,7 +381,7 @@ STYLES: dict[str, Style] = {
             "Future bass and chill electronic: lush and calm, even where it drops. Warm and soft colours that swell "
             "with the chords, slow sweeping and circling beams, the light breathing on the half-time snare rather "
             "than hitting every beat; no strobing light, no per-beat moves, no fast spinning effects.",
-            ["warm", "cool", "gold", "ice"],
+            ["warm", "cool", "gold", "ice", "sunset", "ocean", "aurora", "rose"],
             {**_CALM_AVOID, "par_base": {"off"}},
             {**_CALM_PREFER, "par_base": ("dim", "fade")},
             calm_drops=True,
@@ -390,7 +390,7 @@ STYLES: dict[str, Style] = {
             "trance",
             "Trance: euphoric and wide. Cool and icy colours, wide fans and waves of beams, the sky in the long "
             "breakdowns, flowing movement; lasers and long builds.",
-            ["cool", "ice", "neon"],
+            ["cool", "ice", "neon", "aurora", "ocean", "ultraviolet", "emerald"],
             {"movement": {"bounce", "ballyhoo"}, "par_base": {"off"}},
             {"movement": ("sweep", "bed", "circle", "figure8"), "par_base": ("dim", "fade")},
         ),  # fmt: skip
@@ -398,7 +398,7 @@ STYLES: dict[str, Style] = {
             "psytrance",
             "Psytrance: psychedelic and rolling. Bright colours, rotating patterns and circles, chases that "
             "follow the rolling bassline.",
-            ["neon", "cool", "fire"],
+            ["neon", "cool", "fire", "toxic", "aurora", "ultraviolet", "emerald", "citrus"],
             {"par_base": {"full"}, "movement": {"still", "nod"}},
             {"par_base": ("dim", "off"), "movement": ("circle", "figure8", "sweep")},
         ),  # fmt: skip
@@ -412,7 +412,7 @@ STYLES: dict[str, Style] = {
             "taking its time: a twister of white beams turning in the air, one group of heads in a single cold "
             "colour, a spinning prism. No pulsing, no strobing, nothing competes with it. The build spirals up "
             "into the climax. No soft fades in the climax, no busy looks in the break.",
-            ["fire", "ice", "cool"],
+            ["fire", "ice", "cool", "crimson", "ultraviolet", "contrast"],
             {"par_base": {"fade", "full"}, "movement": {"figure8", "still"}, "head_light": {"breathe"}},
             {
                 "par_base": ("off", "dim"),
@@ -435,7 +435,7 @@ STYLES: dict[str, Style] = {
             "crowd. Never soft in between: the track is loud from its first synth, so short white shots run across "
             "the rig in 1/8 and 1/16, and where the kick is out they follow the hard synths' notes. Hits are short "
             "shots, not held notes. A kick on only some of the beats is a break.",
-            ["fire", "ice"],
+            ["fire", "ice", "crimson", "contrast"],
             {
                 "par_base": {"fade"},
                 "par_accent": {"none", "sparkle", "melody"},
@@ -465,7 +465,7 @@ STYLES: dict[str, Style] = {
             "dnb",
             "Drum and bass: fast and nervous. Quick chases on the breakbeat, the backbeat hits hard, sharp "
             "short moves; cool and fiery colours.",
-            ["cool", "fire", "neon"],
+            ["cool", "fire", "neon", "toxic", "ultraviolet", "emerald", "contrast"],
             {"movement": {"figure8", "swing"}, "par_base": {"fade"}},
             {"movement": ("step_on_beat", "bounce", "sweep"), "par_base": ("off", "dim")},
         ),  # fmt: skip
@@ -477,7 +477,7 @@ STYLES: dict[str, Style] = {
             "colour with each new sound; the other groups on the kick and on the snare. Big, hard moves that land "
             "with the drums, open beams, toxic green, violet and fire. The build rises and strobes at its top; the "
             "breakdown is calm and dark, one slow effect, so the drop hits.",
-            ["toxic", "fire", "neon", "cool"],
+            ["toxic", "fire", "neon", "cool", "ultraviolet", "crimson", "aurora"],
             {"movement": {"figure8", "circle", "still"}, "par_base": {"fade", "full"}, "head_light": {"breathe"}},
             {
                 "movement": ("bounce", "swing", "step_on_beat", "ballyhoo"),
@@ -493,14 +493,14 @@ STYLES: dict[str, Style] = {
             "hiphop",
             "Hip-hop: punchy and cool. Gold and purple, light on the artist (focus on the stage), hits on the "
             "backbeat; the moving heads support, they don't perform.",
-            ["gold", "warm", "neon"],
+            ["gold", "warm", "neon", "royal", "ultraviolet", "crimson", "miami"],
             {"movement": {"ballyhoo", "figure8"}, "beam_fx": {"prism_spin", "gobo_spin", "frost"}},
             {"movement": ("nod", "bounce", "sweep"), "beam_fx": ("open", "gobo")},
         ),  # fmt: skip
         _style(
             "rnb",
             "R&B and soul: smooth and warm. Gold and warm colours, soft fades, slow sweeping movement; nothing harsh.",
-            ["gold", "warm", "cool"],
+            ["gold", "warm", "cool", "rose", "sunset", "ultraviolet", "royal"],
             {
                 "head_light": {"flick", "strobe", "hammer"},
                 "par_accent": {"sparkle"},
@@ -512,7 +512,7 @@ STYLES: dict[str, Style] = {
             "pop",
             "Pop: bright and colourful, led by the song. Big colour on the choruses, the verses calmer; light "
             "that sings along rather than hammers.",
-            ["neon", "warm", "gold", "cool"],
+            ["neon", "warm", "gold", "cool", "candy", "miami", "sunset", "citrus", "rose", "aurora"],
             {"par_base": {"off"}, "head_light": {"random"}},
             {"par_base": ("dim", "full"), "head_light": ("pulse", "steady")},
         ),  # fmt: skip
@@ -522,7 +522,7 @@ STYLES: dict[str, Style] = {
             "the body of the song, the kick on some groups and the snare on others, ringing out with its reverb, "
             "and a few lights on the guitar's strums. Light on the stage and the band, few colours; no disco "
             "patterns.",
-            ["stage", "fire", "ice"],
+            ["stage", "fire", "ice", "tungsten", "contrast", "crimson", "royal"],
             {
                 "par_accent": {"sparkle", "melody"},
                 "movement": {"figure8", "ballyhoo", "circle", "twister"},
@@ -541,7 +541,7 @@ STYLES: dict[str, Style] = {
             "metal",
             "Metal: hard white and red. The drums trigger: the kick and the snare as two voices, punches on the "
             "snare; light on the stage; no soft colours, no disco patterns.",
-            ["fire", "stage", "ice"],
+            ["fire", "stage", "ice", "crimson", "tungsten", "contrast"],
             {
                 "par_base": {"fade"},
                 "par_accent": {"sparkle", "melody"},
@@ -565,7 +565,7 @@ STYLES: dict[str, Style] = {
             "breath of darkness where the beat drops out, every light on its return; the kick's runs fall across the "
             "rig like a waterfall. Warm, neon and gold "
             "colours, rounded swinging movement with a bounce; the voice leads, the light dances.",
-            ["warm", "neon", "gold"],
+            ["warm", "neon", "gold", "sunset", "miami", "citrus", "crimson"],
             {"movement": {"nod", "ballyhoo"}, "par_base": {"off"}},
             {"movement": ("swing", "bounce", "figure8"), "par_base": ("dim", "full")},
             beat="dembow",
@@ -580,7 +580,7 @@ STYLES: dict[str, Style] = {
             "yellow, lime, orange and violet, many at once, each section its own, changing with the music, the heads "
             "cycling through them. Bright and joyful, never menacing: no strobing, no cold white looks, no hard fades "
             "to black.",
-            ["fiesta", "tropical", "rave", "warm", "neon"],
+            ["fiesta", "tropical", "rave", "warm", "neon", "citrus", "sunset"],
             {
                 "par_base": {"off"},
                 "par_accent": {"none", "melody", "run"},
@@ -605,7 +605,7 @@ STYLES: dict[str, Style] = {
             "latin",
             "Latin and afro: warm, colourful and swinging. Warm and gold colours, rounded swinging movement, "
             "colour pops on the rhythm.",
-            ["warm", "gold", "neon"],
+            ["warm", "gold", "neon", "sunset", "citrus", "tropical", "rose"],
             {"movement": {"nod", "ballyhoo"}, "par_base": {"off"}},
             {"movement": ("swing", "figure8", "circle"), "par_base": ("dim", "full")},
         ),  # fmt: skip
@@ -617,7 +617,7 @@ STYLES: dict[str, Style] = {
             "sweeps and circles, never hard or nervous. In the break the mirror ball turns: dots spinning slowly "
             "over the crowd from fanned, circling heads. Open beams and prisms on the big choruses. It shines "
             "and swings, it never hammers.",
-            ["disco", "gold", "neon", "warm"],
+            ["disco", "gold", "neon", "warm", "miami", "candy", "royal", "sunset"],
             {
                 "par_base": {"off"},
                 "par_accent": {"none", "melody"},
@@ -644,7 +644,7 @@ STYLES: dict[str, Style] = {
             "funk",
             "Funk: groove and swagger. Gold and neon, swinging movement, colour pops and chases on the bass and "
             "the horns, light that dances with the band.",
-            ["gold", "neon", "warm"],
+            ["gold", "neon", "warm", "sunset", "royal", "miami", "citrus"],
             {"movement": {"nod", "still"}, "par_base": {"off"}},
             {"movement": ("swing", "circle", "bounce"), "par_base": ("dim", "full")},
         ),  # fmt: skip
@@ -652,7 +652,7 @@ STYLES: dict[str, Style] = {
             "jazz",
             "Jazz and blues: intimate and warm. Gold and warm colours, light on the stage, slow and calm; no "
             "strobing light, no per-beat moves.",
-            ["gold", "warm", "cool"],
+            ["gold", "warm", "cool", "royal", "tungsten", "rose", "ocean"],
             {**_CALM_AVOID, "dynamics": {"impact"}},
             {**_CALM_PREFER, "dynamics": ("steady",)},
         ),  # fmt: skip
@@ -660,7 +660,7 @@ STYLES: dict[str, Style] = {
             "ambient",
             "Ambient: atmosphere. Cold and soft colours, slow fades, beams to the sky moving slowly; no strobing "
             "light, no per-beat moves.",
-            ["ice", "cool", "warm"],
+            ["ice", "cool", "warm", "ocean", "aurora", "emerald", "ultraviolet"],
             {**_CALM_AVOID, "par_base": {"off"}, "dynamics": {"impact"}},
             {**_CALM_PREFER, "par_base": ("fade", "dim"), "dynamics": ("steady",)},
         ),  # fmt: skip
@@ -668,7 +668,7 @@ STYLES: dict[str, Style] = {
             "classical",
             "Classical: like a concert hall. Warm and gold light on the stage, slow swells with the music, "
             "calm movement; no strobing light, no per-beat moves.",
-            ["gold", "warm", "ice"],
+            ["gold", "warm", "ice", "royal", "tungsten", "rose"],
             {**_CALM_AVOID, "par_base": {"off"}},
             {**_CALM_PREFER, "par_base": ("fade", "dim")},
         ),  # fmt: skip
@@ -686,7 +686,7 @@ HAPPY_HARDCORE = replace(
     "play the piano and the singer note by note, the beams fan out into the sky in slowly changing colours. Then the "
     "kick returns and everything goes: white strobes on the kick over full colour. A kick on only some of the beats "
     "is a break.",
-    palettes=("rave", "neon"),
+    palettes=("rave", "neon", "candy", "citrus", "miami"),
     avoid={
         "par_base": frozenset({"off"}),
         "par_accent": frozenset({"none", "melody"}),
