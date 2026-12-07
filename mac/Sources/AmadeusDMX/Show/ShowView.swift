@@ -66,6 +66,9 @@ struct ShowView: View {
             }
             .padding(16)
         }
+        // beside the inspector this is a hosting view of its own: its minimum size, asked after every frame the
+        // feed changes, would measure the stage and every card each time (the night card opened at a crawl)
+        .minSizeWithoutMeasuring(width: 480, height: 400)
         .inspector(isPresented: $model.showInspector) {
             DirectorInspector()
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 420)

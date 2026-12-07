@@ -20,7 +20,7 @@ struct AmadeusDMXApp: App {
                 .environment(model)
                 .onAppear { delegate.model = model }
                 .onChange(of: model.engineRunning) { _, running in if !running { model.updates.becameIdle() } }
-                .frame(minWidth: 980, minHeight: 620)
+                .minSizeWithoutMeasuring(width: 980, height: 620)   // not .frame(minWidth:): that re-measures the whole window every update
         }
         .defaultSize(width: 1440, height: 900)
         .commands { AppCommands(model: model) }
