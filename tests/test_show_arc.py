@@ -674,6 +674,10 @@ def test_warmup_ambience_isnt_yellow_and_orange_all_night():
     for palette in ("warm", "fire", "gold", "neon", "unknown"):
         seen = {ambient_palette(phrase(palette, i)) for i in range(32)}
         assert seen <= set(AMBIENT_PALETTES) and "cool" in seen and seen & {"warm", "gold"}, palette
+    # the night's newer colours reach the warm-up too, made calm
+    assert ambient_palette(phrase("sunset", 0)) == "sunset" and ambient_palette(phrase("aurora", 0)) == "ocean"
+    assert ambient_palette(phrase("miami", 0)) == "sunset" and ambient_palette(phrase("crimson", 0)) == "rose"
+    assert len({ambient_palette(phrase("cool", i)) for i in range(64)}) >= 4
 
 
 def test_a_rig_without_heads_leaves_the_warmup_ambience_by_its_reaction(tmp_path):

@@ -147,3 +147,51 @@ def test_after_an_hour_the_genre_still_plays_its_own_moves():
     rep.apply("/x/flush.wav", "house", rules_plan())
     took = {m for v in rep.tracks["/x/flush.wav"].values() for m in v}
     assert took <= preferred("house") and "still" not in took
+
+
+def colour_night(genre, minutes, rep=None):
+    """Tracks of `genre` one after the other, the rules director's palettes: per track the palettes it played."""
+    rep, t, k, out = rep or Repertoire(), 0.0, 0, []
+    while t < minutes * 60:
+        with contextlib.redirect_stdout(io.StringIO()):
+            played = rep.apply(f"/x/{genre}-{k}.wav", genre, rules_plan(k))
+            for d in played:
+                rep.played({"movement": d.movement, "palette": d.palette, "seconds": d.end - d.start})
+        out.append(Counter(d.palette for d in played))
+        t += sum(d.end - d.start for d in played)
+        k += 1
+    return out
+
+
+def test_a_house_night_isnt_warm_and_gold_all_night():
+    """2026-12-07: a house night played warm and gold 86% of the time. Over a few hours the night turns through
+    the genre's colours, a song keeps a few, and no palette holds the night."""
+    from amadeus.director.style import STYLES
+
+    songs = colour_night("house", 180)
+    total = sum(songs, Counter())
+    assert set(total) <= set(STYLES["house"].palettes)
+    assert len(total) >= 7, total  # most of house's ten colours came by
+    assert max(total.values()) / sum(total.values()) < 0.3, total
+    assert all(len(s) <= 3 for s in songs)  # a song: at most one of each family
+
+
+def test_a_phrase_keeps_its_family_and_a_drop_brings_another_colour():
+    from amadeus.director.vocabulary import FAMILY
+    from amadeus.show.repertoire import colour
+
+    lit = {"warm": ["sunset"], "cool": ["ocean"], "mixed": ["miami"]}
+    d = replace(rules_plan()[0], palette="ice", section="breakdown", probabilities={})
+    assert colour(d, lit) == "ocean" and FAMILY[colour(replace(d, palette="fire"), lit)] == "warm"
+    before = replace(d, palette="ocean", section="groove")
+    assert colour(d, lit, before) != "ocean"  # the breakdown comes in: not the groove's colour
+
+
+def test_named_shows_and_programmed_colours_stay():
+    rep, plan = Repertoire(), rules_plan()
+    hard = rep.apply("/x/hs.wav", "hardstyle", [replace(d, section="drop", palette="fire") for d in plan[:3]])
+    assert [d.palette for d in hard] == ["fire"] * 3  # hardstyle's drop is the style's own
+    from amadeus.director.style import NAMED
+
+    named = next(iter(NAMED))
+    assert [d.palette for d in rep.apply("/x/n.wav", named, plan)] == [d.palette for d in plan]

@@ -156,11 +156,16 @@ CALM_BEAM = {"prism": "open", "prism_spin": "open", "gobo_shake": "gobo", "gobo_
 # heads very slow, projecting gobos onto the floor (on an empty floor people actually look at them).
 # Its colours follow the song: the director's palette turned into its calm cousin (AMBIENT_OF), cozy or cool, and
 # every other eight phrases the other way round, so a warm-up isn't yellow and orange all night, nor blue
-AMBIENT_PALETTES = ("warm", "gold", "cool")
-AMBIENT_OF = {  # reds and oranges: warm; gold and amber with violet or pink: gold; blues and greens: cool
-    **dict.fromkeys(("fire", "prydz"), "warm"),
-    **dict.fromkeys(("stage", "disco", "fiesta", "rave"), "gold"),
-    **dict.fromkeys(("ice", "neon", "toxic", "tropical", "prydz_blue", "prydz_green"), "cool"),
+COZY = ("warm", "gold", "sunset", "rose")  # the warm-up's cozy side
+COLD = ("cool", "ocean", "ultraviolet")  # and its cool one
+AMBIENT_PALETTES = COZY + COLD
+AMBIENT_OF = {  # the rest made calm: reds and oranges warm, golds and glitter gold, blues and greens cool or ocean
+    **dict.fromkeys(("fire", "prydz", "tungsten"), "warm"),
+    **dict.fromkeys(("stage", "disco", "fiesta", "rave", "citrus", "royal"), "gold"),
+    **dict.fromkeys(("crimson", "candy"), "rose"),
+    "miami": "sunset",
+    **dict.fromkeys(("ice", "neon", "toxic", "contrast", "prydz_blue"), "cool"),
+    **dict.fromkeys(("tropical", "emerald", "aurora", "prydz_green"), "ocean"),
 }
 AMBIENT_TURN = 8  # phrases before the other side (cozy / cool) takes over
 AMBIENT_PATH = {  # (after CALM_PATH) the slowest, longest paths
@@ -377,12 +382,13 @@ def calm_plan(plan: list, level: int, ambient: bool = False) -> list:
 
 def ambient_palette(d) -> str:
     """The warm-up's palette for a phrase: the song's own one made calm (warm, gold or cool), and every other eight
-    phrases the other side: cool after cozy, cozy (warm or gold, in turn) after cool."""
+    phrases the other side: cool after cozy, cozy after cool (each side's colours in turn)."""
     block = d.phrase // AMBIENT_TURN
-    own = d.palette if d.palette in AMBIENT_PALETTES else AMBIENT_OF.get(d.palette, AMBIENT_PALETTES[block % 3])
+    own = d.palette if d.palette in AMBIENT_PALETTES else AMBIENT_OF.get(d.palette, ("warm", "gold", "cool")[block % 3])
     if block % 2 == 0:
         return own
-    return ("warm", "gold")[block // 2 % 2] if own == "cool" else "cool"
+    other = COZY if own in COLD else COLD
+    return other[block // 2 % len(other)]
 
 
 def ambient_look(d):
