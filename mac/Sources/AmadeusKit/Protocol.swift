@@ -398,6 +398,10 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     /// [key, title] per event type.
     public var events: [[String]]
     public var locked: Bool
+    /// The operator picked the stage the night is in (the arc carries on from there; nil: an older engine).
+    public var picked: Bool?
+    /// The stages the arc won't go back to now: the ones before the operator's pick (nil: an older engine).
+    public var closed: [String]?
     public var heat: Double
     public var trend: Double
     public var bpm: Double?
@@ -425,7 +429,7 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var levels: Int?
 
     enum CodingKeys: String, CodingKey {
-        case on, length, elapsed, running, stage, stages, event, events, locked, heat, trend, bpm, baseBpm = "base_bpm"
+        case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
         case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
         case named, namedShows = "named_shows", level, levels
     }
@@ -436,6 +440,8 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var remaining: Double? { elapsed.map { length - $0 } }
     /// The night waits for the operator: the stage stays where it is until Start Night.
     public var standingBy: Bool { running == false }
+    /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
+    public var isPicked: Bool { picked == true }
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.

@@ -584,6 +584,10 @@ public sealed record ArcStatus
     /// [key, title] per event type.
     public IReadOnlyList<IReadOnlyList<string>> Events { get; init; } = [];
     public bool Locked { get; init; }
+    /// The operator picked the stage the night is in (the arc carries on from there; null: an older engine).
+    public bool? Picked { get; init; }
+    /// The stages the arc won't go back to now: the ones before the operator's pick (null: an older engine).
+    public IReadOnlyList<string>? Closed { get; init; }
     public double Heat { get; init; }
     public double Trend { get; init; }
     public double? Bpm { get; init; }
@@ -614,6 +618,8 @@ public sealed record ArcStatus
     public double? Remaining => Elapsed is { } e ? Length - e : null;
     /// The night waits for the operator: the stage stays where it is until Start Night.
     public bool StandingBy => Running == false;
+    /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
+    public bool IsPicked => Picked == true;
     /// The named show that plays, if any.
     public NamedShow? NamedShow => NamedShows?.FirstOrDefault(s => s.Key == Named);
 
@@ -625,7 +631,8 @@ public sealed record ArcStatus
             On = J.Req(c, "on", J.Bool), Length = J.Req(c, "length", J.Double), Elapsed = J.Val(c, "elapsed", J.Double),
             Running = J.Val(c, "running", J.Bool),
             Stage = J.Req(c, "stage", J.String), Stages = J.Req(c, "stages", pairs), Event = J.Req(c, "event", J.String),
-            Events = J.Req(c, "events", pairs), Locked = J.Req(c, "locked", J.Bool), Heat = J.Req(c, "heat", J.Double),
+            Events = J.Req(c, "events", pairs), Locked = J.Req(c, "locked", J.Bool),
+            Picked = J.Val(c, "picked", J.Bool), Closed = J.Ref(c, "closed", J.ArrayOf(J.String)), Heat = J.Req(c, "heat", J.Double),
             Trend = J.Req(c, "trend", J.Double), Bpm = J.Val(c, "bpm", J.Double), BaseBpm = J.Val(c, "base_bpm", J.Double),
             Values = J.Req(c, "values", J.DictOf(J.Double)), Manual = J.Req(c, "manual", J.ArrayOf(J.String)),
             Groups = J.Req(c, "groups", J.Int), Playing = J.Req(c, "playing", J.Int),
@@ -641,7 +648,8 @@ public sealed record ArcStatus
         o is not null && On == o.On && Length == o.Length && Elapsed == o.Elapsed && Stage == o.Stage
         && Stages.Count == o.Stages.Count && Stages.Zip(o.Stages).All(p => p.First.SequenceEqual(p.Second))
         && Event == o.Event && Events.Count == o.Events.Count && Events.Zip(o.Events).All(p => p.First.SequenceEqual(p.Second))
-        && Locked == o.Locked && Heat == o.Heat && Trend == o.Trend && Bpm == o.Bpm && BaseBpm == o.BaseBpm
+        && Locked == o.Locked && Picked == o.Picked
+        && (Closed is null ? o.Closed is null : o.Closed is not null && Closed.SequenceEqual(o.Closed)) && Heat == o.Heat && Trend == o.Trend && Bpm == o.Bpm && BaseBpm == o.BaseBpm
         && Values.Count == o.Values.Count && Values.All(p => o.Values.TryGetValue(p.Key, out var v) && v == p.Value)
         && Manual.SequenceEqual(o.Manual) && Groups == o.Groups && Playing == o.Playing
         && MovementLevel == o.MovementLevel && Hold == o.Hold && Hazers == o.Hazers && Equals(Haze, o.Haze)

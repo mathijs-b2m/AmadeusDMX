@@ -79,6 +79,14 @@ public class ShowLogicTests
         Assert.Null(Night.StartedNotice(false, started));
         Assert.Null(Night.StartedNotice(true, waiting));
         Assert.Null(Night.StartedNotice(true, older));  // an older engine never stood by
+
+        // the operator's pick: the arc carries on from there; the music moving on is said, a pick is not
+        var picked = started with { Stage = "build", Picked = true, Closed = ["warmup"] };
+        Assert.Equal("Your pick: the arc carries on from here", Night.StageNote(picked));
+        Assert.Null(Night.MovedOnNotice(started, picked));
+        var moved = picked with { Stage = "peak", Picked = false, Closed = [] };
+        Assert.StartsWith("The arc moved on to ", Night.MovedOnNotice(picked, moved));
+        Assert.Null(Night.MovedOnNotice(waiting, started));  // (the night's start has its own notice)
     }
 
     [Fact]
