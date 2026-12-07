@@ -21,10 +21,11 @@ struct NightCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
-            // a short window (a laptop screen): what's under the header scrolls, the card ends above the timeline
-            ViewThatFits(in: .vertical) {
-                rows
-                ScrollView(.vertical) { rows }.scrollIndicators(.automatic)
+            // a short window (a laptop screen): what's under the header scrolls, the card ends above the timeline.
+            // One ScrollView as tall as the rows (not a ViewThatFits: that builds every row twice, and opening the
+            // card took a noticeable moment)
+            HugHeight {
+                ScrollView(.vertical) { rows }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)   // a scroller flickered while the card opened
             }
         }
         .padding(14)
@@ -148,6 +149,19 @@ struct NightCard: View {
 
     private func send(_ fields: [String: Any]) {
         model.feed.send(["type": "arc"].merging(fields) { a, _ in a })
+    }
+}
+
+/// As tall as its content wants (a ScrollView: all its rows), never taller than offered: then the content scrolls.
+private struct HugHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, proposal.height ?? ideal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }
 
