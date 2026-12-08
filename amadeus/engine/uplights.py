@@ -110,6 +110,7 @@ class UplightsMixin:
         self.up_aim: dict[str, tuple[float, float, float, float]] = {}  # element → (pan, up, lean, travel s)
         self.up_rank: dict[str, float] = {}  # a cell's place along its bar: 0 the stage end .. 1 the back end
         self.up_index: dict[str, int] = {}  # … and its number along the bar, from the stage end
+        self.up_single: set[str] = set()  # the cells that are a whole light: no cells to run a pattern over
         self.up_ring: dict[str, int] = {}  # a cell's uplighter's place round the room (0 .. up_n - 1)
         self.up_side: dict[str, int] = {}  # … and its side: 0 stage left, 1 stage right
         self.up_n = 0
@@ -130,6 +131,8 @@ class UplightsMixin:
             for r, i in enumerate(order):
                 self.up_rank[cells[i]["id"]] = r / max(len(cells) - 1, 1)
                 self.up_index[cells[i]["id"]] = r
+            if len(cells) == 1:  # one light: its notes on the beat (a pattern's last place lands just before the next)
+                self.up_single.add(cells[0]["id"])
             placed.append((float(pos[1]), [e["id"] for e in cells]))
             if not fxlib.is_moving(defn):  # a par: no aim to send, nothing to lean
                 for e in cells:
@@ -226,6 +229,8 @@ class UplightsMixin:
         if pattern == "comet":
             release = COMET_RELEASE
         lag_of, rank, idx = PATTERNS[pattern], self.up_rank.get(eid, 0.0), self.up_index.get(eid, 0)
+        if eid in self.up_single:
+            lag_of = PATTERNS["whole"]
         v = 0.0
         for j in range(max(k0, k - math.ceil(hold + release + 1)), k + 1):
             if (j - k0) % n != s:
@@ -367,7 +372,7 @@ class UplightsMixin:
                 hold, release, cj = 0.5, 2.0, None
             else:
                 continue
-            lag = lag_of(rank, q, idx) * length if lag_of else 0.0
+            lag = lag_of(rank, q, idx) * length if lag_of and eid not in self.up_single else 0.0
             dt = t - float(b[j]) - lag
             if dt >= 0:
                 e = _release(dt, level, hold * length, release * length)

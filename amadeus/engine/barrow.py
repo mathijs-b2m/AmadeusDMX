@@ -123,6 +123,8 @@ RULE_LINES = {  # by section, one after the other as the section's phrases come 
     ],  # fmt: skip
 }
 GENTLE_LINES = ["whole", "open", "whole", "wipe", "tips", "whole", "roll"]  # under intensity 2
+# simple four-on-the-floor music (a style on the grid: disco, pop): only the lines whose cells all land on the beat
+ON_BEAT_LINES = {"whole", "steps", "fill", "split", "halves", "checker"}
 
 
 def line_for(d, n_before: int) -> str:
@@ -339,7 +341,11 @@ class BarRowMixin:
         if name is None:
             i = d.phrase if 0 <= d.phrase < len(self.plan) and self.plan[d.phrase] is d else 0
             n = sum(1 for p in self.plan[:i] if p.section == d.section)
-            name = self._row_lines[id(d)] = line_for(d, n)
+            name = line_for(d, n)
+            if getattr(self, "on_grid", False) and name not in ON_BEAT_LINES:  # a sweep within the beat: no
+                on_beat = [x for x in RULE_LINES.get(d.section, ()) if x in ON_BEAT_LINES] or ["whole"]
+                name = on_beat[n % len(on_beat)]
+            self._row_lines[id(d)] = name
         return name
 
     def _row_lines_cut(self, last, d) -> set[str]:

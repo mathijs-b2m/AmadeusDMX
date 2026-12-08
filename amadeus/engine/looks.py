@@ -185,6 +185,8 @@ def _chance(head: int, slot: int) -> bool:
 class LooksMixin:
     """Per-phrase looks: which fixtures light, in which colours, on which hits."""
 
+    on_grid = False  # simple four-on-the-floor music (a style on the grid: disco, pop): every light on the beat
+
     def _blinder_states(self, d: Decision, t: float, out: dict, acc_env: float):
         """Blinders: dark but for the song's heaviest moments (engine/blinders.py)."""
         self._blinders(t, out)
@@ -749,7 +751,7 @@ class LooksMixin:
         if not players and not solo:
             return
         fam = self.accent_family[d.phrase] if 0 <= d.phrase < len(self.accent_family) else ""
-        if fam == "guitar":  # a strum rings a little longer than a stab
+        if fam in ("guitar", "snare"):  # a strum (or the snare's tak) rings a little longer than a stab
             v = stab_env(self.stab_t, self.stab_s, t, STRUM_HOLD_S, STRUM_RELEASE_S)
         else:
             v = stab_env(self.stab_t, self.stab_s, t)
@@ -1161,6 +1163,8 @@ class LooksMixin:
                 dim, col = (1.0, (1.0, 1.0, 1.0)) if gate is not None else (0.25 + 0.75 * mine, col)
             elif hl == "flick":  # on around the beat, when the head arrives and turns; dark while travelling
                 dim = 1.0 if (phase < 0.22 or phase > 0.85) else 0.0
+                if self.on_grid:  # (simple four-on-the-floor music: on at the beat itself, never just before)
+                    dim = 1.0 if phase < 0.37 else 0.0
             elif hl == "beat":  # on with the kick, held, let go: on/off (the phrase's pattern splits the group)
                 dim = mine
             elif hl == "run":  # a short shot stepping across the heads' pairs (one pair: the kick)

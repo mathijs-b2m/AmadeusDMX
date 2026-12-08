@@ -67,6 +67,8 @@ class Style:
     no_arc: bool = False  # its show keeps its size all through: every climax hits, the first as hard as the last
     short_hits: bool = False  # its hits are short shots, not notes held until the next kick (engine: the hits)
     calm_drops: bool = False  # its misfits are swapped in every section: calm music stays calm where it drops
+    on_grid: bool = False  # simple four-on-the-floor music (disco, pop): every light keeps to the beat, boom-tak,
+    # the accent lights hitting the snare now and then instead of following the guitar's or the synth's notes
 
     def section(self, a, i: int, section: str) -> str:
         """The section of phrase i, by the genre's own form if it has one."""
@@ -515,6 +517,7 @@ STYLES: dict[str, Style] = {
             ["neon", "warm", "gold", "cool", "candy", "miami", "sunset", "citrus", "rose", "aurora"],
             {"par_base": {"off"}, "head_light": {"random"}},
             {"par_base": ("dim", "full"), "head_light": ("pulse", "steady")},
+            on_grid=True,
         ),  # fmt: skip
         _style(
             "rock",
@@ -639,6 +642,7 @@ STYLES: dict[str, Style] = {
                 "breakdown": MIRROR_BALL,
                 "bridge": MIRROR_BALL,
             },
+            on_grid=True,
         ),  # fmt: skip
         _style(
             "funk",

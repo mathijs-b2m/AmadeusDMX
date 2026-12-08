@@ -396,6 +396,18 @@ def test_the_ring_fills_up_through_a_build(wedding):
     assert late > early + 6
 
 
+@pytest.mark.parametrize("pattern", ["bounce", "rise", "in", "fall", "scatter"])
+def test_a_one_cell_uplighter_plays_its_notes_on_the_beat_in_any_pattern(wedding, pattern, monkeypatch):
+    e, plan = wedding
+    assert e.up_single == set(e.uplight_ids)  # (the wedding's uplighters: one light each)
+    monkeypatch.setattr(e, "_uplight_pattern", lambda d: pattern)
+    d = next(d for d in plan if d.section == "drop" and d.wall_cells != "dark")
+    ts, lv, _ = _ring(e, d, "quarters", step=1 / 40)
+    ons = ts[1:][(np.diff(lv, axis=0) >= 0.25).any(axis=1)]
+    beats = np.asarray(e.beats)
+    assert len(ons) and np.abs(ons[:, None] - beats[None, :]).min(axis=1).max() <= 1.5 / 40
+
+
 def test_the_ring_never_flashes_all_at_once(wedding):
     """The ring takes turns: on no beat do most of the uplighters come on together, whatever the play."""
     from amadeus.engine.uplights import PLAYS
