@@ -45,8 +45,8 @@ KICK_LED = {"hats", "eighths", "sixteenths", "synth", "roll"}
 
 # How a group plays the kicks, a different way per phrase (left to right by position): all together, taking
 # turns (odd/even), left against right, or a rotation through three or four sub-groups. Drops lean tutti.
-KICK_PATTERNS = ("all", "alternate", "sides", "rotate")
-DROP_PATTERNS = ("all", "all", "sides", "rotate")
+KICK_PATTERNS = ("alternate", "sides", "rotate")  # (the whole rig on every kick: only in a big drop, below)
+DROP_PATTERNS = ("all", "alternate", "sides", "rotate")
 
 
 # Boom-tac (the dembow trigger, reggaeton): the rig plays kick and snare as two voices, whole groups each.
@@ -880,8 +880,8 @@ class LooksMixin:
         return set(shares[(share // 2 - shift) % share])
 
     def _kick_pattern(self, d: Decision, t: float | None = None) -> str:
-        """How the group plays the kicks: varied per phrase, and every 4 bars where the music moves fast; mostly
-        tutti in the big drops."""
+        """How the group plays the kicks: varied per phrase, and every 4 bars where the music moves fast; taking
+        turns, the whole group together only now and then in a big drop."""
         options = DROP_PATTERNS if d.section == "drop" and d.intensity >= 3 else KICK_PATTERNS
         return options[int(_hash(d.phrase, self._block(d, t), 5) * len(options))]
 
@@ -1063,8 +1063,9 @@ class LooksMixin:
             elif a in ("pulse", "stutter"):  # on its turn in the phrase's pattern ("stutter": older plans)
                 on = kick_turn(pattern, *self._turn(pattern, f["id"], k, n), hit)
                 dim = base_level + (1 - base_level) * (env if on else 0.0)
-            elif a == "color_pop":
-                col, dim = _lerp(col, acc, env), max(base_level, env)
+            elif a == "color_pop":  # on its turn in the phrase's pattern: never the whole rig on every hit
+                if kick_turn(pattern, *self._turn(pattern, f["id"], k, n), hit):
+                    col, dim = _lerp(col, acc, env), max(base_level, env)
             elif a == "run":  # a short shot stepping across the pairs (one pair: the kick)
                 v = self.run(d, t, f["id"], "par")
                 v = env if v is None else v
