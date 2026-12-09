@@ -102,10 +102,70 @@ public sealed record MainChoice(string Id, string Label, string Kind, IReadOnlyL
         new(J.Req(c, "id", J.String), J.Req(c, "label", J.String), J.Req(c, "kind", J.String), J.Req(c, "ids", J.ArrayOf(J.String)));
 }
 
-public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error)
+public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error,
+                                IReadOnlyList<string>? Warnings = null, IReadOnlyList<string>? LinkedSets = null)
 {
     public static SaveResult From(JsonElement c) =>
-        new(J.Val(c, "saved", J.Bool), J.Ref(c, "problems", J.ArrayOf(J.String)), J.Ref(c, "error", J.String));
+        new(J.Val(c, "saved", J.Bool), J.Ref(c, "problems", J.ArrayOf(J.String)), J.Ref(c, "error", J.String),
+            J.Ref(c, "warnings", J.ArrayOf(J.String)), J.Ref(c, "linked_sets", J.ArrayOf(J.String)));
+
+    /// Overlaps a linked light now has in the other sets it is in ("in big: …").
+    public IReadOnlyList<string> Elsewhere => (Warnings ?? []).Where(w => w.StartsWith("in ", StringComparison.Ordinal)).ToList();
+}
+
+/// Fixtures of another set brought in (POST /api/links "from").
+public sealed record CopyInResult(IReadOnlyList<string> Added, IReadOnlyList<string> Skipped, IReadOnlyList<string> Warnings)
+{
+    public static CopyInResult From(JsonElement c) =>
+        new(J.Req(c, "added", J.ArrayOf(J.String)), J.Req(c, "skipped", J.ArrayOf(J.String)), J.Req(c, "warnings", J.ArrayOf(J.String)));
+}
+
+/// A light that looks copied between sets by hand (GET /api/links/duplicates).
+public sealed record DuplicateLight(string Id, string Fixture, IReadOnlyList<DuplicateLight.Member> Members, IReadOnlyList<string> Differs)
+{
+    public sealed record Member(string Set, bool Linked, string? Mode, int? Universe, int? Address)
+    {
+        public static Member From(JsonElement c) =>
+            new(J.Req(c, "set", J.String), J.Req(c, "linked", J.Bool), J.Ref(c, "mode", J.String), J.Val(c, "universe", J.Int),
+                J.Val(c, "address", J.Int));
+    }
+
+    public static DuplicateLight From(JsonElement c) =>
+        new(J.Req(c, "id", J.String), J.Req(c, "fixture", J.String), J.Req(c, "members", J.ArrayOf(Member.From)),
+            J.Req(c, "differs", J.ArrayOf(J.String)));
+}
+
+/// What combining sets would make (POST /api/sets/combine, preview).
+public sealed record CombinePlan(IReadOnlyList<string> Sets, IReadOnlyList<CombinePlan.Row> Fixtures, IReadOnlyList<string> Same,
+                                 IReadOnlyList<string> Candidates, IReadOnlyList<string> Overlaps)
+{
+    public readonly record struct Spot(int Universe, int Address)
+    {
+        public static Spot From(JsonElement c) => new(J.Req(c, "universe", J.Int), J.Req(c, "address", J.Int));
+    }
+
+    public sealed record Row(string Set, string Id, string? Fixture, string? Mode, int Universe, int? Address, int? End, bool Linked,
+                             string? SameAs, string? NewID, string? ClashWith, Spot? Suggest)
+    {
+        public string Key => $"{Set}/{Id}";
+
+        public static Row From(JsonElement c) =>
+            new(J.Req(c, "set", J.String), J.Req(c, "id", J.String), J.Ref(c, "fixture", J.String), J.Ref(c, "mode", J.String),
+                J.Req(c, "universe", J.Int), J.Val(c, "address", J.Int), J.Val(c, "end", J.Int), J.Req(c, "linked", J.Bool),
+                J.Ref(c, "same_as", J.String), J.Ref(c, "new_id", J.String), J.Ref(c, "clash_with", J.String),
+                J.Val(c, "suggest", Spot.From));
+    }
+
+    public static CombinePlan From(JsonElement c) =>
+        new(J.Req(c, "sets", J.ArrayOf(J.String)), J.Req(c, "fixtures", J.ArrayOf(Row.From)), J.Req(c, "same", J.ArrayOf(J.String)),
+            J.Req(c, "candidates", J.ArrayOf(J.String)), J.Req(c, "overlaps", J.ArrayOf(J.String)));
+}
+
+public sealed record CombineResult(string Name, int Fixtures, IReadOnlyList<string> Rigs, IReadOnlyList<string> Warnings)
+{
+    public static CombineResult From(JsonElement c) =>
+        new(J.Req(c, "name", J.String), J.Req(c, "fixtures", J.Int), J.Req(c, "rigs", J.ArrayOf(J.String)),
+            J.Req(c, "warnings", J.ArrayOf(J.String)));
 }
 
 /// A model's favourites (GET /api/fixture/favorites): its colour-wheel slots (the open slot left out) and the gobos
@@ -282,11 +342,13 @@ public sealed class SetupAPI
 
     /// Creates a set and makes it the active one. `grid`: a generated test rig (`layout: "concert"` with
     /// model/count/width/height/depth/lasers; its positions become a rig of the same name), or an empty set.
-    public Task CreateSet(string name, IReadOnlyDictionary<string, object?>? grid = null, string? copyOf = null, CancellationToken ct = default)
+    /// `linked`: a copy of the same lights (a change to one changes it in both sets).
+    public Task CreateSet(string name, IReadOnlyDictionary<string, object?>? grid = null, string? copyOf = null, bool linked = false,
+                          CancellationToken ct = default)
     {
         var body = new Dictionary<string, object?> { ["name"] = name };
         if (grid is not null) body["grid"] = grid;
-        if (copyOf is not null) body["copy"] = copyOf;
+        if (copyOf is not null) { body["copy"] = copyOf; body["linked"] = linked; }
         return Post("api/sets", body, AnyObject, ct: ct);
     }
 
@@ -323,9 +385,53 @@ public sealed class SetupAPI
     public Task RenameFixture(string old, string to, string set, CancellationToken ct = default) =>
         Post("api/fixture/rename", new { set, from = old, to }, AnyObject, ct: ct);
 
-    /// Saves a set alone (its fixtures, patch, output): no rig is touched.
-    public async Task SaveSet(IReadOnlyDictionary<string, JSONValue> layout, string set, CancellationToken ct = default) =>
-        ThrowProblems(await Post("api/rig", layout, SaveResult.From, new Dictionary<string, string> { ["set"] = set, ["setonly"] = "1" }, ct: ct));
+    /// Saves a set alone (its fixtures, patch, output): no rig is touched (a linked light changes in its other sets too).
+    public async Task<SaveResult> SaveSet(IReadOnlyDictionary<string, JSONValue> layout, string set, CancellationToken ct = default)
+    {
+        var r = await Post("api/rig", layout, SaveResult.From, new Dictionary<string, string> { ["set"] = set, ["setonly"] = "1" }, ct: ct);
+        ThrowProblems(r);
+        return r;
+    }
+
+    // MARK: linked fixtures (amadeus/rig/links.py)
+
+    /// The fixture becomes a light of its own: changes to it no longer reach the other sets.
+    public Task Unlink(string id, string set, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["set"] = set, ["unlink"] = id }, AnyObject, ct: ct);
+
+    /// Fixtures of `from` brought into `set`: the same lights (linked) or copies.
+    public Task<CopyInResult> CopyIn(IReadOnlyList<string> ids, string from, string set, bool linked, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["set"] = set, ["from"] = from, ["ids"] = ids.ToArray(), ["linked"] = linked },
+             CopyInResult.From, ct: ct);
+
+    public Task<DuplicateLight[]> Duplicates(CancellationToken ct = default) =>
+        Get("api/links/duplicates", c => J.Req(c, "duplicates", J.ArrayOf(DuplicateLight.From)), ct: ct);
+
+    /// Links fixtures `ids` of `sets` as one light each, with the values `truth` has.
+    public Task Join(IReadOnlyList<string> ids, IReadOnlyList<string> sets, string truth, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["join"] = ids.ToArray(), ["sets"] = sets.ToArray(), ["truth"] = truth }, AnyObject,
+             timeout: 120, ct: ct);
+
+    public Task<CombinePlan> CombinePreview(string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same, CancellationToken ct = default) =>
+        Post("api/sets/combine", CombineBody(@base, others, same, preview: true), CombinePlan.From, ct: ct);
+
+    public Task<CombineResult> Combine(string name, string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same,
+                                       IReadOnlyDictionary<string, CombinePlan.Spot> moves, CancellationToken ct = default)
+    {
+        var body = CombineBody(@base, others, same);
+        body["name"] = name;
+        body["moves"] = moves.ToDictionary(p => p.Key, p => new Dictionary<string, int> { ["universe"] = p.Value.Universe, ["address"] = p.Value.Address });
+        return Post("api/sets/combine", body, CombineResult.From, timeout: 120, ct: ct);
+    }
+
+    /// The body of POST /api/sets/combine (for the tests too).
+    public static Dictionary<string, object> CombineBody(string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same, bool preview = false)
+    {
+        var body = new Dictionary<string, object> { ["base"] = @base, ["others"] = others.ToArray() };
+        if (preview) body["preview"] = true;
+        if (same is not null) body["same"] = same.ToArray();
+        return body;
+    }
 
     /// Saves a rig's structure alone (stage, trusses, zones, LED wall), no set placed on it.
     public Task SaveRigStructure(IReadOnlyDictionary<string, JSONValue> layout, string rig, CancellationToken ct = default) =>

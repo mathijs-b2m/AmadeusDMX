@@ -26,6 +26,7 @@ public sealed class AddToSetSheet
     string? _madeKey;                    // a fixture just made from a template, a GDTF file or a manual
     string _madeFrom = "";               // the manual it was made from, for the note
     NewFixtureSheet? _new;               // New Fixture… is showing (in this dialog: one ContentDialog at a time)
+    bool _fromSets;                      // From My Other Sets… chosen: this dialog closes, CopyInSheet opens
     UIElement? _main;
     FixtureSources _sources = null!;
 
@@ -82,6 +83,11 @@ public sealed class AddToSetSheet
                                       Use, ShowError, Refresh, ShowNew, () => _new is not null);
         _dialog.Closed += (_, _) => _sources.Cancel();
         var newFixture = _sources.Build();
+        // the lights you have in another set (one ContentDialog at a time: this one closes for it)
+        var fromSets = _model.Sets.Any(s => !s.IsExample && s.Name != _model.EditingSet)
+            ? UI.Button(L("From My Other Sets…"), () => { _fromSets = true; _dialog.Hide(); }, "link")
+                .Tooltip(L("The lights you have in another set: the same lights (linked), or copies"))
+            : null;
         _dialog.Content = _main = UI.VStack(14,
             UI.Text(L("Search by brand or model. Then give each its start address (the one set on the fixture) on the right; where they hang is set on the Rigs page.")).Secondary().Wrap(),
             field,
@@ -89,11 +95,13 @@ public sealed class AddToSetSheet
             newFixture,
             _options,
             _note,
-            _error).MinWidth(520);
+            _error,
+            fromSets).MinWidth(520);
         _sources.WatchPaste(_main!, _query, root);
         Refresh();
         _query.Loaded += (_, _) => _query.Focus(FocusState.Programmatic);
         await Dialogs.Show(_dialog);
+        if (_fromSets) await CopyInSheet.Show(_model, root, _model.EditingSet, _onDone);
     }
 
     void Refresh()

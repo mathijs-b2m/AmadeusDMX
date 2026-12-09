@@ -510,6 +510,15 @@ public struct RigDocument: Equatable {
     public var fixtures: [PlacedFixture]
     public var zones: [Zone]
     public var stage: Stage
+    /// When it was read (`_loaded`, amadeus/rig/links.py): sent back on save, never part of comparing documents.
+    public var loaded = LoadStamp()
+
+    /// A stamp every equal document shares: a fresh read of the same file is still the same document.
+    public struct LoadStamp: Equatable, Sendable {
+        public var ns: Double?
+        public init(ns: Double? = nil) { self.ns = ns }
+        public static func == (a: Self, b: Self) -> Bool { true }
+    }
 
     /// What belongs to the rig rather than the set, and a fixture's fields that say where it is
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
@@ -548,6 +557,7 @@ public struct RigDocument: Equatable {
         self.rig = rig
         self.set = set
         raw = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        loaded = LoadStamp(ns: raw.removeValue(forKey: "_loaded")?.number)
         stage = (raw["stage"]).flatMap { try? JSONDecoder().decode(Stage.self, from: JSONEncoder().encode($0)) } ?? Stage()
         trusses = (raw["trusses"]).flatMap { try? JSONDecoder().decode([Truss].self, from: JSONEncoder().encode($0)) } ?? []
         zones = (raw["zones"]).flatMap { try? JSONDecoder().decode([Zone].self, from: JSONEncoder().encode($0)) } ?? []
@@ -661,6 +671,7 @@ public struct RigDocument: Equatable {
     /// The set as JSON, with the editor's changes merged into what was there.
     public func json() throws -> Data {
         var out = raw
+        out["_loaded"] = loaded.ns.map(JSONValue.number)
         out["trusses"] = trusses.isEmpty ? nil : try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(trusses))
         out["zones"] = zones.isEmpty ? nil : try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(zones))
         let old = Dictionary((raw["fixtures"]?.array ?? []).compactMap { v -> (String, [String: JSONValue])? in

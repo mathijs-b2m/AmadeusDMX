@@ -25,7 +25,7 @@ public static class Symbols
         ["music.note.list"] = "", ["music.quarternote.3"] = "", ["music.mic"] = "",
         ["sun.max"] = "", ["sun.max.trianglebadge.exclamationmark.fill"] = "",
         ["cable.connector"] = "", ["cable.connector.slash"] = "", ["shippingbox"] = "", ["shippingbox.fill"] = "",
-        ["link.circle.fill"] = "",
+        ["link.circle.fill"] = "", ["link"] = "\uE71B", ["link.badge.plus"] = "\uE71B", ["square.on.square.dashed"] = "\uE8C8",
         // common actions
         ["plus"] = "", ["plus.circle"] = "\uECC8", ["minus"] = "", ["minus.circle"] = "", ["minus.circle.fill"] = "",
         ["checkmark"] = "", ["checkmark.circle"] = "", ["checkmark.circle.fill"] = "", ["checkmark.seal.fill"] = "",

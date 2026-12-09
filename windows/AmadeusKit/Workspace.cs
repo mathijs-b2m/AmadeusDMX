@@ -282,7 +282,34 @@ public sealed partial record Workspace
         else
             return null;
         var rigDoc = ReadObject(RigURL(rig)) ?? [];
-        return JSONValue.ToJson(RigDocument.Compose(setDoc, rigDoc, set));
+        var out_ = RigDocument.Compose(setDoc, rigDoc, set);
+        // when it was read (ns): saved back, a linked light changed in another set since then keeps that change
+        out_["_loaded"] = LoadedStamp();
+        return JSONValue.ToJson(out_);
+    }
+
+    /// Now, in ns since 1970 (to the µs, as the Mac writes it): the `_loaded` stamp of a composed set.
+    public static double LoadedStamp() => Math.Round((DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10.0) * 1000;
+
+    /// The same light in another set (amadeus/rig/links.py).
+    public readonly record struct LinkedCopy(string Set, string Id);
+
+    /// For each linked fixture of the set (by id): the other sets it is in.
+    public IReadOnlyDictionary<string, IReadOnlyList<LinkedCopy>> LinkedWith(string set)
+    {
+        if (LoadSet(set) is not { } mine) return new Dictionary<string, IReadOnlyList<LinkedCopy>>();
+        var byLink = new Dictionary<string, string>();
+        foreach (var f in mine.Fixtures) if (f.Link is { } l) byLink.TryAdd(l, f.Id);
+        var out_ = new Dictionary<string, List<LinkedCopy>>();
+        if (byLink.Count > 0)
+            foreach (var other in SetNames().Where(o => o != set))
+                foreach (var f in LoadSet(other)?.Fixtures ?? [])
+                    if (f.Link is { } l && byLink.TryGetValue(l, out var id))
+                    {
+                        if (!out_.TryGetValue(id, out var list)) out_[id] = list = [];
+                        list.Add(new LinkedCopy(other, f.Id));
+                    }
+        return out_.ToDictionary(p => p.Key, p => (IReadOnlyList<LinkedCopy>)p.Value);
     }
 
     /// Which of the set's fixtures have a place on the rig: (mounted, all).
@@ -358,12 +385,15 @@ public sealed record RigFile
         public double? X { get; init; }
         public double? YM { get; init; }
         public double? ZM { get; init; }
+        /// The same physical light in other sets (amadeus/rig/links.py): every fixture with this link is it.
+        public string? Link { get; init; }
 
         public static Fixture From(System.Text.Json.JsonElement c) => new()
         {
             Id = J.Req(c, "id", J.String), FixtureKey = J.Req(c, "fixture", J.String), Mode = J.Ref(c, "mode", J.String),
             Universe = J.Val(c, "universe", J.Int), Address = J.Val(c, "address", J.Int), Mount = J.Ref(c, "mount", J.String),
             X = J.Val(c, "x", J.Double), YM = J.Val(c, "y_m", J.Double), ZM = J.Val(c, "z_m", J.Double),
+            Link = J.Ref(c, "link", J.String),
         };
 
         /// "beamz/fuze75b-beam" → "fuze75b-beam"

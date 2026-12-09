@@ -15,7 +15,10 @@ public sealed class PatchInspector(
     /// Saves a fixture's lens (key, beam angle, widest, lumens): the problems; then the definition is read again.
     Func<string, double, double?, double?, Task<IReadOnlyList<string>>>? saveLens = null,
     /// A model's favourite colours and gobos: read and saved (a list given replaces that kind's): the problems.
-    FavoritesSection.Source? favorites = null)
+    FavoritesSection.Source? favorites = null,
+    /// Linked fixtures (by id): the other sets the same light is in.
+    IReadOnlyDictionary<string, IReadOnlyList<Workspace.LinkedCopy>>? linked = null,
+    Action<string>? unlink = null)
 {
     readonly Patch _patch = new(fixtures, Patch.ChannelsFrom(definition));
     readonly string _key = string.Join("\n", ids.Order(StringComparer.Ordinal));
@@ -182,11 +185,19 @@ public sealed class PatchInspector(
             checks,
         };
 
-        var sections = new List<UIElement?>
-        {
+        var sections = new List<UIElement?>();
+        if (linked?.GetValueOrDefault(id) is { Count: > 0 } others)
+            sections.Add(Form.Section(L("The same light"),
+            [
+                Form.Note("link", L("Also in {0}", string.Join(", ", others.Select(o => o.Set))), Tint.Accent),
+                UI.Button(L("Unlink"), () => unlink?.Invoke(id), "link.badge.plus")
+                    .Tooltip(L("Make it a light of its own in this set: changes here no longer reach the others")),
+            ], L("Its name, mode, address and calibration change in every one of these sets, and where it hangs on a rig they share. Moving its address here can make it overlap something there: you'll be told.")));
+        sections.AddRange(
+        [
             Form.Section(def?.Name ?? key, [Form.Row(L("Name"), UI.HStack(8, _name.MinWidth(180), renameButton)), Form.Row(L("DMX mode"), mode)]),
             Form.Section(L("DMX patch"), patch),
-        };
+        ]);
         if (def is not null && saveLens is not null && def.ElementKind is not (FixtureKind.Smoke or FixtureKind.Laser))
             sections.Add(LensSection(key, def, saveLens));
         if (def is not null && favorites is not null && def.ElementKind is not (FixtureKind.Smoke or FixtureKind.Laser))
@@ -270,9 +281,11 @@ public sealed class PatchInspector(
 
         var from = new TextBox { PlaceholderText = L("From address"), Text = "1", MinWidth = 120 };
         var inRow = UI.Button(L("Patch in a Row"), () => PatchInRow(sel, int.TryParse(from.Text, out var x) ? x : 1));
+        var linkedCount = selIds.Count(i => linked?.ContainsKey(i) == true);
         return
         [
-            Form.Section(L("{0} fixtures", sel.Count), rows),
+            Form.Section(UI.Text(L("{0} fixtures", sel.Count), Font.Subheadline).Secondary().Bold(), rows,
+                linkedCount > 0 ? Form.Note("link", L("{0} of them are linked: their changes reach the other sets they are in too.", linkedCount), font: Font.Caption) : null),
             Form.Section(L("Addresses"), [Form.Row(from.Grow(), inRow)],
                 L("One after another from that address (in the order shown), in their universe, around the other fixtures; a fixture that doesn't fit goes on in the next universe.")),
         ];

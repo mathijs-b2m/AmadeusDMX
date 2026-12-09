@@ -255,7 +255,10 @@ public sealed class RigEditorModel : Observable, IStageEditing
         ReferenceEquals(a, b)
         || a.Rig == b.Rig && a.Set == b.Set && a.Stage == b.Stage && a.Trusses.SequenceEqual(b.Trusses) && a.Zones.SequenceEqual(b.Zones)
            && a.Fixtures.Count == b.Fixtures.Count && a.Fixtures.Zip(b.Fixtures).All(p => p.First.SamePlace(p.Second))
-           && a.Raw.Count == b.Raw.Count && a.Raw.All(p => b.Raw.TryGetValue(p.Key, out var v) && p.Value.Equals(v));
+           && a.Raw.Count(Kept) == b.Raw.Count(Kept) && a.Raw.Where(Kept).All(p => b.Raw.TryGetValue(p.Key, out var v) && p.Value.Equals(v));
+
+    /// A document's other keys, but when it was read (`_loaded`, new on every read).
+    static bool Kept(KeyValuePair<string, JSONValue> p) => p.Key != "_loaded";
 
     public FixtureDefinition? Definition(string key)
     {
