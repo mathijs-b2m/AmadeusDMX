@@ -470,6 +470,8 @@ public struct FixtureDefinition: Decodable, Sendable {
     }
     /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
     public var look: String { isTube ? "tube" : isEffectLight ? "effect" : kind }
+    /// Its icon: "multi" for a fixture made of several lights (a GigBAR), else its look.
+    public var iconLook: String { parts.values.contains { !$0.isEmpty } ? "multi" : look }
     /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
     public var barLength: Double {
         if isTube, let s = physical?.sizeMM, s.count == 3, let m = s.max(), m > 0 { return m / 1000 }

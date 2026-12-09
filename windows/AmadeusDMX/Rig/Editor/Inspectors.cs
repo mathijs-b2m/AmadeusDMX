@@ -227,7 +227,7 @@ public sealed class EditorInspector(AppModel model, RigEditorModel editor)
         var ids = fixtures.Select(f => f.Id).ToList();
 
         var header = UI.HStack(8,
-            UI.Icon(EditorUI.FixtureSymbol(def?.Look)).Foreground(Tint.Accent).Frame(width: 20),
+            UI.Icon(EditorUI.FixtureSymbol(def?.IconLook)).Foreground(Tint.Accent).Frame(width: 20),
             UI.VStack(1,
                 UI.Text(L("{0}× {1}", fixtures.Count, def?.Name ?? key)).Lines(1),
                 UI.Text(waiting.Count == 0 ? L("all mounted") : L("{0} waiting", waiting.Count), Font.Caption)
@@ -636,7 +636,7 @@ public sealed class FixtureInspector(AppModel model, RigEditorModel editor, IRig
         void Move(Action<PlacedFixture> body) => editor.UpdateFixture(id, L("Move Fixture"), body);
         var s = UI.VStack(18);
         s.Children.Add(EditorUI.Section(null,
-            UI.HStack(10, UI.Icon(EditorUI.FixtureSymbol(def?.Look), 22).Foreground(Tint.Accent),
+            UI.HStack(10, UI.Icon(EditorUI.FixtureSymbol(def?.IconLook), 22).Foreground(Tint.Accent),
                       UI.VStack(2, UI.Text(fixture.Id, Font.Headline), UI.Text(def?.Name ?? fixture.Key, Font.Caption).Secondary())),
             EditorUI.Labeled(L("Patch"), $"{fixture.PatchText} · {fixture.Mode}"),
             LightTest(def)));

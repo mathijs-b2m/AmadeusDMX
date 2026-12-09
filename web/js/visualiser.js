@@ -577,7 +577,7 @@ function draw() {
   trusses.forEach(t => drawTruss(P, t, line));
   if (new URLSearchParams(location.search).has("zones")) (show.zones || []).forEach(z => drawZone(P, z));
   show.fixtures.forEach(fx => {
-    if (fx.kind !== "head" || trusses.length) return;
+    if (fx.kind !== "head" || trusses.length || fx.part_of) return;  // (a GigBAR's movers: its own stand, below)
     if (fx.mount === "hang") line([fx.pos[0], fx.pos[1], fx.pos[2] + 0.15], [fx.pos[0], fx.pos[1], fx.pos[2] + 0.6], "#2a2e3a");
     else line([fx.pos[0], fx.pos[1], 0], [fx.pos[0], fx.pos[1], fx.pos[2] - 0.15], "#2a2e3a");
   });
@@ -767,9 +767,33 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineCap = "butt";
   });
 
+  // a GigBAR (several lights on one bar, part_of): the black rail under its lights, a T-bar post down to the floor
+  const gigs = {};
+  show.fixtures.forEach(fx => { if (fx.part_of) (gigs[fx.part_of] ||= []).push(fx); });
+  Object.values(gigs).forEach(parts => {
+    const f = parts[0], r = (f.rot || 0) * Math.PI / 180, ux = Math.cos(r), uy = Math.sin(r);
+    const cx = parts.reduce((t, q) => t + q.pos[0], 0) / parts.length, cy = parts.reduce((t, q) => t + q.pos[1], 0) / parts.length;
+    const reach = Math.max(...parts.map(q => Math.abs((q.pos[0] - cx) * ux + (q.pos[1] - cy) * uy))) + 0.08;
+    const z = f.pos[2] + (f.mount === "hang" ? 0.1 : -0.1);
+    const a = P([cx - ux * reach, cy - uy * reach, z]), b = P([cx + ux * reach, cy + uy * reach, z]);
+    if (!a || !b) return;
+    ctx.strokeStyle = "#2a2e3a";
+    if (f.mount === "stand" && !f.truss) {  // its stand
+      const top = P([cx, cy, z]), foot = P([cx, cy, 0]);
+      if (top && foot) {
+        ctx.lineWidth = Math.max(1, 0.03 * top[3]);
+        ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(foot[0], foot[1]); ctx.stroke();
+      }
+    }
+    ctx.lineWidth = Math.max(2, 0.06 * (a[3] + b[3]) / 2);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  });
+
   // fixture bodies and lenses on top
   show.fixtures.forEach((fx, i) => {
-    const p = P(fx.pos), f = frame.fx[i]; if (!p || !f) return;
+    const p0 = P(fx.pos), f = frame.fx[i]; if (!p0 || !f) return;
+    // a light on a GigBAR is small: ~11 cm apart along its bar
+    const p = fx.part_of ? [p0[0], p0[1], p0[2], p0[3] * 0.45] : p0;
     const { c, dim } = colourOf(f);
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = "#2a2e3a";

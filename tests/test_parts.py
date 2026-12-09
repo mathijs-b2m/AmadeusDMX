@@ -138,3 +138,13 @@ def test_a_gigbar_added_before_gets_its_parts(monkeypatch):
     mapped["mapped"] = {"modes": ["35-ch"]}
     fxlib._parts_from_catalogue(mapped)
     assert "35-ch" not in mapped.get("parts", {})  # (a mode mapped by hand keeps its own channels)
+
+
+def test_search_lists_a_gigbar_by_its_lights():
+    """Adding fixtures: a GigBAR is an "fx bar" with what's on it, not a moving head (catalog._typed)."""
+    from amadeus.library import catalog
+
+    d = shadow.get("qlc:Chauvet/Chauvet-GigBAR-Move.qxf")
+    assert parts.summary(d) == "2 pars, 2 derbies, strobe, laser, 2 moving heads"
+    hits = [h for h in catalog.search("chauvet gigbar move", 5) if h["model"] == "GigBAR Move"]
+    assert hits and hits[0]["type"] == "fx bar" and "derbies" in hits[0]["look"]

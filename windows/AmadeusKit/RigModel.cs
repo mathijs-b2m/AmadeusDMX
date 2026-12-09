@@ -539,6 +539,8 @@ public sealed class FixtureDefinition
 
     /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
     public string Look => IsTube ? "tube" : IsEffectLight ? "effect" : Kind;
+    /// Its icon: "multi" for a fixture made of several lights (a GigBAR), else its look.
+    public string IconLook => Parts.Values.Any(p => p.Count > 0) ? "multi" : Look;
 
     /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
     public double BarLength => IsTube && Physical?.SizeMM is { Length: 3 } s && s.Max() > 0 ? s.Max() / 1000 : Size.X;

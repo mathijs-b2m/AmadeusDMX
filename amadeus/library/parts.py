@@ -302,6 +302,27 @@ def detect(names: list[str], chans: list[dict], caps: list[list[dict]] | None = 
     return out
 
 
+NOUN_WORDS = {"par": ("par", "pars"), "effect": ("derby", "derbies"), "strobe": ("strobe", "strobes"),
+              "laser": ("laser", "lasers"), "moving_head": ("moving head", "moving heads")}  # fmt: skip
+
+
+def summary(defn: dict) -> str:
+    """What's on it, for the fixture lists: "2 pars, 2 derbies, laser, strobe, 2 moving heads" (its richest mode)."""
+    modes = defn.get("parts") or {}
+    if not modes:
+        return ""
+    found = max(modes.values(), key=len)
+    counts: dict[str, int] = {}
+    for p in found:
+        counts[p["kind"]] = counts.get(p["kind"], 0) + 1
+    words = []
+    for kind, (one, many) in NOUN_WORDS.items():
+        n = counts.get(kind, 0)
+        if n:
+            words.append(one if n == 1 else f"{n} {many}")
+    return ", ".join(words)
+
+
 # ---------------------------------------------------------------- the show's side
 
 

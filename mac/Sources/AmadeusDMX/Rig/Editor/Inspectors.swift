@@ -223,7 +223,7 @@ private struct ModelGroupRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: FixtureIcon.symbol(def?.look)).foregroundStyle(.tint).frame(width: 20)
+                Image(systemName: FixtureIcon.symbol(def?.iconLook)).foregroundStyle(.tint).frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(fixtures.count)× \(def?.name ?? key)").lineLimit(1)
                     Text(waiting.isEmpty ? "all mounted" : "\(waiting.count) waiting")
@@ -236,7 +236,7 @@ private struct ModelGroupRow: View {
             .contentShape(.rect)
             .onTapGesture { editor.select(fixtures: fixtures.map(\.id)) }
             .draggable(RigEditorModel.payload(dragIDs)) {
-                Label("\(dragIDs.count)× \(def?.model ?? key)", systemImage: FixtureIcon.symbol(def?.look))
+                Label("\(dragIDs.count)× \(def?.model ?? key)", systemImage: FixtureIcon.symbol(def?.iconLook))
                     .padding(8).background(.regularMaterial, in: .capsule)
             }
         }
@@ -608,7 +608,7 @@ struct FixtureInspector: View {
         let truss = editor.doc.trusses.first { $0.id == fixture.truss }
         SwiftUI.Section {
             HStack {
-                Image(systemName: icon(def?.look)).font(.title2).foregroundStyle(.tint)
+                Image(systemName: icon(def?.iconLook)).font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text(fixture.id).font(.headline)
                     Text(def?.name ?? fixture.key).font(.caption).foregroundStyle(.secondary)

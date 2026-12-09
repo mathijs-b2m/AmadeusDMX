@@ -269,7 +269,7 @@ public sealed class SetView(AppModel model, MainWindow window)
         // the mapper tries its values on the selected one, else a patched one (looked up on the click: the selection moves)
         PlacedFixture? Tried() => g.Fixtures.FirstOrDefault(x => _selection.Contains(x.Id)) ?? g.Fixtures.FirstOrDefault(x => x.Address is not null) ?? f;
         var row = UI.HStack(8,
-            UI.Icon(FixtureIcon.Symbol(d?.Look)).Foreground(Tint.Accent),
+            UI.Icon(FixtureIcon.Symbol(d?.IconLook)).Foreground(Tint.Accent),
             UI.Text(L("{0}× {1}", g.Fixtures.Count, d?.Name ?? g.Key), Font.Headline),
             f is null ? null : UI.Text(L("{0} · {1} ch", f.Mode, d?.ChannelCount(f.Mode) ?? 0), Font.Caption).Secondary(),
             UI.Spacer());
@@ -800,6 +800,7 @@ public static class FixtureIcon
         "moving_head" => "light.overhead.right",
         "moving_bar" or "par_bar" => "light.strip.2",
         "tube" => "capsule.portrait",   // an LED tube (FixtureDefinition.Look)
+        "multi" => "rectangle.split.3x1",   // several lights on a bar: a GigBAR (FixtureDefinition.IconLook)
         "effect" => "circle.hexagongrid",
         "laser" => "rays",
         "strobe" => "bolt",
