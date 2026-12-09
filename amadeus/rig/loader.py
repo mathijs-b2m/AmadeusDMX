@@ -29,6 +29,7 @@ def load_rig_dict(rig: dict, keep_unplaced: bool = False, parts: bool = True) ->
     rig.setdefault("artnet", {"ip": "127.0.0.1", "port": 6454, "fps": 40})
     for f in rig["fixtures"]:
         f.setdefault("mode", fxlib.default_mode(fxlib.get(f["fixture"])))
+        f["mode"] = fxlib.joined_mode(fxlib.get(f["fixture"]), f["mode"])
         f.setdefault("universe", 1)  # one waiting for its address may not say (Import from Documents)
     for f in rig["fixtures"]:
         if fxlib.get(f["fixture"]).get("warning"):

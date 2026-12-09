@@ -144,6 +144,11 @@ def compose(set_doc: dict, rig_doc: dict, set_name: str) -> dict:
         for k in PLACEMENT_KEYS:
             f.pop(k, None)
         f.update(copy.deepcopy(places.get(f["id"], {})))
+        if f.get("mode") and f.get("fixture"):  # a GigBAR set up as DDF sub-devices: its one real mode now
+            from amadeus.library import fixtures as fxlib
+
+            if (d := fxlib.library().get(f["fixture"])) is not None:
+                f["mode"] = fxlib.joined_mode(d, f["mode"])
     deck = float(out.get("stage", {}).get("deck_m", 0.0) or 0.0)
     for f, spot in zip(waiting, waiting_row(len(waiting), deck)):
         f.update(spot)

@@ -9,6 +9,7 @@ is used by the simulated node to show what a real fixture would do.
 
 from __future__ import annotations
 
+import copy
 import gzip
 import json
 import math
@@ -351,6 +352,18 @@ def _parts_from_catalogue(d: dict):
     catalogue, for the modes whose channels are still the library's (not mapped by hand, not from a manual)."""
     if "parts" in d or inert(d):
         return
+    if "ddf" in d and d["ddf"].get("converter", 0) < 4 and len(d.get("modes", {})) > 1:
+        # a DDF fixture kept as sub-devices, one light per mode: the one mode they make (ddf._join), unless it is
+        # yours by now (mapped, from a manual)
+        from amadeus.library import ddf
+
+        fresh = shadow.get(f"ddf:{ddf.slug(d['manufacturer'], d['model'])}") or {}
+        own = set(d.get("mapped", {}).get("modes", [])) | set(d.get("manual", {}).get("channels", {}))
+        if set(fresh.get("ddf", {}).get("joined_from", [])) == set(d["modes"]) and not own & set(d["modes"]):
+            d["modes"], d["ddf"] = copy.deepcopy(fresh["modes"]), {**d["ddf"], **fresh["ddf"]}
+            if "parts" in fresh:
+                d["parts"] = copy.deepcopy(fresh["parts"])
+        return
     source = next((s for s in PARTS_FROM if s in d and d[s].get("converter", 0) < PARTS_FROM[s]), None)
     if source is None:
         return
@@ -463,6 +476,14 @@ def family(fx: dict) -> str:
         return fx["part_family"]
     stand_in = fx.get("plays_as")
     return stand_in if stand_in and stand_in in library() else fx["fixture"]
+
+
+def joined_mode(defn: dict, mode: str) -> str:
+    """A set's mode that was one sub-device of a fixture the DDF library splits up (a GigBAR's "52ch(06SPOT1-2)"):
+    the one real mode the converter joins them into now (library/ddf.py _join)."""
+    if mode not in defn["modes"] and mode in defn.get("ddf", {}).get("joined_from", []):
+        return next(iter(defn["modes"]))
+    return mode
 
 
 def channels(defn: dict, mode: str) -> list[dict]:

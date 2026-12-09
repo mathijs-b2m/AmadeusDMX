@@ -164,6 +164,12 @@ channels don't say whose they are (a 3-channel auto mode) stays one fixture. An 
 fixture a laser among other lights plays its other lights only in modes that split; its laser, its program channels
 and every mode that doesn't split are held at the laser's off values.
 
+The DMXControl library keeps a few bars as sub-devices, one file per light that DMXControl users add to the bar by
+hand ("52 channel (01 PAR 1-2)", "… (02 DERBY 1-2)", …, or "Startadresse vom Control + 2"). Those are joined into
+the one mode they make, its lights split as above (Chauvet GigBAR move + ILS, Eurolite LED KLS-120 FX) or, when they're
+all alike, the bar's cells (Eurolite LED KLS-3002 Next). A set made with one of the old sub-device modes plays the
+joined mode.
+
 ### Smoke machines and hazers
 
 A smoke machine is driven through its output channel (`"fog"`, with `"on_from"`: the first value that

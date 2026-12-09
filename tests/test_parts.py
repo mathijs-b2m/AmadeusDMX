@@ -148,3 +148,69 @@ def test_search_lists_a_gigbar_by_its_lights():
     assert parts.summary(d) == "2 pars, 2 derbies, strobe, laser, 2 moving heads"
     hits = [h for h in catalog.search("chauvet gigbar move", 5) if h["model"] == "GigBAR Move"]
     assert hits and hits[0]["type"] == "fx bar" and "derbies" in hits[0]["look"]
+
+
+def _ddf(mode: str, functions: str, count: int, comment: str = "") -> str:
+    return (
+        f'<device dmxaddresscount="{count}"><information><ddf-library-id>1</ddf-library-id><model>FX Bar</model>'
+        f"<vendor>Test</vendor><author>t</author><mode>{mode}</mode><comment>{comment}</comment></information>"
+        f"<functions>{functions}</functions></device>"
+    )
+
+
+def test_ddf_sub_devices_join_into_one_bar():
+    """The DDF library keeps some GigBARs as one file per light, added to the bar by hand ("8 channel (01 PAR 1-2)"):
+    joined in order into the one mode they make, its lights the parts; the laser held at its off value."""
+    from amadeus.library import ddf
+
+    rgb = '<rgb><red dmxchannel="0"/><green dmxchannel="1"/><blue dmxchannel="2"/></rgb>'
+    laser = (
+        '<rawstep dmxchannel="0" name="Color"><step caption="off" mindmx="0" maxdmx="5"/>'
+        '<step caption="red" mindmx="6" maxdmx="255"/></rawstep>'
+    )
+    files = [
+        _ddf("8 channel (01 PAR 1-2)", rgb, 3),
+        _ddf("8 channel (02 DERBY 1)", '<rgb><red dmxchannel="0"/></rgb>', 1),
+        _ddf("8 channel (03 Laser 1)", laser, 1),
+    ]
+    d = ddf.convert(files)
+    assert list(d["modes"]) == ["8ch"] and len(d["ddf"]["joined_from"]) == 3
+    found = {p["name"]: p for p in d["parts"]["8ch"]}
+    assert set(found) == {"Par 1", "Par 2", "Derby", "Laser"}
+    assert found["Par 2"]["channels"] == [3, 4, 5] and found["Laser"]["hold"] == [[7, 0]]
+    assert d["modes"]["8ch"][7]["default"] == 0  # (whole: the laser stays off too)
+
+
+def test_ddf_like_sub_devices_are_cells_and_old_modes_move():
+    """'insert this first 4x' + 'insert this last': a bar of four like pars (cells); a set made with one of the
+    old sub-device modes plays the joined mode."""
+    from amadeus.library import ddf
+
+    rgb = '<rgb><red dmxchannel="0"/><green dmxchannel="1"/><blue dmxchannel="2"/></rgb>'
+    files = [_ddf("13 Channel Mode (insert this first 4x)", rgb, 3, "Als erstes 4x einfügen"),
+             _ddf("13 Channel Mode (insert this last)", '<dimmer dmxchannel="0"/>', 1)]  # fmt: skip
+    d = ddf.convert(files)
+    chans = d["modes"]["13ch"]
+    assert d["kind"] == "par_bar" and "parts" not in d
+    assert [c.get("head") for c in chans[:12:3]] == [1, 2, 3, 4] and chans[12]["attr"] == "dimmer"
+    d["key"] = "test/fx-bar"
+    assert fxlib.joined_mode(d, d["ddf"]["joined_from"][0]) == "13ch"
+    assert fxlib.joined_mode(d, "nonsense") == "nonsense"
+
+
+def test_shipped_ddf_gigbar_plays_as_its_lights():
+    d = shadow.get("ddf:chauvet/gigbar-move-ils")
+    kinds = sorted(p["kind"] for p in d["parts"]["52ch"])
+    assert kinds.count("par") == 2 and kinds.count("effect") == 2 and kinds.count("moving_head") == 2
+    laser = next(p for p in d["parts"]["52ch"] if p["kind"] == "laser")
+    assert all(v == 0 for _, v in laser["hold"])
+
+
+def test_a_ddf_gigbar_added_before_is_joined():
+    """A DDF GigBAR in your library from before: one mode per light then; the catalogue's joined mode and parts now."""
+    fresh = shadow.get("ddf:chauvet/gigbar-move-ils")
+    old = {**fresh, "modes": {m: [] for m in fresh["ddf"]["joined_from"]}, "ddf": {**fresh["ddf"], "converter": 3}}
+    old.pop("parts")
+    old["ddf"].pop("joined_from")
+    fxlib._parts_from_catalogue(old)
+    assert list(old["modes"]) == ["52ch"] and "52ch" in old["parts"]

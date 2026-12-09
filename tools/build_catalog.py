@@ -85,6 +85,8 @@ def build_ddf(refresh: bool) -> int:
             "kind": defn["kind"],
             "modes": {m: len(c) for m, c in defn["modes"].items()},
         }
+        if lights := parts.summary(defn):  # sub-devices joined into one bar (ddf._join): listed as an FX bar
+            index["lights"] = lights
         out[key] = {"index": index, "defn": defn}
     upstream = {
         "url": "https://ddf-library.dmxcontrol.de",
