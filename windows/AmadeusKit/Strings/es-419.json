@@ -502,6 +502,7 @@
   "The rig: a new one, duplicate, rename, delete": "El rig: uno nuevo, duplicar, renombrar, eliminar",
   "Name": "Nombre",
   "Rename the Rig": "Renombrar el rig",
+  "Rename the Rig “{0}”": "Renombrar el rig “{0}”",
   "Rename": "Renombrar",
   "Delete the rig “{0}”?": "¿Eliminar el rig “{0}”?",
   "Its trusses, zones and where every set hung on it are removed. Your sets (the fixtures) stay.": "Se eliminan sus trusses, zonas y dónde colgaba cada set en él. Tus sets (los fixtures) se quedan.",

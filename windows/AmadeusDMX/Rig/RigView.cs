@@ -142,11 +142,60 @@ sealed class RigList(AppModel model)
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
-            var duplicate = UI.Item(L("Duplicate"), () => Duplicate(rig, menu.XamlRoot), "plus.square.on.square");
-            duplicate.IsEnabled = !model.EngineRunning;
-            menu.Items.Add(duplicate);
+            // what the rig's name menu in the editor has, but New Rig and Import
+            var delete = UI.Item(L("Delete…"), () => Delete(rig, menu.XamlRoot), "trash");
+            delete.IsEnabled = model.Rigs.Count > 1;
+            MenuFlyoutItemBase[] items = [
+                UI.Item(L("Duplicate"), () => Duplicate(rig, menu.XamlRoot), "plus.square.on.square"),
+                UI.Item(L("Rename…"), () => Rename(rig, menu.XamlRoot), "pencil"),
+                UI.Item(L("Show in File Explorer"), () => { if (model.Workspace?.RigURL(rig) is { } path) Dialogs.ShowInExplorer(path); }, "folder"),
+                UI.Separator(),
+                delete,
+            ];
+            foreach (var item in items)
+            {
+                item.IsEnabled &= !model.EngineRunning;
+                menu.Items.Add(item);
+            }
         };
         return menu;
+    }
+
+    async void Rename(string old, XamlRoot? root)
+    {
+        if (root is null) return;
+        var field = new TextBox { Text = old, PlaceholderText = L("Name") };
+        var d = new ContentDialog
+        {
+            XamlRoot = root, Title = L("Rename the Rig “{0}”", old), Content = field, PrimaryButtonText = L("Rename"),
+            CloseButtonText = L("Cancel"), DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await d.ShowAsync() != ContentDialogResult.Primary || field.Text == old) return;
+        var (to, editing) = (field.Text, model.EditingRig == old);
+        Run(root, async () =>
+        {
+            await model.Api.RenameRig(old, to);
+            if (editing) model.EditingRig = to.ToLowerInvariant();
+        });
+    }
+
+    async void Delete(string rig, XamlRoot? root)
+    {
+        if (await EditorUI.Confirm(root, L("Delete the rig “{0}”?", rig),
+                L("Its trusses, zones and where every set hung on it are removed. Your sets (the fixtures) stay."), L("Delete")))
+            Run(root, () => model.Api.DeleteRig(rig));
+    }
+
+    async void Run(XamlRoot? root, Func<Task> op)
+    {
+        if (!await model.EnsureSetupService())
+        {
+            await EditorUI.Alert(root, L("Couldn’t Change the Rig"), L("The engine's setup service did not start."));
+            return;
+        }
+        try { await op(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { await EditorUI.Alert(root, L("Couldn’t Change the Rig"), e.Message); }
+        model.ReloadSets();
     }
 
     async void Duplicate(string rig, XamlRoot? root)

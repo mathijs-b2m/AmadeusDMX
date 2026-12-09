@@ -91,6 +91,8 @@ private struct RigRow: View {
     @Environment(AppModel.self) private var model
     let rig: RigSummary
     @State private var error: String?
+    @State private var renaming: String?
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -100,13 +102,46 @@ private struct RigRow: View {
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
         .tag(Optional(rig.name))
-        .contextMenu {
-            // a copy of any rig, an example too: it lands under Your Rigs and opens
-            Button("Duplicate", systemImage: "plus.square.on.square") { duplicate() }
-                .disabled(model.engineRunning)
+        .contextMenu {  // what the rig's name menu in the editor has, but New Rig and Import
+            Group {
+                // a copy of any rig, an example too: it lands under Your Rigs and opens
+                Button("Duplicate", systemImage: "plus.square.on.square") { duplicate() }
+                Button("Rename…", systemImage: "pencil") { renaming = rig.name }
+                Button("Show in Finder", systemImage: "folder") {
+                    if let url = model.workspace?.rigURL(rig.name) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                }
+                Divider()
+                Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    .disabled(model.rigs.count <= 1)
+            }
+            .disabled(model.engineRunning)
         }
-        .alert("Couldn’t Duplicate the Rig", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Rename the Rig “\(rig.name)”", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: Binding(get: { renaming ?? "" }, set: { renaming = $0 }))
+            Button("Rename") {
+                let old = rig.name, new = renaming ?? old, editing = model.editingRig == old
+                run {
+                    try await model.api.renameRig(old, to: new)
+                    if editing { await MainActor.run { model.editingRig = new.lowercased() } }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete the rig “\(rig.name)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { let r = rig.name; run { try await model.api.deleteRig(r) } }
+        } message: {
+            Text("Its trusses, zones and where every set hung on it are removed. Your sets (the fixtures) stay.")
+        }
+        .alert("Couldn’t Change the Rig", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: { Text(error ?? "") }
+    }
+
+    private func run(_ op: @escaping () async throws -> Void) {
+        Task {
+            guard await model.ensureSetupService() else { error = "The engine's setup service did not start."; return }
+            do { try await op() } catch { self.error = error.localizedDescription }
+            model.reloadSets()
+        }
     }
 
     private func duplicate() {
