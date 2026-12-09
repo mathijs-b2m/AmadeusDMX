@@ -824,9 +824,9 @@ final class RigEditorModel: StageEditing {
     func testFrame() -> Frame? {
         guard !lit.isEmpty else { return nil }
         let els = RigElements.elements(doc) { [unowned self] in definition($0) }
-        let on = els.map { e in lit.contains(e.fixture ?? e.id) }
+        let on = els.map { e in lit.contains(e.partOf ?? e.fixture ?? e.id) }
         return Frame(fx: on.map { $0 ? [1, 1, 1, 1, 0, 0.5, 0.5] : [0, 0, 0, 0, 0, 0.5, 0.5] },
-                     dirs: zip(els, on).map { e, on in on ? testDirs[e.fixture ?? e.id] : nil })
+                     dirs: zip(els, on).map { e, on in on ? testDirs[e.partOf ?? e.fixture ?? e.id] : nil })
     }
 
     /// The fixture moved or turned while lit: its head aimed again from the new placing (the real one moves, the

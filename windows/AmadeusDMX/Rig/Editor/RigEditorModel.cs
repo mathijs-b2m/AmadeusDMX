@@ -1111,9 +1111,9 @@ public sealed class RigEditorModel : Observable, IStageEditing
     {
         if (_lit.Count == 0) return null;
         var els = Elements();
-        var on = els.Select(e => _lit.Contains(e.Fixture ?? e.Id)).ToArray();
+        var on = els.Select(e => _lit.Contains(e.PartOf ?? e.Fixture ?? e.Id)).ToArray();
         return new AmadeusKit.Frame(on.Select(o => o ? new float[] { 1, 1, 1, 1, 0, 0.5f, 0.5f } : [0, 0, 0, 0, 0, 0.5f, 0.5f]).ToArray(),
-                         els.Zip(on, (e, o) => o && _testDirs.TryGetValue(e.Fixture ?? e.Id, out var d) ? d : (Vector3?)null).ToArray());
+                         els.Zip(on, (e, o) => o && _testDirs.TryGetValue(e.PartOf ?? e.Fixture ?? e.Id, out var d) ? d : (Vector3?)null).ToArray());
     }
 
     /// The fixture moved or turned while lit: its head aimed again from the new placing (the real one moves, the

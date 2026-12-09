@@ -238,6 +238,29 @@ public class RigModelTests
     }
 
     [Fact]
+    public void AGigbarIsDrawnAsItsLights()
+    {
+        // a fixture made of several lights (amadeus/library/parts.py): one element per light, along the bar, picked as the bar
+        var gig = FixtureDefinition.From(J.ParseElement("""
+            {"kind": "moving_head", "manufacturer": "Chauvet", "model": "GigBAR Move", "physical": {"size_mm": [1100, 144, 449]},
+             "modes": {"m": [{"attr": "red"}, {"attr": "color_macro", "default": 0}, {"attr": "pan"}, {"attr": "tilt"}]},
+             "parts": {"m": [{"name": "Par 1", "kind": "par", "channels": [0], "at": -0.3},
+                             {"name": "Derby 1", "kind": "effect", "channels": [1], "at": 0},
+                             {"name": "Mover 1", "kind": "moving_head", "channels": [2, 3], "at": 0.4}]}}
+            """u8));
+        var doc = new RigDocument("r", "s", """
+            {"stage": {"width_m": 8}, "fixtures": [{"id": "gig", "fixture": "chauvet/gigbar-move", "mode": "m", "x": 0.5, "y_m": 0, "z_m": 2, "mount": "stand"}]}
+            """u8);
+        var els = RigElements.Elements(doc, _ => gig);
+        Assert.Equal(["gig/par-1", "gig/derby-1", "gig/mover-1"], els.Select(e => e.Id));
+        Assert.Equal([FixtureKind.Par, FixtureKind.Par, FixtureKind.Head], els.Select(e => e.Kind));
+        Assert.Equal(["par", "effect", "moving_head"], els.Select(e => e.Body));
+        Assert.All(els, e => Assert.Equal("gig", e.PartOf));
+        Assert.Equal(4 - 0.33, els[0].Pos.X, 9);  // along its 1.1 m bar
+        Assert.Equal(4 + 0.44, els[2].Pos.X, 9);
+    }
+
+    [Fact]
     public void AStandingTubeStandsUprightAHungOneLiesAlongItsTruss()
     {
         // LED tubes (amadeus/library/fixtures.py tube): known by name or by a slender pixel bar

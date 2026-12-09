@@ -318,6 +318,8 @@ public sealed record FixtureInfo
     public string? Truss { get; set; }
     /// A bee eye's lenses: a honeycomb on its front, a narrow beam each (null: one lens).
     public int? Lenses { get; set; }
+    /// One light of a fixture made of several (a GigBAR's par, derby, mover): the set's fixture it belongs to.
+    public string? PartOf { get; set; }
 
     public FixtureInfo(string id, FixtureKind kind, string label, Vec3 pos, string mount, double beamDeg, double? beamWide = null)
     {
@@ -348,6 +350,7 @@ public sealed record FixtureInfo
             Up = Vector(c, "up"),
             Truss = J.Ref(c, "truss", J.String),
             Lenses = J.Val(c, "lenses", J.Int),
+            PartOf = J.Ref(c, "part_of", J.String),
         };
     }
 

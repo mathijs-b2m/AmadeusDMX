@@ -416,6 +416,38 @@ public sealed class FixtureDefinition
     public string? Warning { get; init; }
     /// Made here from a common layout and not yet checked channel by channel on the fixture.
     public bool NeedsCheck { get; init; }
+    /// The lights a fixture is made of, per mode (a GigBAR: pars, derbies, a laser, a strobe, moving heads), as the
+    /// converters read them from the channel names (amadeus/library/parts.py). Empty: it is one light.
+    public IReadOnlyDictionary<string, IReadOnlyList<Part>> Parts { get; init; } = new Dictionary<string, IReadOnlyList<Part>>();
+
+    /// One light of a fixture made of several: its name, kind (par | effect | strobe | laser | moving_head) and place
+    /// along the bar from the middle (-0.5…0.5).
+    public sealed record Part(string Name, string Kind, double At)
+    {
+        public static Part From(JsonElement c) =>
+            new(J.Ref(c, "name", J.String) ?? "part", J.Ref(c, "kind", J.String) ?? "par", J.Val(c, "at", J.Double) ?? 0);
+
+        /// Its id after the set fixture's: "gig/par-1" (parts.py slug).
+        public string Slug
+        {
+            get
+            {
+                var s = System.Text.RegularExpressions.Regex.Replace(Name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+                return s.Length == 0 ? "part" : s;
+            }
+        }
+
+        public FixtureKind ElementKind => Kind switch
+        {
+            "moving_head" => FixtureKind.Head,
+            "laser" => FixtureKind.Laser,
+            "strobe" => FixtureKind.Strobe,
+            _ => FixtureKind.Par,
+        };
+
+        /// How it is drawn: an effect light (a derby) as a box with a dome, the rest as their kind.
+        public string Look => Kind == "effect" ? "effect" : Kind;
+    }
 
     public static FixtureDefinition From(JsonElement c)
     {
@@ -434,6 +466,8 @@ public sealed class FixtureDefinition
             Modes = modes,
             Warning = warning,
             NeedsCheck = J.Try(() => J.Val(c, "made", m => !(J.Val(m, "checked", J.Bool) ?? false))) ?? false,
+            Parts = J.Try(() => J.Ref(c, "parts", J.DictOf(J.ArrayOf(Part.From))))?
+                .ToDictionary(p => p.Key, p => (IReadOnlyList<Part>)p.Value) ?? new Dictionary<string, IReadOnlyList<Part>>(),
             Inert = reason.Length > 0 ? reason
                 : kind == "smoke" && !modes.Values.SelectMany(m => m).Any(ch => ch.GetValueOrDefault("attr")?.String == "fog")
                     ? L("a smoke machine whose output channel isn’t known: the show never fires it")
@@ -857,6 +891,32 @@ public static class RigElements
             var r = f.RotDeg * Math.PI / 180;
             // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
             var upright = f.Mount != "hang" && def?.IsTube == true;
+            if (def is not null && def.Parts.TryGetValue(f.Mode, out var parts) && parts.Count > 0)
+            {
+                foreach (var part in parts)  // a GigBAR: one element per light on it
+                {
+                    var off = part.At * length;
+                    var pk = part.ElementKind;
+                    var beam = part.Kind == "effect" ? Math.Max(def.Physical?.BeamDeg ?? 25, 40) : def.Physical?.BeamDeg ?? 25;
+                    var info = new FixtureInfo($"{f.Id}/{part.Slug}", pk, $"{def.Name} {part.Name}",
+                        basePos + new Vec3(off * Math.Cos(r), off * Math.Sin(r), 0), f.Mount, beam)
+                    {
+                        Body = part.Look,
+                        Rot = f.RotDeg,
+                        Truss = f.Truss,
+                        PartOf = f.Id,
+                    };
+                    info.Fixture = info.Id;
+                    if (pk == FixtureKind.Head) info.Up = f.Up;
+                    if (pk is FixtureKind.Par or FixtureKind.Strobe)
+                    {
+                        var aim = f.Aim ?? (pk == FixtureKind.Par && f.Mount == "hang" ? new Vec2(0, -40) : StaticAim.GetValueOrDefault(pk, new Vec2(0, 80)));
+                        info.Dir = Direction(aim.X - f.RotDeg, aim.Y);
+                    }
+                    out_.Add(info);
+                }
+                continue;
+            }
             for (var k = 0; k < n; k++)
             {
                 var off = n == 1 ? 0 : -length / 2 + length * (k + 0.5) / n;

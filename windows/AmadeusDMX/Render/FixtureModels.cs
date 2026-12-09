@@ -135,11 +135,21 @@ public sealed class FixtureModels
         _positions = fixtures.Select(f => f.Pos.ToFloat()).ToArray();
         var groups = new Dictionary<string, List<int>>();
         var order = new List<string>();
+        // the lights of a fixture made of several (a GigBAR): one model each, one stand under the bar (the light
+        // nearest its middle carries it), picked and lit as the bar
+        var bars = new Dictionary<string, List<int>>();
         for (var i = 0; i < fixtures.Count; i++)
         {
             var k = fixtures[i].Fixture ?? fixtures[i].Id;
             if (!groups.TryGetValue(k, out var g)) { order.Add(k); groups[k] = g = []; }
             g.Add(i);
+            if (fixtures[i].PartOf is { } bar) { if (!bars.TryGetValue(bar, out var b)) bars[bar] = b = []; b.Add(i); }
+        }
+        var carries = new HashSet<int>();
+        foreach (var ids in bars.Values)
+        {
+            var mid = ids.Select(i => _positions[i]).Aggregate(Vector3.Zero, (a, b) => a + b) / ids.Count;
+            carries.Add(ids.MinBy(i => (_positions[i] - mid).Length()));
         }
         foreach (var k in order)
         {
@@ -175,11 +185,13 @@ public sealed class FixtureModels
             var scale = IsHead(shape) ? HeadScale(f) : 1;
             var length = (float)(f.Length ?? (double)(size?.X ?? 1));
             // (an upright tube stands on its own base)
-            var stand = f.Mount == "stand" && f.Truss is null && p.Z > 0.6f && !(shape == Shape.Tube && MathF.Abs(across.Z) > 0.9f);
+            var stand = f.Mount == "stand" && f.Truss is null && p.Z > 0.6f && !(shape == Shape.Tube && MathF.Abs(across.Z) > 0.9f)
+                && (f.PartOf is null || carries.Contains(idx[0]));
+            var sel = f.PartOf ?? k;
             _units.Add(new Unit
             {
                 Id = k, Shape = shape, Idx = idx, P = p, Up = up, Across = across, Length = length, Scale = scale, Size = size,
-                Selected = selected.Contains($"fixture:{k}"), Hovered = selected.Contains($"hover:fixture:{k}"), OnStand = stand,
+                Selected = selected.Contains($"fixture:{sel}"), Hovered = selected.Contains($"hover:fixture:{sel}"), OnStand = stand,
             });
         }
     }

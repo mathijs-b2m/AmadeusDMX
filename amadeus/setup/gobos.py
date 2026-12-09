@@ -18,7 +18,7 @@ from amadeus.rig.loader import load_rig
 
 
 def run(show, fixture_id: str, level: float = 0.8):
-    rig = load_rig(show)
+    rig = load_rig(show, parts=False)  # (works on the set's fixture by its id: kept whole)
     fixtures = {f["id"]: f for f in rig["fixtures"]}
     if fixture_id not in fixtures:
         raise SystemExit(f"No fixture '{fixture_id}' in the rig. Fixtures: {', '.join(fixtures)}")

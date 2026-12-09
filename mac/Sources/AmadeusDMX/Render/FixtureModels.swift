@@ -111,10 +111,19 @@ final class FixtureModels {
     init(fixtures: [FixtureInfo], selected: Set<String>) {
         positions = fixtures.map { SIMD3<Float>(Float($0.pos.x), Float($0.pos.y), Float($0.pos.z)) }
         var groups: [String: [Int]] = [:], order: [String] = []
+        // the lights of a fixture made of several (a GigBAR): one model each, one stand under the bar (the light
+        // nearest its middle carries it), picked and lit as the bar
+        var bars: [String: [Int]] = [:]
         for (i, f) in fixtures.enumerated() {
             let k = f.fixture ?? f.id
             if groups[k] == nil { order.append(k) }
             groups[k, default: []].append(i)
+            if let bar = f.partOf { bars[bar, default: []].append(i) }
+        }
+        var carries = Set<Int>()
+        for idx in bars.values {
+            let mid = idx.map { positions[$0] }.reduce(.zero, +) / Float(idx.count)
+            if let i = idx.min(by: { simd_length(positions[$0] - mid) < simd_length(positions[$1] - mid) }) { carries.insert(i) }
         }
         for k in order {
             let idx = groups[k]!, f = fixtures[idx[0]]
@@ -151,8 +160,10 @@ final class FixtureModels {
             let length = Float(f.length ?? Double(size?.x ?? 1))
             // (an upright tube stands on its own base)
             let stand = f.mount == "stand" && f.truss == nil && p.z > 0.6 && !(shape == .tube && abs(across.z) > 0.9)
+                && (f.partOf == nil || carries.contains(idx[0]))
+            let sel = f.partOf ?? k
             units.append(Unit(id: k, shape: shape, idx: idx, p: p, up: up, across: across, length: length, scale: scale,
-                              size: size, selected: selected.contains("fixture:\(k)"), hovered: selected.contains("hover:fixture:\(k)"),
+                              size: size, selected: selected.contains("fixture:\(sel)"), hovered: selected.contains("hover:fixture:\(sel)"),
                               onStand: stand))
         }
     }

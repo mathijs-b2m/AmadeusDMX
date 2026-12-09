@@ -155,6 +155,8 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
     public var truss: String?
     /// A bee eye's lenses: a honeycomb on its front, a narrow beam each (nil: one lens).
     public var lenses: Int?
+    /// One light of a fixture made of several (a GigBAR's par, derby, mover): the set's fixture it belongs to.
+    public var partOf: String?
 
     public init(id: String, kind: FixtureKind, label: String, pos: SIMD3<Double>, mount: String, beamDeg: Double,
                 beamWide: Double? = nil) {
@@ -164,7 +166,7 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, kind, label, pos, mount, beamDeg = "beam_deg", beamWide = "beam_wide", flux, field
-        case fixture, body, rot, size, cells, length, dir, up, truss, lenses
+        case fixture, body, rot, size, cells, length, dir, up, truss, lenses, partOf = "part_of"
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +191,7 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
         if let u = try c.decodeIfPresent([Double].self, forKey: .up), u.count == 3 { up = SIMD3(u[0], u[1], u[2]) }
         truss = try c.decodeIfPresent(String.self, forKey: .truss)
         lenses = try c.decodeIfPresent(Int.self, forKey: .lenses)
+        partOf = try c.decodeIfPresent(String.self, forKey: .partOf)
     }
 
     public func encode(to encoder: Encoder) throws {

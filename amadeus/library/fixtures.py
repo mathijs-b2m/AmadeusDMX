@@ -219,6 +219,7 @@ def library() -> dict[str, dict]:
             _holds_from_catalogue(d)
             _turning_from_catalogue(d)
             _beam_fx_from_ranges(d)
+            _parts_from_catalogue(d)
             lib[d["key"]] = d
     return lib
 
@@ -342,6 +343,28 @@ def _turning_from_catalogue(d: dict):
         own["prism_spin"] = {"prism": spin}
 
 
+PARTS_FROM = {"qlc": 14, "ofl": 7}  # the converters that read a fixture's lights from its channel names
+
+
+def _parts_from_catalogue(d: dict):
+    """A fixture made of several lights (a GigBAR) added before the converters read its parts gets them from the
+    catalogue, for the modes whose channels are still the library's (not mapped by hand, not from a manual)."""
+    if "parts" in d or inert(d):
+        return
+    source = next((s for s in PARTS_FROM if s in d and d[s].get("converter", 0) < PARTS_FROM[s]), None)
+    if source is None:
+        return
+    fresh = shadow.get(f"{source}:{d[source].get('key', '')}") or {}
+    own = set(d.get("mapped", {}).get("modes", [])) | set(d.get("manual", {}).get("channels", {}))
+    found = {
+        mode: ps
+        for mode, ps in fresh.get("parts", {}).items()
+        if mode not in own and len(d.get("modes", {}).get(mode, [])) == len(fresh["modes"][mode])
+    }
+    if found:
+        d["parts"] = found
+
+
 def _beam_fx_from_ranges(d: dict):
     """The gobos, prism and frost a fixture made from a chart or mapped by hand has channels for but no values:
     read from the chart's ranges in its file (beam_ranges.py), so its wheels play like a converted fixture's. A
@@ -406,13 +429,38 @@ def set_lens(key: str, beam_deg: float, beam_deg_max: float | None = None, lumen
 def get(key: str) -> dict:
     lib = library()
     if key not in lib:
+        if "#" in key:  # one light of a fixture made of several (library/parts.py)
+            return _part(key)
         raise SystemExit(f"Unknown fixture '{key}'. Known: {', '.join(lib)}")
     return lib[key]
+
+
+_PARTS: dict[str, tuple[dict, dict]] = {}  # part key → (its fixture's definition, the part's): made once per definition
+
+
+def _part(key: str) -> dict:
+    from amadeus.library import parts
+
+    base, mode, part = key.split("#", 2)
+    whole = get(base)
+    known = _PARTS.get(key)
+    if known is not None and known[0] is whole:  # (patch keys its plans by the definition: the same one every frame)
+        return known[1]
+    found = parts.parts_of(whole, mode)
+    named = next((p for p in found if parts.slug(p["name"]) == part), None)
+    named = named or next((p for p in found if parts.family(p["name"]) == part), None)  # (a family: its first light)
+    if named is None:
+        raise SystemExit(f"Unknown fixture '{key}': {base} has no part '{part}' in mode '{mode}'")
+    d = parts.definition(whole, mode, parts.slug(named["name"]))
+    _PARTS[key] = (whole, d)
+    return d
 
 
 def family(fx: dict) -> str:
     """The model a fixture plays as: its own (`fixture`), or `plays_as` when it stands in for another model (a spare
     for a broken one). The show groups, pairs and sections it with that model's fixtures; its DMX stays its own."""
+    if fx.get("part_family"):  # a GigBAR's light: with the like lights of its bar and your other bars (parts.split)
+        return fx["part_family"]
     stand_in = fx.get("plays_as")
     return stand_in if stand_in and stand_in in library() else fx["fixture"]
 
@@ -596,10 +644,14 @@ def expand(fx: dict, stage_w: float | None = None) -> list[dict]:
     rot = math.radians(fx.get("rot_deg", 0.0))
     standing = upright(fx, defn)
     out = []
+    part_at = fx.get("part_at_m")  # one light of a fixture made of several: its place along the bar (parts.split)
     for i, h in enumerate(hs):
         k = n - 1 - i if fx.get("reverse") else i  # "reverse": head 1 is on the audience's right (a tube's top)
         off = 0.0 if n == 1 else -length / 2 + length * (k + 0.5) / n
-        if n == 1 or standing:
+        if part_at is not None and n == 1:
+            off = -part_at if fx.get("reverse") else part_at
+            x = fx["x"] + off * math.cos(rot) / stage_w if stage_w else fx["x"] + off * 0.01
+        elif n == 1 or standing:
             x = fx["x"]
         elif stage_w:
             x = fx["x"] + off * math.cos(rot) / stage_w
@@ -614,8 +666,10 @@ def expand(fx: dict, stage_w: float | None = None) -> list[dict]:
             "x": round(x, 4),
             "label": f"{defn['manufacturer']} {defn['model']}",
         }
-        if n > 1:
+        if n > 1 or part_at is not None:
             e["offset_m"] = round(off, 4)
+        if part_at is not None:
+            e["part_of"] = fx["part_of"]
         if standing:  # (geometry.position stacks it above the tube's base)
             e["upright"], e["length_m"] = True, round(length, 4)
         out.append(e)
@@ -846,12 +900,15 @@ _PLANS: dict[tuple[int, int], tuple] = {}
 # what a channel plays, decided once from its definition (in patch's order of precedence, after the live strobe
 # and beam-effect values)
 (_ROLL, _FOG, _FAN, _UV, _DEFAULT, _PAN, _PAN_F, _CELL_TILT, _TILT, _TILT_F, _CELL_DIM, _DIM, _DIM_F, _CMY, _RGB,
- _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _PARTY_LASER, _ZERO, _IRIS) = range(23)  # fmt: skip
+ _WHITE, _WHEEL, _RING, _ZOOM, _LASER, _PARTY_LASER, _ZERO, _IRIS, _OTHER) = range(24)  # fmt: skip
+DARK_LEVEL = 0.05  # below this a light with no dimmer (only an off colour) goes off
 IRIS_TIGHTEST = 0.75  # the most the show closes an iris (State.iris 1): a narrow beam, never a closed one
 
 
 def _op(c: dict, defn: dict, blacklight: bool) -> int:
     a = c["attr"]
+    if a == "part_other":  # another light's channel on a fixture made of several (library/parts.py)
+        return _OTHER
     if a == "lens_roll":
         return _ROLL
     if a == "fog":
@@ -948,7 +1005,7 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
     base = fx["address"] - 1
     if is_inert:  # never driven: every channel at its off value
         for off, c in enumerate(chans):
-            if 0 <= base + off < 512:
+            if 0 <= base + off < 512 and c["attr"] != "part_other":
                 buf[base + off] = int(c.get("default", 0))
         return
     fid = fx["id"]
@@ -983,6 +1040,7 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
     tilt = min(max(want_tilt, tilt_l[0]), tilt_l[1])
     p16, t16 = int(min(max(pan, 0), 1) * 65535), int(min(max(tilt, 0), 1) * 65535)
     # CMY fixtures mix the colour; their wheel (if any) stays open
+    wheel_off = defn["color_wheel"].get("off") if wheel and rgb_level else None  # (no dimmer of its own)
     slot = (
         (defn["color_wheel"]["slots"][0] if has_cmy else nearest_slot(defn, (first.r, first.g, first.b), first.white))
         if wheel
@@ -1011,7 +1069,7 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
 
     for off, op, c, a, head, lens in ops:
         addr = base + off
-        if not 0 <= addr < 512:
+        if op == _OTHER or not 0 <= addr < 512:
             continue
         s, dim, level, ceil = looks.get(head, look0)
         if off in strobe_values:  # the fixture's own strobe, at the rate the show asks
@@ -1036,6 +1094,9 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
             v = round(level * 255)
         elif op == _DIM:
             v = 255 if per_head_colour else round(level * 255)
+            if "dim_range" in c:  # a dimmer on part of its channel's values (a shutter's "Dimmer 0-100%")
+                lo, hi = c["dim_range"]
+                v = round(lo + (hi - lo) * v / 255)
         elif op == _DIM_F:  # low byte of a 16-bit dimmer
             v = 255 if per_head_colour else round(level * 65535) & 255
         elif op == _PAN:
@@ -1053,6 +1114,8 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
         elif op == _WHEEL:
             if getattr(first, "lcolor", "") in defn.get("laser", {}).get("color_modes", {}):
                 v = defn["laser"]["color_modes"][first.lcolor]  # laser multicolour modes
+            elif wheel_off and level <= DARK_LEVEL:  # a light whose only dark is its colour macro's (a derby)
+                v = (wheel_off[0] + wheel_off[1]) // 2
             else:
                 v = (slot["from"] + slot["to"]) // 2
         elif op == _CMY:  # subtractive: filter out what the colour lacks
@@ -1169,6 +1232,13 @@ def footprint(fx: dict) -> int:
     return len(channels(get(fx["fixture"]), fx["mode"]))
 
 
+def split(fx: dict) -> list[dict]:
+    """A set fixture as the show plays it: one per light when it is made of several (a GigBAR: library/parts.py)."""
+    from amadeus.library import parts
+
+    return parts.split(fx, get(fx["fixture"]))
+
+
 def validate(rig: dict) -> list[str]:
     """Out-of-range addresses: what a set can't be saved with. Overlaps are allowed while you patch (overlaps)."""
     problems = []
@@ -1188,12 +1258,13 @@ def overlaps(rig: dict) -> list[str]:
     for fx in rig["fixtures"]:
         if not patched(fx):
             continue
+        whole = fx.get("part_of", fx["id"])  # (the lights of one fixture share its channels: parts.split)
         for ch in range(fx["address"], fx["address"] + footprint(fx)):
             other = used.get((fx["universe"], ch))
-            if other:
+            if other and other != whole:
                 problems.append(f"{fx['id']} overlaps {other} at universe {fx['universe']} channel {ch}")
                 break
-            used[(fx["universe"], ch)] = fx["id"]
+            used[(fx["universe"], ch)] = whole
     return problems
 
 
