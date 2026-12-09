@@ -1,6 +1,8 @@
 """Fixtures made of several lights (a GigBAR: pars, derbies, a laser, a strobe, moving heads on one address): read from
 the library's channel names, nothing programmed per model, and played as the lights they are."""
 
+import json
+
 import pytest
 
 from amadeus.engine.state import State
@@ -214,3 +216,26 @@ def test_a_ddf_gigbar_added_before_is_joined():
     old["ddf"].pop("joined_from")
     fxlib._parts_from_catalogue(old)
     assert list(old["modes"]) == ["52ch"] and "52ch" in old["parts"]
+
+
+def test_a_joined_ddf_gigbar_is_written_back(tmp_path, monkeypatch):
+    """The apps draw the rig from the fixture files: the joined bar goes into yours, or they'd show one moving head."""
+    fresh = shadow.get("ddf:chauvet/gigbar-move-ils")
+    old = {**fresh, "modes": {m: [] for m in fresh["ddf"]["joined_from"]}, "ddf": {**fresh["ddf"], "converter": 3}}
+    old.pop("parts")
+    old["ddf"].pop("joined_from")
+    old["note"] = "mine"
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "mine" / "chauvet").mkdir(parents=True)
+    path = tmp_path / "mine" / "chauvet" / "gigbar-move-ils.json"
+    path.write_text(json.dumps(old))
+    monkeypatch.setattr(fxlib, "LIB_DIR", tmp_path / "lib")
+    monkeypatch.setattr(fxlib, "USER_DIR", tmp_path / "mine")
+    fxlib.library.cache_clear()
+    try:
+        fxlib.library()
+    finally:
+        fxlib.library.cache_clear()
+    saved = json.loads(path.read_text())
+    assert list(saved["modes"]) == ["52ch"] and "52ch" in saved["parts"] and saved["note"] == "mine"
+    assert saved["ddf"]["converter"] == 4

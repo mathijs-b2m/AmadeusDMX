@@ -220,7 +220,8 @@ def library() -> dict[str, dict]:
             _holds_from_catalogue(d)
             _turning_from_catalogue(d)
             _beam_fx_from_ranges(d)
-            _parts_from_catalogue(d)
+            if _parts_from_catalogue(d):
+                _keep_parts(path, d)
             lib[d["key"]] = d
     return lib
 
@@ -347,11 +348,25 @@ def _turning_from_catalogue(d: dict):
 PARTS_FROM = {"qlc": 14, "ofl": 7}  # the converters that read a fixture's lights from its channel names
 
 
-def _parts_from_catalogue(d: dict):
+def _keep_parts(path: Path, d: dict):
+    """The parts the catalogue gave a fixture, written into its file: the apps draw a rig from the files (a GigBAR
+    still read as one moving head there, its DDF sub-devices not joined). Only those keys change; a file that
+    can't be written (a shipped one in the app) keeps playing from memory."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        keys = ("modes", "ddf", "parts") if d.get("ddf", {}).get("joined_from") else ("parts",)
+        raw.update({k: d[k] for k in keys})  # (not the other catch-ups: they stay the catalogue's to improve)
+        path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def _parts_from_catalogue(d: dict) -> bool:
     """A fixture made of several lights (a GigBAR) added before the converters read its parts gets them from the
-    catalogue, for the modes whose channels are still the library's (not mapped by hand, not from a manual)."""
+    catalogue, for the modes whose channels are still the library's (not mapped by hand, not from a manual).
+    True when it got them."""
     if "parts" in d or inert(d):
-        return
+        return False
     if "ddf" in d and d["ddf"].get("converter", 0) < 4 and len(d.get("modes", {})) > 1:
         # a DDF fixture kept as sub-devices, one light per mode: the one mode they make (ddf._join), unless it is
         # yours by now (mapped, from a manual)
@@ -363,10 +378,11 @@ def _parts_from_catalogue(d: dict):
             d["modes"], d["ddf"] = copy.deepcopy(fresh["modes"]), {**d["ddf"], **fresh["ddf"]}
             if "parts" in fresh:
                 d["parts"] = copy.deepcopy(fresh["parts"])
-        return
+            return True
+        return False
     source = next((s for s in PARTS_FROM if s in d and d[s].get("converter", 0) < PARTS_FROM[s]), None)
     if source is None:
-        return
+        return False
     fresh = shadow.get(f"{source}:{d[source].get('key', '')}") or {}
     own = set(d.get("mapped", {}).get("modes", [])) | set(d.get("manual", {}).get("channels", {}))
     found = {
@@ -376,6 +392,7 @@ def _parts_from_catalogue(d: dict):
     }
     if found:
         d["parts"] = found
+    return bool(found)
 
 
 def _beam_fx_from_ranges(d: dict):
