@@ -360,9 +360,9 @@ public struct SetupAPI: Sendable {
         return r.duplicates
     }
 
-    /// Links fixture `id` of `sets` as one light, with the values `truth` has.
-    public func join(_ id: String, sets: [String], truth: String) async throws {
-        let _: [String: JSONValue] = try await post("api/links", ["join": id, "sets": sets, "truth": truth])
+    /// Links fixtures `ids` of `sets` as one light each, with the values `truth` has.
+    public func join(_ ids: [String], sets: [String], truth: String) async throws {
+        let _: [String: JSONValue] = try await post("api/links", ["join": ids, "sets": sets, "truth": truth], timeout: 120)
     }
 
     public func combinePreview(base: String, others: [String], same: [String]?) async throws -> CombinePlan {

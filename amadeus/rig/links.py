@@ -351,7 +351,10 @@ def duplicates() -> list[dict]:
     """Fixtures with the same name and model in several sets that aren't (all) one linked light: probably the
     same light, copied by hand. [{"id", "fixture", "members": [{"set", "linked", <SHOWN>}], "differs": [keys]}]"""
     groups: dict[tuple[str, str], list[tuple[str, dict]]] = {}
+    examples = _store().EXAMPLES / "sets"
     for name, doc in _all_sets().items():
+        if (examples / f"{name}.json").exists():  # the shipped examples share their lights: not yours
+            continue
         for f in doc.get("fixtures", []):
             groups.setdefault((f["id"], f.get("fixture", "")), []).append((name, f))
     out = []
@@ -377,36 +380,40 @@ def duplicates() -> list[dict]:
     return out
 
 
-def join(fixture_id: str, sets: list[str], truth: str) -> dict:
-    """Link fixture `fixture_id` of each of `sets` as one light, with the values `truth`'s has (its address,
-    calibration…). Lights already linked to others bring those along."""
+def join(fixture_ids: str | list[str], sets: list[str], truth: str) -> dict:
+    """Link fixture `fixture_ids` (a name, or several) of each of `sets` as one light each, with the values
+    `truth`'s has (its address, calibration…). Lights already linked to others bring those along. Nothing is
+    written when one can't be joined."""
     st = _store()
+    ids = [fixture_ids] if isinstance(fixture_ids, str) else list(fixture_ids)
     docs = _all_sets()
     if truth not in sets:
         sets = [truth, *sets]
-    base = next((f for f in docs[truth].get("fixtures", []) if f["id"] == fixture_id), None)
-    if base is None:
-        raise LinkError(f"{truth} has no fixture called {fixture_id}")
-    picked = {(n, fixture_id) for n in sets}
-    old_links = {f.get(LINK) for n in sets for f in docs[n].get("fixtures", []) if f["id"] == fixture_id} - {None}
-    link = base.get(LINK) or new_link()
-    values = {k: copy.deepcopy(v) for k, v in base.items() if k != LINK}
-    changed = []
-    for n, doc in docs.items():
-        hit = False
-        for i, f in enumerate(doc.get("fixtures", [])):
-            if (n, f["id"]) in picked or (f.get(LINK) and f[LINK] in old_links):
+    changed, renames, links_made = set(), [], {}
+    for fixture_id in ids:
+        base = next((f for f in docs[truth].get("fixtures", []) if f["id"] == fixture_id), None)
+        if base is None:
+            raise LinkError(f"{truth} has no fixture called {fixture_id}")
+        picked = {(n, fixture_id) for n in sets}
+        old_links = {f.get(LINK) for n in sets for f in docs[n].get("fixtures", []) if f["id"] == fixture_id} - {None}
+        link = base.get(LINK) or new_link()
+        values = {k: copy.deepcopy(v) for k, v in base.items() if k != LINK}
+        for n, doc in docs.items():
+            for i, f in enumerate(doc.get("fixtures", [])):
+                if (n, f["id"]) not in picked and not (f.get(LINK) and f[LINK] in old_links):
+                    continue
                 if f["id"] != fixture_id and any(g["id"] == fixture_id for g in doc["fixtures"] if g is not f):
                     raise LinkError(f"{n} already has a fixture called {fixture_id}")
-                old_id = f["id"]
+                if f["id"] != fixture_id:
+                    renames.append((n, f["id"], fixture_id))
                 doc["fixtures"][i] = {**copy.deepcopy(values), LINK: link}
-                if old_id != fixture_id:
-                    rename_placements(n, old_id, fixture_id)
-                hit = True
-        if hit:
-            st.sets.save(n, doc, spread=False)
-            changed.append(n)
-    return {"link": link, "sets": changed}
+                changed.add(n)
+        links_made[fixture_id] = link
+    for n in sorted(changed):
+        st.sets.save(n, docs[n], spread=False)
+    for n, old, new in renames:
+        rename_placements(n, old, new)
+    return {"links": links_made, "link": links_made.get(ids[0]) if ids else None, "sets": sorted(changed)}
 
 
 # ---------------------------------------------------------------- combine sets

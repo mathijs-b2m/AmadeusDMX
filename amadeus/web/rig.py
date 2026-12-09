@@ -706,7 +706,7 @@ def get_links(req):
 
 def change_links(req):
     """{"set", "unlink": id} · {"set", "from", "ids", "linked"}: bring fixtures of another set in ·
-    {"join": id, "sets": [...], "truth": set}: link lights copied by hand."""
+    {"join": id or [ids], "sets": [...], "truth": set}: link lights copied by hand."""
     from amadeus.rig import links, store
 
     b = req.body()
@@ -723,9 +723,9 @@ def change_links(req):
             event(f"{req.client} set {name}: {', '.join(out['added']) or 'nothing'} from {b['from']}")
             return out
         if b.get("join"):
-            out = links.join(str(b["join"]), [store.safe_name(s) for s in b.get("sets", [])],
-                             store.safe_name(b["truth"]))  # fmt: skip
-            event(f"{req.client} linked {b['join']} in {', '.join(out['sets'])}")
+            ids = [str(i) for i in b["join"]] if isinstance(b["join"], list) else str(b["join"])
+            out = links.join(ids, [store.safe_name(s) for s in b.get("sets", [])], store.safe_name(b["truth"]))
+            event(f"{req.client} linked {len(out['links'])} lights in {', '.join(out['sets'])}")
             return out
     except links.LinkError as e:
         return {"error": str(e)}, 400

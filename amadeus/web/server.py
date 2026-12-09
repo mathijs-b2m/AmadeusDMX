@@ -41,7 +41,7 @@ POST /api/scan/redo          {"scan", "flip", "moves"}: again with the audience 
 GET  /api/sets               the sets (rigs side by side) and which one is active
 POST /api/sets               {"active": "name"}: edit / default to that set · {"copy": "from", "name": "new"}
 GET  /api/links?set=…       a set's linked lights (the same light in other sets) and their overlaps there
-POST /api/links             {"set","unlink":id} · {"set","from","ids","linked"} · {"join":id,"sets","truth"}
+POST /api/links             {"set","unlink":id} · {"set","from","ids","linked"} · {"join":id|[ids],"sets","truth"}
 GET  /api/links/duplicates  lights copied between sets by hand (same name and model, not linked)
 POST /api/sets/combine      {"base","others","same"?,"preview":true} · {"name",…,"moves"?}: one set of several
 POST /api/rig/add            {"key", "mode", "addresses", "universe"}: add fixtures to the saved rig

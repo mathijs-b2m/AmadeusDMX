@@ -221,43 +221,70 @@ struct CombineSheet: View {
     }
 }
 
-/// Lights copied between sets by hand before links existed (same name and model): linked into one light, with the
-/// values of the set picked as right.
+/// Lights copied between sets by hand before links existed (same name and model), grouped by the sets they are
+/// in: linked into one light each, with the values of the set picked as right.
 struct DuplicatesSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var found: [DuplicateLight]?
-    @State private var truth: [String: String] = [:]   // per light: the set whose address and calibration are right
+    @State private var truth: [String: String] = [:]   // per group of sets: the one whose addresses are right
+    @State private var open = Set<String>()
     @State private var busy = false
     @State private var error: String?
+
+    struct Batch: Identifiable {
+        var sets: [String]
+        var lights: [DuplicateLight]
+        var id: String { sets.joined(separator: "+") }
+        var differing: Int { lights.filter { !$0.differs.isEmpty }.count }
+    }
+
+    private var batches: [Batch] {
+        var by: [String: Batch] = [:]
+        for d in found ?? [] {
+            let sets = d.members.map(\.set).sorted()
+            by[sets.joined(separator: "+"), default: Batch(sets: sets, lights: [])].lights.append(d)
+        }
+        return by.values.sorted { ($0.lights.count, $0.id) > ($1.lights.count, $1.id) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Lights Copied Between Sets").font(.title2.weight(.semibold))
-            Text("The same name and model in several sets, not linked: probably one light. Link it, and pick the set whose address is the one on the fixture.")
+            Text("The same name and model in several sets, not linked: probably the same lights. Link them, and pick the set whose addresses are the ones on the fixtures.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let found, found.isEmpty {
                 ContentUnavailableView("Nothing Copied", systemImage: "checkmark.circle",
                                        description: Text("Every light that is in several sets is linked."))
-            } else if let found {
-                List(found) { d in
-                    VStack(alignment: .leading, spacing: 4) {
+            } else if found != nil {
+                List(batches) { b in
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(d.id).font(.headline.monospaced())
-                            Text(d.fixture.split(separator: "/").last.map(String.init) ?? d.fixture).foregroundStyle(.secondary)
+                            Text(b.sets.joined(separator: " + ")).font(.headline)
+                            Text("\(b.lights.count) lights").foregroundStyle(.secondary)
+                            if b.differing > 0 {
+                                Text("\(b.differing) differ").font(.caption).foregroundStyle(.orange)
+                            }
                             Spacer()
-                            if !d.differs.isEmpty {
-                                Text("differs: " + d.differs.joined(separator: ", ")).font(.caption).foregroundStyle(.orange)
-                            }
-                            Button("Link") { Task { await join(d) } }.disabled(busy)
+                            Button("Link All") { Task { await join(b) } }.disabled(busy)
                         }
-                        Picker("Right values", selection: Binding(get: { truth[d.id] ?? d.members.first?.set ?? "" }, set: { truth[d.id] = $0 })) {
-                            ForEach(d.members, id: \.self) { m in
-                                Text("\(m.set): \(m.address.map { "\(m.universe ?? 1).\(String(format: "%03d", $0))" } ?? "no address")"
-                                     + (m.linked ? " (linked)" : "")).tag(m.set)
-                            }
+                        Picker("Right values from", selection: Binding(get: { truth[b.id] ?? b.sets[0] }, set: { truth[b.id] = $0 })) {
+                            ForEach(b.sets, id: \.self) { Text($0).tag($0) }
                         }
                         .pickerStyle(.segmented)
+                        DisclosureGroup(isExpanded: Binding(get: { open.contains(b.id) }, set: { v in if v { open.insert(b.id) } else { open.remove(b.id) } })) {
+                            ForEach(b.lights) { d in
+                                HStack {
+                                    Text(d.id).font(.body.monospaced()).frame(width: 110, alignment: .leading)
+                                    Text(d.members.map { m in "\(m.set) \(m.address.map { "\(m.universe ?? 1).\(String(format: "%03d", $0))" } ?? "–")" }
+                                        .joined(separator: " · "))
+                                        .font(.caption.monospacedDigit()).foregroundStyle(d.differs.isEmpty ? Color.secondary : Color.orange)
+                                }
+                            }
+                        } label: {
+                            Text(b.lights.prefix(6).map(\.id).joined(separator: ", ") + (b.lights.count > 6 ? ", …" : ""))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     .padding(.vertical, 4)
                 }
@@ -266,12 +293,13 @@ struct DuplicatesSheet: View {
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
             HStack {
+                if busy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(22)
-        .frame(width: 640, height: 560)
+        .frame(width: 660, height: 580)
         .task { await reload() }
     }
 
@@ -282,11 +310,11 @@ struct DuplicatesSheet: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func join(_ d: DuplicateLight) async {
+    private func join(_ b: Batch) async {
         busy = true
         defer { busy = false }
         do {
-            try await model.api.join(d.id, sets: d.members.map(\.set), truth: truth[d.id] ?? d.members[0].set)
+            try await model.api.join(b.lights.map(\.id), sets: b.sets, truth: truth[b.id] ?? b.sets[0])
             model.reloadSets()
             await reload()
         } catch { self.error = error.localizedDescription }

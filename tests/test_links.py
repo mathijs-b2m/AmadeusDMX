@@ -235,6 +235,28 @@ def test_duplicates_finds_lights_copied_by_hand_and_join_links_them(config):
     assert links.duplicates() == []
 
 
+def test_join_links_several_at_once_and_writes_nothing_when_one_clashes(config):
+    make("a", fx("beam1", 1), fx("beam2", 41))
+    make("b", fx("beam1", 11), fx("beam2", 51))
+    out = links.join(["beam1", "beam2"], ["a", "b"], truth="a")
+    assert out["sets"] == ["a", "b"] and get("b", "beam2")["address"] == 41
+    make("c", fx("beam3", 61, link="l-9"))
+    make("d", fx("beam3", 61), fx("y", 1, link="l-9"))  # d's y is c's beam3 already: d would hold it twice
+    before = [store.sets.load("c"), store.sets.load("d")]
+    with pytest.raises(links.LinkError):
+        links.join("beam3", ["c", "d"], truth="c")
+    assert [store.sets.load("c"), store.sets.load("d")] == before
+
+
+def test_duplicates_leave_the_shipped_examples_out(config):
+    (config / "no-examples" / "sets").mkdir(parents=True)
+    (config / "no-examples" / "sets" / "showcase.json").write_text("{}")
+    make("showcase", fx("beam1", 1))
+    make("playground", fx("beam1", 1))
+    make("mine", fx("beam1", 1))
+    assert [m["set"] for m in links.duplicates()[0]["members"]] == ["mine", "playground"]
+
+
 def test_combine_makes_one_set_of_the_same_lights_hung_where_they_were(config):
     make("kit", fx("beam1", 1), fx("beam2", 41), dmx={"1": {"device": "node", "output": 1}})
     make("macs", fx("beam1", 1), fx("beam2", 300), fx("mac1", 41), dmx={"2": {"device": "node", "output": 2}})
