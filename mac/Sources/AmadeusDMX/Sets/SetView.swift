@@ -19,13 +19,14 @@ struct SetView: View {
     @State private var calibrateTarget: CalibrateTarget?   // the calibration, for the fixtures of a model
     @State private var error: String?
     @State private var linked: [String: [Workspace.LinkedCopy]] = [:]   // linked fixtures: the other sets each is in
+    @State private var setCommand: SetCommand.Request?   // from a set's right-click menu, done by the header
 
     var body: some View {
         @Bindable var model = model
         HSplitView {
             List(selection: Binding(get: { model.editingSet }, set: { if let v = $0 { model.editingSet = v } })) {
                 SwiftUI.Section {
-                    ForEach(model.sets.filter { !$0.isExample }) { SetRow(set: $0) }
+                    ForEach(model.sets.filter { !$0.isExample }) { s in SetRow(set: s).contextMenu { menu(s.name) } }
                     if !model.sets.contains(where: { !$0.isExample }) {
                         Text("None yet. Your fixtures go in a set of your own: make one with New Set…")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -43,7 +44,7 @@ struct SetView: View {
                 }
                 if model.sets.contains(where: \.isExample) {
                     SwiftUI.Section {
-                        ForEach(model.sets.filter(\.isExample)) { SetRow(set: $0) }
+                        ForEach(model.sets.filter(\.isExample)) { s in SetRow(set: s).contextMenu { menu(s.name) } }
                     } header: {
                         Text("Examples")
                     } footer: {
@@ -62,7 +63,7 @@ struct SetView: View {
             .frame(minWidth: 180, idealWidth: 220, maxWidth: 300, maxHeight: .infinity)
 
             VStack(spacing: 0) {
-                SetHeader(doc: doc, showAdd: $showAdd)
+                SetHeader(doc: doc, showAdd: $showAdd, command: $setCommand)
                 if editingSummary?.isExample ?? false { ExampleNotice() }
                 Divider()
                 if let doc, !doc.fixtures.isEmpty {
@@ -173,6 +174,13 @@ struct SetView: View {
         .onChange(of: model.engineRunning) { if model.engineRunning { switchOffTests() } }
         .onChange(of: model.configVersion) { load() }  // also a change made elsewhere (amadeus mcp, the web page)
         .onChange(of: selection) { stage.highlight = Set(selection.flatMap { id in elementIDs(id) }) }
+    }
+
+    /// A set's right-click menu: what its name's menu above the fixtures has, but making new sets.
+    @ViewBuilder
+    private func menu(_ name: String) -> some View {
+        SetCommandItems { setCommand = .init(command: $0, set: name) }
+            .disabled(model.engineRunning)
     }
 
     struct Group {
@@ -379,10 +387,11 @@ private struct SetHeader: View {
     @Environment(\.openWindow) private var openWindow
     let doc: RigDocument?
     @Binding var showAdd: Bool
-    @State private var renaming: String?
-    @State private var confirmDelete = false
+    @Binding var command: SetCommand.Request?
+    @State private var renaming: (set: String, to: String)?
+    @State private var deleting: String?
     @State private var confirmExample = false
-    @State private var combining = false
+    @State private var combining: String?   // the base set
     @State private var findingDuplicates = false
     @State private var error: String?
 
@@ -393,26 +402,7 @@ private struct SetHeader: View {
             HStack(alignment: .firstTextBaseline) {
                 Menu {
                     NewSetItems(long: true)
-                    Button("Duplicate", systemImage: "plus.square.on.square") {
-                        run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet, linked: true) }
-                    }
-                    .help("A second set of the same lights: change one's address or name and it changes in both")
-                    Button("Duplicate as Separate Lights", systemImage: "square.on.square.dashed") {
-                        run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet) }
-                    }
-                    .help("A copy whose fixtures are lights of their own: changes stay in each set")
-                    Divider()
-                    Button("Combine with Other Sets…", systemImage: "square.stack.3d.up") { combining = true }
-                        .disabled(model.sets.filter { !$0.isExample }.count < 2)
-                    Button("Find Lights Copied Between Sets…", systemImage: "link") { findingDuplicates = true }
-                        .disabled(model.sets.filter { !$0.isExample }.count < 2)
-                    Button("Rename…", systemImage: "pencil") { renaming = model.editingSet }
-                    Divider()
-                    Button("Show in Finder", systemImage: "folder") {
-                        if let url = model.workspace?.setURL(model.editingSet) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                    }
-                    Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                        .disabled(model.sets.count <= 1)
+                    SetCommandItems { perform($0, on: model.editingSet) }
                 } label: {
                     Text(model.editingSet).font(.title2.weight(.semibold))
                 }
@@ -452,13 +442,19 @@ private struct SetHeader: View {
             }
         }
         .padding(16)
-        .sheet(isPresented: $combining) { CombineSheet(base: model.editingSet).environment(model) }
+        .sheet(item: Binding(get: { combining.map { SheetName(name: $0) } }, set: { combining = $0?.name })) { b in
+            CombineSheet(base: b.name).environment(model)
+        }
         .sheet(isPresented: $findingDuplicates) { DuplicatesSheet().environment(model) }
-        .alert("Rename the Set", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: Binding(get: { renaming ?? "" }, set: { renaming = $0 }))
+        .alert("Rename the Set “\(renaming?.set ?? "")”", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: Binding(get: { renaming?.to ?? "" }, set: { renaming?.to = $0 }))
             Button("Rename") {
-                let old = model.editingSet, new = renaming ?? old
-                run { try await model.api.renameSet(old, to: new); await MainActor.run { model.editingSet = new.lowercased() } }
+                guard let (old, new) = renaming else { return }
+                let editing = model.editingSet == old
+                run {
+                    try await model.api.renameSet(old, to: new)
+                    if editing { await MainActor.run { model.editingSet = new.lowercased() } }
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -469,13 +465,37 @@ private struct SetHeader: View {
         } message: {
             Text("The examples are there to look around in. Your own fixtures belong in a set of your own.")
         }
-        .confirmationDialog("Delete the set “\(model.editingSet)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { let s = model.editingSet; run { try await model.api.deleteSet(s) } }
+        .confirmationDialog("Delete the set “\(deleting ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let s = deleting { run { try await model.api.deleteSet(s) } } }
         } message: {
             Text("Its fixture list and patch are removed, and where it hung on every rig. The rigs themselves stay.")
         }
         .alert("Couldn’t Change the Sets", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: { Text(error ?? "") }
+        .onChange(of: command) {
+            guard let c = command else { return }
+            command = nil
+            perform(c.command, on: c.set)
+        }
+    }
+
+    private struct SheetName: Identifiable { var name: String; var id: String { name } }
+
+    /// A set's menu item, for `name` (the set shown, or one right-clicked in the list).
+    private func perform(_ c: SetCommand, on name: String) {
+        switch c {
+        case .duplicate:
+            run { try await model.api.createSet(name: unique(name + "-copy"), copyOf: name, linked: true) }
+        case .duplicateSeparate:
+            run { try await model.api.createSet(name: unique(name + "-copy"), copyOf: name) }
+        case .combine: combining = name
+        case .findCopies: findingDuplicates = true
+        case .rename: renaming = (name, name)
+        case .showInFinder:
+            if let url = model.workspace?.setURL(name) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        case .delete: deleting = name
+        }
     }
 
     private func unique(_ base: String) -> String {
@@ -638,5 +658,40 @@ enum FixtureIcon {
         case "smoke": "cloud.fog"
         default: "light.recessed"
         }
+    }
+}
+
+/// What a set's menu does (its name's menu over the fixtures, and its right-click menu in the list).
+enum SetCommand: Equatable {
+    case duplicate, duplicateSeparate, combine, findCopies, rename, showInFinder, delete
+
+    struct Request: Equatable {
+        var command: SetCommand
+        var set: String
+        var at = Date()   // the same command twice is asked twice
+    }
+}
+
+/// A set's menu items, but making new sets.
+struct SetCommandItems: View {
+    @Environment(AppModel.self) private var model
+    let perform: (SetCommand) -> Void
+
+    var body: some View {
+        let mine = model.sets.filter { !$0.isExample }.count
+        Button("Duplicate", systemImage: "plus.square.on.square") { perform(.duplicate) }
+            .help("A second set of the same lights: change one's address or name and it changes in both")
+        Button("Duplicate as Separate Lights", systemImage: "square.on.square.dashed") { perform(.duplicateSeparate) }
+            .help("A copy whose fixtures are lights of their own: changes stay in each set")
+        Divider()
+        Button("Combine with Other Sets…", systemImage: "square.stack.3d.up") { perform(.combine) }
+            .disabled(mine < 2)
+        Button("Find Lights Copied Between Sets…", systemImage: "link") { perform(.findCopies) }
+            .disabled(mine < 2)
+        Button("Rename…", systemImage: "pencil") { perform(.rename) }
+        Divider()
+        Button("Show in Finder", systemImage: "folder") { perform(.showInFinder) }
+        Button("Delete…", systemImage: "trash", role: .destructive) { perform(.delete) }
+            .disabled(model.sets.count <= 1)
     }
 }

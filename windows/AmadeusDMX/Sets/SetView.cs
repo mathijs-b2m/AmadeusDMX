@@ -152,6 +152,7 @@ public sealed class SetView(AppModel model, MainWindow window)
                 _sets.Items.Add(new ListViewItem
                 {
                     Tag = s.Name,
+                    ContextFlyout = SetMenu(s.Name),
                     Content = UI.VStack(2,
                         UI.Text(s.Name, Font.Headline),
                         UI.Text(L("{0} fixtures · {1}", s.FixtureCount, s.IsVirtual ? L("visualiser only") : s.OutputText), Font.Caption).Secondary().Lines(1)
@@ -322,8 +323,26 @@ public sealed class SetView(AppModel model, MainWindow window)
 
     // MARK: header and inspector
 
-    void Header() => _header.Content = new SetHeader(model, window, _doc, ShowAdd, () => Identify(_selection), _selection.Count > 0,
-                                                     (t, m) => _ = Dialogs.Alert(Root, t, m), _linked.Count).Build();
+    SetHeader MakeHeader() => new(model, window, _doc, ShowAdd, () => Identify(_selection), _selection.Count > 0,
+                                  (t, m) => _ = Dialogs.Alert(Root, t, m), _linked.Count);
+
+    void Header() => _header.Content = MakeHeader().Build();
+
+    /// A set's right-click menu in the list: what its name's menu has, but making new sets.
+    MenuFlyout SetMenu(string set)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var item in MakeHeader().Items(set))
+            {
+                item.IsEnabled &= !model.EngineRunning;
+                menu.Items.Add(item);
+            }
+        };
+        return menu;
+    }
 
     void ShowInspector()
     {
@@ -636,29 +655,11 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
         var example = set?.IsExample ?? false;
         var name = UI.MenuButton(UI.Text(model.EditingSet, Font.Title2), () =>
         {
-            var delete = UI.Item(L("Delete…"), Delete, "trash");
-            delete.IsEnabled = model.Sets.Count > 1;
-            var several = model.Sets.Count(s => !s.IsExample) >= 2;
-            var combine = UI.Item(L("Combine with Other Sets…"), () => CombineSheet.Present(model, window.Root, model.EditingSet), "square.stack.3d.up");
-            combine.IsEnabled = several;
-            var copied = UI.Item(L("Find Lights Copied Between Sets…"), () => DuplicatesSheet.Present(model, window.Root), "link");
-            copied.IsEnabled = several;
-            return UI.Menu(
+            var menu = UI.Menu(
                 UI.Item(L("New Empty Set…"), window.NewEmptySet, "square.dashed"),
-                UI.Item(L("New Set with the Assistant…"), window.OpenWizard, "wand.and.stars"),
-                UI.Item(L("Duplicate"), () => Run(() => model.Api.CreateSet(Unique(model.EditingSet + "-copy"), copyOf: model.EditingSet, linked: true)),
-                        "plus.square.on.square")
-                    .Tooltip(L("A second set of the same lights: change one's address or name and it changes in both")),
-                UI.Item(L("Duplicate as Separate Lights"), () => Run(() => model.Api.CreateSet(Unique(model.EditingSet + "-copy"), copyOf: model.EditingSet)),
-                        "square.on.square.dashed")
-                    .Tooltip(L("A copy whose fixtures are lights of their own: changes stay in each set")),
-                UI.Separator(),
-                combine,
-                copied,
-                UI.Item(L("Rename…"), Rename, "pencil"),
-                UI.Separator(),
-                UI.Item(L("Show in File Explorer"), () => { if (model.Workspace is { } ws) Dialogs.ShowInExplorer(ws.SetURL(model.EditingSet)); }, "folder"),
-                delete);
+                UI.Item(L("New Set with the Assistant…"), window.OpenWizard, "wand.and.stars"));
+            foreach (var item in Items(model.EditingSet)) menu.Items.Add(item);
+            return menu;
         }).Disabled(model.EngineRunning);
         name.Background = Tint.Brush(Tint.Black, 0);
         name.BorderThickness = new Thickness(0);
@@ -738,20 +739,45 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
         return n;
     }
 
-    async void Rename()
+    /// A set's menu items, but making new sets: under its name over the fixtures, and its right-click menu in
+    /// the list (`set`: the one right-clicked).
+    public IEnumerable<MenuFlyoutItemBase> Items(string set)
     {
-        var old = model.EditingSet;
-        if (await Dialogs.AskText(window.Root, L("Rename the Set"), L("Name"), old, L("Rename")) is not { } to || to == old) return;
+        var several = model.Sets.Count(s => !s.IsExample) >= 2;
+        var combine = UI.Item(L("Combine with Other Sets…"), () => CombineSheet.Present(model, window.Root, set), "square.stack.3d.up");
+        combine.IsEnabled = several;
+        var copied = UI.Item(L("Find Lights Copied Between Sets…"), () => DuplicatesSheet.Present(model, window.Root), "link");
+        copied.IsEnabled = several;
+        var delete = UI.Item(L("Delete…"), () => Delete(set), "trash");
+        delete.IsEnabled = model.Sets.Count > 1;
+        return [
+            UI.Item(L("Duplicate"), () => Run(() => model.Api.CreateSet(Unique(set + "-copy"), copyOf: set, linked: true)), "plus.square.on.square")
+                .Tooltip(L("A second set of the same lights: change one's address or name and it changes in both")),
+            UI.Item(L("Duplicate as Separate Lights"), () => Run(() => model.Api.CreateSet(Unique(set + "-copy"), copyOf: set)), "square.on.square.dashed")
+                .Tooltip(L("A copy whose fixtures are lights of their own: changes stay in each set")),
+            UI.Separator(),
+            combine,
+            copied,
+            UI.Item(L("Rename…"), () => Rename(set), "pencil"),
+            UI.Separator(),
+            UI.Item(L("Show in File Explorer"), () => { if (model.Workspace is { } ws) Dialogs.ShowInExplorer(ws.SetURL(set)); }, "folder"),
+            delete,
+        ];
+    }
+
+    async void Rename(string old)
+    {
+        if (await Dialogs.AskText(window.Root, L("Rename the Set “{0}”", old), L("Name"), old, L("Rename")) is not { } to || to == old) return;
+        var editing = model.EditingSet == old;
         Run(async () =>
         {
             await model.Api.RenameSet(old, to);
-            model.EditingSet = to.ToLowerInvariant();
+            if (editing) model.EditingSet = to.ToLowerInvariant();
         });
     }
 
-    async void Delete()
+    async void Delete(string s)
     {
-        var s = model.EditingSet;
         if (await Dialogs.Confirm(window.Root, L("Delete the set “{0}”?", s),
                 L("Its fixture list and patch are removed, and where it hung on every rig. The rigs themselves stay."), L("Delete"), destructive: true))
             Run(() => model.Api.DeleteSet(s));

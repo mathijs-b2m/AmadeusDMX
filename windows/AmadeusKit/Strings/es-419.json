@@ -865,7 +865,7 @@
   "Add fixtures to the example “{0}”?": "¿Agregar fixtures al ejemplo “{0}”?",
   "The examples are there to look around in. Your own fixtures belong in a set of your own.": "Los ejemplos están para explorar. Tus propios fixtures van en un set propio.",
   "Add to the Example": "Agregar al ejemplo",
-  "Rename the Set": "Renombrar el set",
+  "Rename the Set “{0}”": "Renombrar el set “{0}”",
   "Delete the set “{0}”?": "¿Eliminar el set “{0}”?",
   "Its fixture list and patch are removed, and where it hung on every rig. The rigs themselves stay.": "Se eliminan su lista de fixtures y su patch, y dónde colgaba en cada rig. Los rigs en sí se quedan.",
   "Couldn’t Change the Sets": "No se pudieron cambiar los sets",
