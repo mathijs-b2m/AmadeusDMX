@@ -98,6 +98,73 @@ public struct SaveResult: Decodable, Sendable {
     public var saved: Bool?
     public var problems: [String]?
     public var error: String?
+    public var warnings: [String]?
+    /// The other sets that share a light with the saved one (amadeus/rig/links.py).
+    public var linkedSets: [String]?
+
+    enum CodingKeys: String, CodingKey { case saved, problems, error, warnings, linkedSets = "linked_sets" }
+
+    /// Overlaps a linked light now has in the other sets it is in ("in big: …").
+    public var elsewhere: [String] { (warnings ?? []).filter { $0.hasPrefix("in ") } }
+}
+
+/// Fixtures of another set brought in (POST /api/links "from").
+public struct CopyInResult: Decodable, Sendable {
+    public var added: [String]
+    public var skipped: [String]
+    public var warnings: [String]
+}
+
+/// A light that looks copied between sets by hand (GET /api/links/duplicates).
+public struct DuplicateLight: Decodable, Sendable, Identifiable {
+    public struct Member: Decodable, Sendable, Hashable {
+        public var set: String
+        public var linked: Bool
+        public var mode: String?
+        public var universe: Int?
+        public var address: Int?
+    }
+    public var id: String
+    public var fixture: String
+    public var members: [Member]
+    public var differs: [String]
+}
+
+/// What combining sets would make (POST /api/sets/combine, preview).
+public struct CombinePlan: Decodable, Sendable {
+    public struct Spot: Codable, Sendable, Hashable { public var universe: Int; public var address: Int }
+    public struct Row: Decodable, Sendable, Identifiable, Hashable {
+        public var set: String
+        public var id: String
+        public var fixture: String?
+        public var mode: String?
+        public var universe: Int
+        public var address: Int?
+        public var end: Int?
+        public var linked: Bool
+        public var sameAs: String?
+        public var newID: String?
+        public var clashWith: String?
+        public var suggest: Spot?
+        public var key: String { "\(set)/\(id)" }
+
+        enum CodingKeys: String, CodingKey {
+            case set, id, fixture, mode, universe, address, end, linked, suggest
+            case sameAs = "same_as", newID = "new_id", clashWith = "clash_with"
+        }
+    }
+    public var sets: [String]
+    public var fixtures: [Row]
+    public var same: [String]
+    public var candidates: [String]
+    public var overlaps: [String]
+}
+
+public struct CombineResult: Decodable, Sendable {
+    public var name: String
+    public var fixtures: Int
+    public var rigs: [String]
+    public var warnings: [String]
 }
 
 public enum SetupAPIError: LocalizedError {
@@ -219,10 +286,11 @@ public struct SetupAPI: Sendable {
 
     /// Creates a set and makes it the active one. `grid`: a generated test rig (`layout: "concert"` with
     /// model/count/width/height/depth/lasers; its positions become a rig of the same name), or an empty set.
-    public func createSet(name: String, grid: [String: Any]? = nil, copyOf: String? = nil) async throws {
+    /// `linked`: a copy of the same lights (a change to one changes it in both sets).
+    public func createSet(name: String, grid: [String: Any]? = nil, copyOf: String? = nil, linked: Bool = false) async throws {
         var body: [String: Any] = ["name": name]
         if let grid { body["grid"] = grid }
-        if let copyOf { body["copy"] = copyOf }
+        if let copyOf { body["copy"] = copyOf; body["linked"] = linked }
         let _: [String: JSONValue] = try await post("api/sets", body)
     }
 
@@ -266,10 +334,49 @@ public struct SetupAPI: Sendable {
         let _: [String: JSONValue] = try await post("api/fixture/rename", ["set": set, "from": old, "to": new])
     }
 
-    /// Saves a set alone (its fixtures, patch, output): no rig is touched.
-    public func saveSet(_ layout: [String: Any], set: String) async throws {
+    /// Saves a set alone (its fixtures, patch, output): no rig is touched (a linked light changes in its other sets too).
+    @discardableResult
+    public func saveSet(_ layout: [String: Any], set: String) async throws -> SaveResult {
         let r: SaveResult = try await post("api/rig", layout, query: ["set": set, "setonly": "1"])
         if r.saved == false { throw SetupAPIError.server((r.problems ?? []).joined(separator: "\n")) }
+        return r
+    }
+
+    // MARK: linked fixtures (amadeus/rig/links.py)
+
+    /// The fixture becomes a light of its own: changes to it no longer reach the other sets.
+    public func unlink(_ id: String, in set: String) async throws {
+        let _: [String: JSONValue] = try await post("api/links", ["set": set, "unlink": id])
+    }
+
+    /// Fixtures of `from` brought into `set`: the same lights (linked) or copies.
+    public func copyIn(_ ids: [String], from: String, into set: String, linked: Bool) async throws -> CopyInResult {
+        try await post("api/links", ["set": set, "from": from, "ids": ids, "linked": linked])
+    }
+
+    public func duplicates() async throws -> [DuplicateLight] {
+        struct R: Decodable { var duplicates: [DuplicateLight] }
+        let r: R = try await get("api/links/duplicates")
+        return r.duplicates
+    }
+
+    /// Links fixture `id` of `sets` as one light, with the values `truth` has.
+    public func join(_ id: String, sets: [String], truth: String) async throws {
+        let _: [String: JSONValue] = try await post("api/links", ["join": id, "sets": sets, "truth": truth])
+    }
+
+    public func combinePreview(base: String, others: [String], same: [String]?) async throws -> CombinePlan {
+        var body: [String: Any] = ["base": base, "others": others, "preview": true]
+        if let same { body["same"] = same }
+        return try await post("api/sets/combine", body)
+    }
+
+    public func combine(name: String, base: String, others: [String], same: [String]?,
+                        moves: [String: CombinePlan.Spot]) async throws -> CombineResult {
+        var body: [String: Any] = ["name": name, "base": base, "others": others,
+                                   "moves": moves.mapValues { ["universe": $0.universe, "address": $0.address] }]
+        if let same { body["same"] = same }
+        return try await post("api/sets/combine", body, timeout: 120)
     }
 
     /// Saves a rig's structure alone (stage, trusses, zones, LED wall), no set placed on it.

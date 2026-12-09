@@ -18,6 +18,7 @@ struct SetView: View {
     @State private var mapTarget: MapTarget?   // the DMX mapper, for a model and mode of the set
     @State private var calibrateTarget: CalibrateTarget?   // the calibration, for the fixtures of a model
     @State private var error: String?
+    @State private var linked: [String: [Workspace.LinkedCopy]] = [:]   // linked fixtures: the other sets each is in
 
     var body: some View {
         @Bindable var model = model
@@ -69,7 +70,7 @@ struct SetView: View {
                         ForEach(groups(doc), id: \.key) { g in
                             SwiftUI.Section {
                                 ForEach(g.fixtures) { f in
-                                    FixtureRow(fixture: f, doc: doc, lit: lit.contains(f.id),
+                                    FixtureRow(fixture: f, doc: doc, lit: lit.contains(f.id), linked: linked[f.id] ?? [],
                                                test: f.address == nil ? "No start address yet: give it one first"
                                                    : testRefusal(g.definition)) { toggleTest(f.id) }
                                 }
@@ -94,6 +95,11 @@ struct SetView: View {
                             }
                             .disabled(calibrateRefusal(g) != nil)
                         }
+                        if ids.contains(where: { linked[$0] != nil }) {
+                            Button("Unlink", systemImage: "link.badge.plus") { unlink(ids.filter { linked[$0] != nil }) }
+                                .disabled(model.engineRunning)
+                                .help("Make it a light of its own: a change here no longer changes it in the other sets")
+                        }
                         Divider()
                         Button("Remove from the Set", systemImage: "trash", role: .destructive) { remove(ids) }
                             .disabled(model.engineRunning)
@@ -117,7 +123,8 @@ struct SetView: View {
                 } else {
                     PatchInspector(ids: selection, fixtures: layout["fixtures"] as? [[String: Any]] ?? [],
                                      definition: { key in names[key] ?? model.workspace?.definition(key) },
-                                     apply: change, rename: renameFixture,
+                                     apply: change, rename: renameFixture, linked: linked,
+                                     unlink: { unlink([$0]) },
                                      redefined: { key in
                                          names[key] = model.workspace?.definition(key)
                                          flash("Saved the lens of \(names[key]?.name ?? key)")
@@ -198,6 +205,7 @@ struct SetView: View {
         layout = ws.composed(rig: "", set: model.editingSet)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         for key in Set(doc?.fixtures.map(\.key) ?? []) where names[key] == nil { names[key] = ws.definition(key) }
+        linked = ws.linkedWith(set: model.editingSet)
         selection = selection.filter { id in doc?.fixtures.contains { $0.id == id } ?? false }
         stage.workLight = 1
         let set = model.editingSet
@@ -216,10 +224,28 @@ struct SetView: View {
         Task {
             do {
                 guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
-                try await model.api.saveSet(l, set: set)
+                let r = try await model.api.saveSet(l, set: set)
                 model.reloadSets()
                 load()
+                if !r.elsewhere.isEmpty {  // a linked light moved onto something in one of its other sets
+                    flash("Saved, but " + r.elsewhere.prefix(2).joined(separator: "; ")
+                          + (r.elsewhere.count > 2 ? " (+\(r.elsewhere.count - 2) more)" : ""), seconds: 10)
+                }
             } catch { self.error = error.localizedDescription; load() }
+        }
+    }
+
+    /// Linked fixtures become lights of their own (the other sets keep theirs).
+    private func unlink(_ ids: Set<String>) {
+        let set = model.editingSet
+        Task {
+            do {
+                guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
+                for id in ids { try await model.api.unlink(id, in: set) }
+                model.reloadSets()
+                load()
+                flash("Unlinked \(ids.count == 1 ? ids.first! : "\(ids.count) fixtures"): changes here stay in \(set)")
+            } catch { self.error = error.localizedDescription }
         }
     }
 
@@ -356,6 +382,8 @@ private struct SetHeader: View {
     @State private var renaming: String?
     @State private var confirmDelete = false
     @State private var confirmExample = false
+    @State private var combining = false
+    @State private var findingDuplicates = false
     @State private var error: String?
 
     var body: some View {
@@ -365,7 +393,19 @@ private struct SetHeader: View {
             HStack(alignment: .firstTextBaseline) {
                 Menu {
                     NewSetItems(long: true)
-                    Button("Duplicate", systemImage: "plus.square.on.square") { run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet) } }
+                    Button("Duplicate", systemImage: "plus.square.on.square") {
+                        run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet, linked: true) }
+                    }
+                    .help("A second set of the same lights: change one's address or name and it changes in both")
+                    Button("Duplicate as Separate Lights", systemImage: "square.on.square.dashed") {
+                        run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet) }
+                    }
+                    .help("A copy whose fixtures are lights of their own: changes stay in each set")
+                    Divider()
+                    Button("Combine with Other Sets…", systemImage: "square.stack.3d.up") { combining = true }
+                        .disabled(model.sets.filter { !$0.isExample }.count < 2)
+                    Button("Find Lights Copied Between Sets…", systemImage: "link") { findingDuplicates = true }
+                        .disabled(model.sets.filter { !$0.isExample }.count < 2)
                     Button("Rename…", systemImage: "pencil") { renaming = model.editingSet }
                     Divider()
                     Button("Show in Finder", systemImage: "folder") {
@@ -394,6 +434,10 @@ private struct SetHeader: View {
                 Metric(value: "\(doc?.fixtures.count ?? 0)", label: "fixtures")
                 Metric(value: "\(Set(doc?.fixtures.map(\.key) ?? []).count)", label: "models")
                 Metric(value: "\(Set(doc?.fixtures.map(\.universe) ?? []).count)", label: "universes")
+                if let n = model.workspace.map({ $0.linkedWith(set: model.editingSet).count }), n > 0 {
+                    Metric(value: "\(n)", label: "linked")
+                        .help("Lights that are in other sets too (the same physical light): a change to one changes it there")
+                }
                 if let n = doc?.fixtures.filter({ $0.address == nil }).count, n > 0 {
                     Metric(value: "\(n)", label: "without address")
                         .foregroundStyle(.orange)
@@ -408,6 +452,8 @@ private struct SetHeader: View {
             }
         }
         .padding(16)
+        .sheet(isPresented: $combining) { CombineSheet(base: model.editingSet).environment(model) }
+        .sheet(isPresented: $findingDuplicates) { DuplicatesSheet().environment(model) }
         .alert("Rename the Set", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: Binding(get: { renaming ?? "" }, set: { renaming = $0 }))
             Button("Rename") {
@@ -534,6 +580,7 @@ private struct FixtureRow: View {
     let fixture: PlacedFixture
     let doc: RigDocument
     let lit: Bool
+    let linked: [Workspace.LinkedCopy]   // the same light in other sets
     let test: String?   // why it can't be tested now (nil: it can)
     let toggle: () -> Void
 
@@ -541,6 +588,17 @@ private struct FixtureRow: View {
         HStack {
             Text(fixture.id).font(.body.monospaced())
                 .frame(width: 110, alignment: .leading)
+            Group {
+                if linked.isEmpty {
+                    Color.clear
+                } else {
+                    Label("\(linked.count + 1)", systemImage: "link").labelStyle(.titleAndIcon)
+                        .font(.caption.monospacedDigit()).foregroundStyle(.tint)
+                        .help("The same light is in " + linked.map { $0.id == fixture.id ? $0.set : "\($0.set) (\($0.id))" }.joined(separator: ", ")
+                              + ": a change to its name, patch or calibration changes it there too")
+                }
+            }
+            .frame(width: 36, alignment: .leading)
             Group {
                 if fixture.address != nil {
                     Text(fixture.patchText).monospacedDigit().foregroundStyle(.secondary)

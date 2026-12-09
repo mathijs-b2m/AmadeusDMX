@@ -240,7 +240,30 @@ public struct Workspace: Sendable, Equatable {
             setDoc = d
         }
         let rigDoc = (try? Data(contentsOf: rigURL(rig))).flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:]
-        return try? JSONEncoder().encode(RigDocument.compose(set: setDoc, rig: rigDoc, setName: set))
+        var out = RigDocument.compose(set: setDoc, rig: rigDoc, setName: set)
+        // when it was read (ns): saved back, a linked light changed in another set since then keeps that change
+        out["_loaded"] = .number((Date().timeIntervalSince1970 * 1_000_000).rounded() * 1000)
+        return try? JSONEncoder().encode(out)
+    }
+
+    /// The same light in another set (amadeus/rig/links.py).
+    public struct LinkedCopy: Hashable, Sendable {
+        public var set: String
+        public var id: String
+    }
+
+    /// For each linked fixture of the set (by id): the other sets it is in.
+    public func linkedWith(set: String) -> [String: [LinkedCopy]] {
+        guard let mine = loadSet(set) else { return [:] }
+        let byLink = Dictionary(mine.fixtures.compactMap { f in f.link.map { ($0, f.id) } }, uniquingKeysWith: { a, _ in a })
+        guard !byLink.isEmpty else { return [:] }
+        var out: [String: [LinkedCopy]] = [:]
+        for other in setNames() where other != set {
+            for f in loadSet(other)?.fixtures ?? [] {
+                if let l = f.link, let id = byLink[l] { out[id, default: []].append(LinkedCopy(set: other, id: f.id)) }
+            }
+        }
+        return out
     }
 
     /// Which of the set's fixtures have a place on the rig: (mounted, all).
@@ -305,9 +328,11 @@ public struct RigFile: Codable, Sendable {
         public var x: Double?
         public var yM: Double?
         public var zM: Double?
+        /// The same physical light in other sets (amadeus/rig/links.py): every fixture with this link is it.
+        public var link: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, fixture, mode, universe, address, mount, x, yM = "y_m", zM = "z_m"
+            case id, fixture, mode, universe, address, mount, x, yM = "y_m", zM = "z_m", link
         }
 
         /// "beamz/fuze75b-beam" → "fuze75b-beam"

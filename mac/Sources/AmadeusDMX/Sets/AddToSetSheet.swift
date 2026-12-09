@@ -20,6 +20,7 @@ struct AddToSetSheet: View {
     @State private var error: String?
     @State private var madeKey: String?   // a fixture just made from a template, a GDTF file or a manual
     @State private var madeFrom = ""      // what it was made from, for the note
+    @State private var fromSets = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -73,6 +74,10 @@ struct AddToSetSheet: View {
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
             HStack {
+                if model.sets.contains(where: { !$0.isExample && $0.name != model.editingSet }) {
+                    Button("From My Other Sets…", systemImage: "link") { fromSets = true }
+                        .help("The lights you have in another set: the same lights (linked), or copies")
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(key == nil ? "Add to the Set" : "Add \(count) to the Set") { Task { await add() } }  // a number once one is chosen
@@ -83,6 +88,9 @@ struct AddToSetSheet: View {
         }
         .padding(22)
         .frame(width: 580, height: 640)
+        .sheet(isPresented: $fromSets) {
+            CopyInSheet(target: model.editingSet) { onDone(); dismiss() }.environment(model)
+        }
     }
 
     /// A fixture just made (from a template, a GDTF file or a manual): chosen, in its mode.
