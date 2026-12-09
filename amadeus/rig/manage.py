@@ -7,9 +7,11 @@ import copy
 from amadeus.rig import store, templates
 
 
-def new_set(name: str, copy_of: str | None = None, generated: dict | None = None, rig: str | None = None) -> str:
+def new_set(name: str, copy_of: str | None = None, generated: dict | None = None, rig: str | None = None,
+            linked: bool = False) -> str:  # fmt: skip
     """A new set: empty (with the current set's node and safety), a copy of another (it is placed on every rig
-    the original is placed on), or `generated` (a test rig from rig.grid: its positions become `rig`)."""
+    the original is placed on; `linked`: of the same lights, see rig.links), or `generated` (a test rig from
+    rig.grid: its positions become `rig`)."""
     name = store.safe_name(name)
     if name in store.sets.names():
         raise SystemExit(f"A set '{name}' already exists")
@@ -25,9 +27,18 @@ def new_set(name: str, copy_of: str | None = None, generated: dict | None = None
         store.rigs.save(rig_name, rig_doc)
         return name
     if copy_of:
-        doc = store.sets.load(store.safe_name(copy_of))
+        src = store.safe_name(copy_of)
+        doc = store.sets.load(src)
+        if linked:
+            from amadeus.rig import links
+
+            if links._ensure_links(src, doc, {f["id"] for f in doc.get("fixtures", [])}):
+                store.sets.save(src, doc, spread=False)
+        else:
+            for f in doc.get("fixtures", []):
+                f.pop("link", None)
         doc["description"] = f"copy of {copy_of}"
-        store.sets.save(name, doc)
+        store.sets.save(name, doc, spread=False)
         for r in store.rigs.names():
             rig_doc = store.rigs.load(r)
             places = rig_doc.get("placements", {})

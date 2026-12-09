@@ -161,8 +161,12 @@ def list_sets_and_rigs(a: dict) -> dict:
 
 
 def get_show(a: dict) -> dict:
+    from amadeus.rig import store
+
     show = _show(a)
-    return {"set": show.set, "rig": show.rig, "show": show.load()}
+    doc = show.load()
+    doc[store.LOADED] = time.time_ns()  # (give it back with save_show: see rig.links)
+    return {"set": show.set, "rig": show.rig, "show": doc}
 
 
 def save_show(a: dict) -> dict:
@@ -183,7 +187,7 @@ def create_set(a: dict) -> dict:
     from amadeus.rig import manage, store
 
     with _change(f"create_set {a['name']}"):
-        name = manage.new_set(a["name"], copy_of=a.get("copy_of") or None)
+        name = manage.new_set(a["name"], copy_of=a.get("copy_of") or None, linked=bool(a.get("linked")))
         if a.get("make_active", True):
             store.sets.switch(name)
     return {"created": name, "active": store.sets.active()}
@@ -390,11 +394,13 @@ TOOLS = {
     "get_show": (get_show, True, "A set placed on a rig, as one combined dict: the set's fixtures with where each "
                  "hangs, the stage, trusses, zones and screen. Edit it and give it to save_show.", _schema(_PAIR)),
     "save_show": (save_show, False, "Save a combined dict (from get_show, edited). It is checked first: nothing is "
-                  "saved when there are problems. Overlapping DMX channels come back as warnings.",
+                  "saved when there are problems. Overlapping DMX channels come back as warnings (also those a linked "
+                  "light now has in the other sets it is in: linked_sets).",
                   _schema({**_PAIR, "show": {"type": "object", "description": "the combined dict"}}, ("show",))),
-    "create_set": (create_set, False, "A new set: empty, or a copy of another (copy_of). Becomes the active set "
-                   "unless make_active is false.", _schema({
+    "create_set": (create_set, False, "A new set: empty, or a copy of another (copy_of; linked: true for the "
+                   "same lights, see the guide). Becomes the active set unless make_active is false.", _schema({
                        "name": {"type": "string"}, "copy_of": {"type": "string"},
+                       "linked": {"type": "boolean", "default": False},
                        "make_active": {"type": "boolean", "default": True}}, ("name",))),
     "create_rig": (create_rig, False, "A new rig (a venue) from a template, or a copy of another (copy_of). "
                    "Becomes the active rig unless make_active is false.", _schema({

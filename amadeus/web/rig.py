@@ -15,12 +15,16 @@ from amadeus.web.events import event
 
 
 def get_rig(req):
-    return req.show.load()
+    from amadeus.rig import store
+
+    doc = req.show.load()
+    doc[store.LOADED] = time.time_ns()  # sent back on save: a linked light changed since then keeps that change
+    return doc
 
 
 def save_rig(req):
     from amadeus.dmx import outputs
-    from amadeus.rig import store
+    from amadeus.rig import links, store
 
     rig = req.body()
     for k in store.KEPT_KEYS:  # set in the group panel (/api/groups): an editor's copy may be older
@@ -30,11 +34,14 @@ def save_rig(req):
         return {"saved": False, "problems": ["the set wasn't sent with its fixtures: open it again, then save"]}
     if req.query.get("setonly") and req.query.get("set"):  # the set alone (its fixtures and patch): no rig touched
         problems = fxlib.validate(rig) + outputs.validate(rig)
+        name = store.safe_name(req.query["set"])
         if not problems:
-            name = store.safe_name(req.query["set"])
             set_doc, _ = store.split(rig, name, {})
-            store.sets.save(name, set_doc)
-        return {"saved": not problems, "problems": problems, "warnings": fxlib.overlaps(rig)}
+            try:
+                store.sets.save(name, set_doc, loaded=rig.get(store.LOADED))
+            except links.LinkError as e:
+                problems = [str(e)]
+        return _saved(problems, rig, name)
     if req.query.get("structure") and req.query.get("rig"):  # the rig alone (no set placed on it)
         name = store.safe_name(req.query["rig"])
         doc = store.rigs.load(name)
@@ -47,8 +54,22 @@ def save_rig(req):
         return {"saved": True, "problems": []}
     problems = fxlib.validate(rig) + outputs.validate(rig)
     if not problems:
-        req.show.save(rig)
-    return {"saved": not problems, "problems": problems, "warnings": fxlib.overlaps(rig)}
+        try:
+            req.show.save(rig)
+        except links.LinkError as e:
+            problems = [str(e)]
+    return _saved(problems, rig, req.show.set if not req.show.file else None)
+
+
+def _saved(problems: list[str], rig: dict, set_name: str | None) -> dict:
+    """A save's answer: its overlaps, and those its linked lights now have in the other sets they are in."""
+    from amadeus.rig import links
+
+    out = {"saved": not problems, "problems": problems, "warnings": fxlib.overlaps(rig)}
+    if set_name and not problems:
+        out["warnings"] += links.overlaps_elsewhere(set_name)
+        out["linked_sets"] = links.linked_sets(set_name)
+    return out
 
 
 def ai_key(req=None) -> dict:
@@ -145,7 +166,8 @@ def list_sets(req):
 
 
 def change_sets(req):
-    """{"active": name} switches; {"name", "copy"|"grid"} creates (and switches); {"delete": name} deletes;
+    """{"active": name} switches; {"name", "copy"|"grid"} creates (and switches; "linked": a copy of the same
+    lights, rig/links.py); {"delete": name} deletes;
     {"rename": old, "to": new} renames."""
     from amadeus.rig import manage, store
 
@@ -161,7 +183,7 @@ def change_sets(req):
         event(f"{req.client} set: renamed {b['rename']} → {name}")
     elif b.get("name"):
         generated = _generated(b["grid"]) if b.get("grid") else None
-        name = manage.new_set(b["name"], copy_of=b.get("copy"), generated=generated)
+        name = manage.new_set(b["name"], copy_of=b.get("copy"), generated=generated, linked=bool(b.get("linked")))
         event(f"{req.client} set: created {name}")
         store.sets.switch(name)
         if generated:
@@ -173,8 +195,9 @@ def change_sets(req):
 
 
 def rename_fixture(req):
-    """{"set", "from", "to"}: rename a fixture of a set, and where it hangs on every rig."""
-    from amadeus.rig import store
+    """{"set", "from", "to"}: rename a fixture of a set, and where it hangs on every rig (a linked light: in
+    every set it is in)."""
+    from amadeus.rig import links, store
 
     b = req.body()
     set_name, old, new = store.safe_name(b["set"]), str(b["from"]), str(b["to"]).strip()
@@ -187,13 +210,11 @@ def rename_fixture(req):
     for f in doc.get("fixtures", []):
         if f["id"] == old:
             f["id"] = new
-    store.sets.save(set_name, doc)
-    for r in store.rigs.names():
-        rig = store.rigs.load(r)
-        places = rig.get("placements", {}).get(set_name, {})
-        if old in places:
-            places[new] = places.pop(old)
-            store.rigs.save(r, rig)
+    try:
+        store.sets.save(set_name, doc)  # a linked light is renamed in its other sets too
+    except links.LinkError as e:
+        return {"error": str(e)}, 400
+    links.rename_placements(set_name, old, new)
     event(f"{req.client} set {set_name}: fixture {old} → {new}")
     return {"ok": True}
 
@@ -672,6 +693,73 @@ def page_log(req):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- linked fixtures (rig/links.py)
+
+
+def get_links(req):
+    """?set=…: {"fixtures": {id: [{"set", "id"}]}, "warnings": overlaps its linked lights have elsewhere}."""
+    from amadeus.rig import links, store
+
+    name = store.safe_name(req.query.get("set") or store.sets.active())
+    return {"set": name, "fixtures": links.linked_with(name), "warnings": links.overlaps_elsewhere(name)}
+
+
+def change_links(req):
+    """{"set", "unlink": id} · {"set", "from", "ids", "linked"}: bring fixtures of another set in ·
+    {"join": id, "sets": [...], "truth": set}: link lights copied by hand."""
+    from amadeus.rig import links, store
+
+    b = req.body()
+    try:
+        if b.get("unlink"):
+            name = store.safe_name(b["set"])
+            done = links.unlink(name, str(b["unlink"]))
+            event(f"{req.client} set {name}: {b['unlink']} unlinked")
+            return {"ok": done}
+        if b.get("from"):
+            name = store.safe_name(b["set"])
+            out = links.copy_in(name, store.safe_name(b["from"]), [str(i) for i in b.get("ids", [])],
+                                bool(b.get("linked", True)))  # fmt: skip
+            event(f"{req.client} set {name}: {', '.join(out['added']) or 'nothing'} from {b['from']}")
+            return out
+        if b.get("join"):
+            out = links.join(str(b["join"]), [store.safe_name(s) for s in b.get("sets", [])],
+                             store.safe_name(b["truth"]))  # fmt: skip
+            event(f"{req.client} linked {b['join']} in {', '.join(out['sets'])}")
+            return out
+    except links.LinkError as e:
+        return {"error": str(e)}, 400
+    return {"error": "nothing to do"}, 400
+
+
+def get_duplicates(req=None):
+    """Fixtures with the same name and model in several sets, not linked: probably one light copied by hand."""
+    from amadeus.rig import links
+
+    return {"duplicates": links.duplicates()}
+
+
+def combine_sets(req):
+    """{"base", "others", "same"?, "preview": true}: what combining would make · {"name", "base", "others",
+    "same"?, "moves"?}: make it (a new set of the same lights, linked; hung on every rig they hang on)."""
+    from amadeus.rig import links, store
+
+    b = req.body()
+    if req.fixed:
+        return {"error": f"this server was started for {req.fixed.label}"}, 409
+    base = store.safe_name(b["base"])
+    others = [store.safe_name(o) for o in b.get("others", [])]
+    same = b.get("same")
+    try:
+        if b.get("preview"):
+            return links.combine_plan(base, others, same)
+        out = links.combine(b["name"], base, others, same, b.get("moves") or {})
+    except links.LinkError as e:
+        return {"error": str(e)}, 400
+    event(f"{req.client} set: {out['name']} combined from {base} + {', '.join(others)}")
+    return out
+
+
 GET = {
     "/api/rig": get_rig,
     "/api/directors": directors,
@@ -684,6 +772,8 @@ GET = {
     "/api/groups": get_groups,
     "/api/main-character": get_main,
     "/api/hangsheet": hang_sheet,
+    "/api/links": get_links,
+    "/api/links/duplicates": get_duplicates,
 }
 POST = {
     "/api/rig": save_rig,
@@ -705,4 +795,6 @@ POST = {
     "/api/groups": set_groups,
     "/api/main-character": set_main,
     "/api/groups/layout": layout_groups,
+    "/api/links": change_links,
+    "/api/sets/combine": combine_sets,
 }

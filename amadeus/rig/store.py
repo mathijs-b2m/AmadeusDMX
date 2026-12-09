@@ -47,6 +47,7 @@ PLACEMENT_KEYS = (
     "reverse", "width", "group", "bar_aim",
 )  # fmt: skip
 UNPLACED = "_unplaced"  # a fixture not mounted on this rig yet: the waiting spot it was given
+LOADED = "_loaded"  # on a combined dict a client read (get_rig): when, in ns; saving it back says how old it is
 
 
 # names Windows keeps for devices: no file may be called that, whatever its extension
@@ -94,8 +95,14 @@ class _Kind:
         p = self.path(name)
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
-    def save(self, name: str, doc: dict) -> Path:
+    def save(self, name: str, doc: dict, spread: bool = True, loaded: int | None = None) -> Path:
+        """`spread`: a set's linked fixtures carry the change into the other sets they are in (rig.links);
+        `loaded`: when the client read the set (`LOADED`), so its old copy of a spread change doesn't undo it."""
         self.folder.mkdir(parents=True, exist_ok=True)
+        if spread and self.noun == "set":
+            from amadeus.rig import links
+
+            links.spread(safe_name(name), doc, loaded)
         p = self.path(safe_name(name))
         p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         return p
@@ -225,8 +232,16 @@ class Selection:
         if self.file:
             self.file.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
             return
-        set_doc, rig_doc = split(merged, self.set, rigs.load(self.rig))
-        sets.save(self.set, set_doc)
+        from amadeus.rig import links
+
+        loaded = merged.get(LOADED)
+        old_places = copy.deepcopy(rigs.load(self.rig).get("placements", {}).get(self.set, {}))
+        set_doc, _ = split(merged, self.set, {})
+        sets.save(self.set, set_doc, loaded=loaded)  # first: a rename it spreads moves other sets' places here too
+        set_doc = sets.load(self.set)
+        _, rig_doc = split(merged, self.set, rigs.load(self.rig))
+        links.keep_fresh_places(self.rig, self.set, set_doc, rig_doc, old_places, loaded)
+        links.share_placements(rig_doc, self.set, set_doc, old_places, self.rig)
         rigs.save(self.rig, rig_doc)
 
     def mtime(self) -> float:
@@ -275,6 +290,7 @@ def set_info() -> list[dict]:
                 "artnet": doc.get("artnet", {}).get("ip"),
                 "output": outputs.describe(doc),
                 "description": doc.get("description", ""),
+                "linked": sum(1 for f in doc.get("fixtures", []) if f.get("link")),
             }
         )
     return out

@@ -40,6 +40,10 @@ POST /api/scan               raw PLY body (e.g. a Scaniverse export): find the l
 POST /api/scan/redo          {"scan", "flip", "moves"}: again with the audience on the other side / markers moved
 GET  /api/sets               the sets (rigs side by side) and which one is active
 POST /api/sets               {"active": "name"}: edit / default to that set · {"copy": "from", "name": "new"}
+GET  /api/links?set=…       a set's linked lights (the same light in other sets) and their overlaps there
+POST /api/links             {"set","unlink":id} · {"set","from","ids","linked"} · {"join":id,"sets","truth"}
+GET  /api/links/duplicates  lights copied between sets by hand (same name and model, not linked)
+POST /api/sets/combine      {"base","others","same"?,"preview":true} · {"name",…,"moves"?}: one set of several
 POST /api/rig/add            {"key", "mode", "addresses", "universe"}: add fixtures to the saved rig
 GET  /api/outputs            DMX outputs: the set's, in words, and the USB DMX interfaces plugged in
 GET  /api/devices            your DMX devices (config/devices.json) and the USB DMX interfaces plugged in
