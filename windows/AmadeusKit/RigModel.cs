@@ -912,7 +912,8 @@ public static class RigElements
                     if (pk == FixtureKind.Head) info.Up = f.Up;
                     if (pk is FixtureKind.Par or FixtureKind.Strobe)
                     {
-                        var aim = f.Aim ?? (pk == FixtureKind.Par && f.Mount == "hang" ? new Vec2(0, -40) : StaticAim.GetValueOrDefault(pk, new Vec2(0, 80)));
+                        // hung: down over the floor; standing: the bar's face to the dance floor (geometry.static_aim)
+                        var aim = f.Aim ?? (pk == FixtureKind.Par && f.Mount == "hang" ? new Vec2(0, -40) : new Vec2(0, -20));
                         info.Dir = Direction(aim.X - f.RotDeg, aim.Y);
                     }
                     out_.Add(info);

@@ -781,7 +781,8 @@ public enum RigElements {
                     info.truss = f.truss
                     if info.kind == .head { info.up = f.up; info.flux = BeamLight.flux(lumens: nil) }
                     if info.kind == .par || info.kind == .strobe {
-                        let aim = f.aim ?? (info.kind == .par && f.mount == "hang" ? [0, -40] : staticAim[info.kind] ?? [0, 80])
+                        // hung: down over the floor; standing: the bar's face to the dance floor (geometry.static_aim)
+                        let aim = f.aim ?? (info.kind == .par && f.mount == "hang" ? [0, -40] : [0, -20])
                         info.dir = direction(azimuth: aim.x - f.rotDeg, elevation: aim.y)
                     }
                     out.append(info)
