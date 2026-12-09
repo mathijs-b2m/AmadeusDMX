@@ -11,7 +11,7 @@ from amadeus.engine import Engine
 from amadeus.engine.state import State
 from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.rig import geometry
-from amadeus.rig.loader import load_rig
+from amadeus.rig.loader import load_rig, load_rig_dict
 from amadeus.show.arc import ShowArc
 from tests.synthetic import synthetic_analysis
 
@@ -176,3 +176,24 @@ def test_tubes_step_on_the_beat_and_never_flash_as_one(show):
             axis=1
         )  # the share of the cells coming on at once (a note, not the glow)
         assert rise.max() < 0.6, pattern
+
+
+def test_heads_on_stands_just_before_the_dj_play_up_not_back():
+    """GigBARs on T-bars at the front of a small stage, under 2 m before the DJ: aimed back they'd turn round onto
+    the booth and the wall behind it (and freeze there); they play up over the crowd instead."""
+    rig = load_rig_dict(
+        {
+            "stage": {"width_m": 4.0, "ceiling_m": 5.0, "room_depth_m": 8.0},
+            "trusses": [{"id": "s", "type": "tbar", "length_m": 1.2, "x_m": 0.8, "y_m": -0.5, "z_m": 2.4}],
+            "fixtures": [
+                {"id": f"h{k}", "fixture": "beamz/fuze75b-beam", "universe": 1, "address": 1 + 20 * k, "x": x,
+                 "y_m": -0.5, "z_m": 2.4, "mount": "stand", "truss": "s", "truss_pos_m": x * 4 - 0.8,
+                 "truss_side": "top"}
+                for k, x in enumerate((0.15, 0.25))
+            ],
+        }
+    )  # fmt: skip
+    a = synthetic_analysis()
+    e = Engine(a, direct(a, RuleDirector(), verbose=False), rig, real_output=False)
+    assert all(p[1] - e.dj_head[1] < 2.5 for p in e.head_pos)
+    assert all(e._aim_name("stage", j) == "sky" for j in range(len(e.heads)))
