@@ -29,6 +29,9 @@ def test_text_escapes():
     assert text("Sigur R\\243s") == "Sigur R£s"
     assert text("caf\\289") == "caf" + chr(289)  # not octal: a decimal code point
     assert text("plain - Radio Edit") == "plain - Radio Edit"
+    assert text("\\u015e\\u0131mar\\u0131k") == "Şımarık"  # past Latin-1: UTF-16 \u escapes
+    assert text("Beyonc\\303\\251 \\u015e") == "Beyoncé Ş"  # both kinds in one title
+    assert text("party \\ud83c\\udf89") == "party 🎉"  # a surrogate pair
 
 
 def test_late_messages_give_the_position_within_milliseconds():
