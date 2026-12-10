@@ -144,24 +144,20 @@ def show():
 @pytest.mark.parametrize("par_accent", ["pulse", "alternate", "sparkle", "color_pop"])
 @pytest.mark.parametrize("head_light", ["pulse", "alternate", "beat", "steady"])
 @pytest.mark.parametrize("layers", ["none", "alternate"])
-def test_mirrored_lights_play_alike(show, par_accent, head_light, layers):
+@pytest.mark.parametrize("head_color", ["cycle", "sides"])
+def test_mirrored_lights_play_alike(show, par_accent, head_light, layers, head_color):
     a, plan, rig = show
     plan = [
         replace(d, par_accent=par_accent, head_light=head_light, layer_split=layers, grouping="per_group",
-                formation="mirror", head_color="cycle")
+                formation="mirror", head_color=head_color, par_base="sides" if head_color == "sides" else d.par_base)
         for d in plan
     ]  # fmt: skip
     e = Engine(a, plan, rig)
     for t in np.arange(1.0, a.duration - 1, 0.37):
         i, s = e.render(float(t))
         was = max(i - 1, 0) if t - plan[i].start < L.XFADE else i  # (fading out of the phrase before)
-        if "sides" in (
-            e._kick_pattern(plan[i], float(t)),
-            e._kick_pattern(plan[was], float(t)),
-            plan[i].par_base,
-            plan[was].par_base,
-        ):
-            continue  # (left against right on purpose)
+        if "sides" in (e._kick_pattern(plan[i], float(t)), e._kick_pattern(plan[was], float(t))):
+            continue  # (left and right taking turns on the kick, on purpose)
         for left, right in MIRRORS:
             assert s[left].lit == pytest.approx(s[right].lit, abs=0.02), (left, right, t)
             assert (s[left].r, s[left].g, s[left].b) == pytest.approx((s[right].r, s[right].g, s[right].b), abs=0.02)

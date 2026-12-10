@@ -87,20 +87,22 @@ def test_the_build_up_flashes_stay_white(track):
 
 
 @pytest.mark.parametrize("rig_name", RIGS)
-def test_pars_split_down_the_middle(track, rig_name):
+def test_pars_sides_two_colours_mirrored(track, rig_name):
+    """par_base sides: the outer par pairs glow in the base colour, the inner ones in the accent, mirrored."""
     e, d = _engine(track, rig_name, "groove", par_base="sides", par_accent="none", dynamics="steady")
     t = float(_times(d, 3)[1])
     taken = e._accent_players(d, t)  # the synth's accents play their own notes
-    left = [p["id"] for p in e.pars if float(p.get("x", 0.5)) < 0.45 and p["id"] not in taken]
-    right = [p["id"] for p in e.pars if float(p.get("x", 0.5)) > 0.55 and p["id"] not in taken]
-    if not left or not right:
-        pytest.skip("pars on one side only")
+    pars = [p["id"] for p in e.pars if p["id"] not in taken]
+    outer = [p for p in pars if e.outer.get(p, True)]
+    inner = [p for p in pars if not e.outer.get(p, True)]
+    if not outer or not inner:
+        pytest.skip("no inner pairs")
     out = e._scene(d, t)
-    rgb = lambda p: np.round([out[p].r, out[p].g, out[p].b], 3)  # noqa: E731
-    assert all((rgb(p) == rgb(left[0])).all() for p in left)
-    assert all((rgb(p) == rgb(right[0])).all() for p in right)
-    assert not (rgb(left[0]) == rgb(right[0])).all(), "left and right in different colours"
-    assert min(out[p].dimmer for p in left + right) > 0.15, "both sides glow"
+    rgb = lambda p: tuple(np.round([out[p].r, out[p].g, out[p].b], 3))  # noqa: E731
+    assert len({rgb(p) for p in outer}) == 1
+    assert len({rgb(p) for p in inner}) == 1
+    assert rgb(outer[0]) != rgb(inner[0]), "outer and inner in different colours"
+    assert min(out[p].dimmer for p in pars) > 0.15, "both glow"
 
 
 def test_a_drop_look_washes_under_white_beams():

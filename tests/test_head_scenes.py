@@ -83,20 +83,23 @@ def test_single_group_rigs_get_solos_in_calm_parts():
 
 
 @pytest.mark.parametrize("rig_name", RIGS)
-def test_sides_split_the_colour_down_the_middle(track, rig_name):
+def test_sides_two_colours_mirrored(track, rig_name):
+    """head_color sides: a section's outer pairs in the base colour, its inner ones in the accent; a mirrored pair
+    always alike."""
     e, d = _engine(track, rig_name, "groove", head_color="sides", head_light="steady", grouping="unison")
-    mid = e.stage["width_m"] / 2
-    left = [h["id"] for j, h in enumerate(e.heads) if e.head_pos[j][0] < mid - 0.2]
-    right = [h["id"] for j, h in enumerate(e.heads) if e.head_pos[j][0] > mid + 0.2]
-    if not left or not right:
-        pytest.skip("heads on one side only")
     accents = set().union(*(e._accent_players(d, float(t)) for t in _times(d, 10)))
-    left, right = [h for h in left if h not in accents], [h for h in right if h not in accents]
-    if not left or not right:
-        pytest.skip("the synth's accents take one side")
     t = float(_times(d, 3)[1])
     states = e._scene(d, t)  # the look itself (a colour wheel may snap two near colours to one slot)
-    rgb = lambda h: np.round([states[h].r, states[h].g, states[h].b], 3)  # noqa: E731
-    assert all((rgb(h) == rgb(left[0])).all() for h in left)
-    assert all((rgb(h) == rgb(right[0])).all() for h in right)
-    assert not (rgb(left[0]) == rgb(right[0])).all(), "left and right in different colours"
+    rgb = lambda h: tuple(np.round([states[h].r, states[h].g, states[h].b], 3))  # noqa: E731
+    heads = {h["id"] for h in e.heads} - accents
+    outer = {h for h in heads if e.outer.get(h, True)}
+    inner = heads - outer
+    if not outer or not inner:
+        pytest.skip("no inner pairs")
+    for pair in e.head_pairs:
+        pair = [h for h in pair if h in heads]
+        assert len({rgb(h) for h in pair}) <= 1, pair
+    assert len({rgb(h) for h in outer}) == 1
+    assert len({rgb(h) for h in inner}) == 1
+    if not (e.wheel_as.keys() & heads):  # (a wheel may snap both colours to one slot)
+        assert {rgb(h) for h in outer} != {rgb(h) for h in inner}, "outer and inner in different colours"
