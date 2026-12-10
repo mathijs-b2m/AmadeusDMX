@@ -167,8 +167,8 @@ PAR_BASE = [
     ("fade", "Pars slowly cross-fade through the palette: calm, no hard edges."),
     (
         "sides",
-        "Pars split down the middle: stage left glows in the base colour, stage right in the accent; a hit "
-        "turns each side to the other's colour.",
+        "Pars in two colours, mirrored left and right: the outer ones glow in the base colour, the inner ones in "
+        "the accent; a hit turns each to the other's colour.",
     ),
 ]
 
@@ -376,7 +376,7 @@ HEAD_COLOR = [
     ("accent", "The accent colour: contrast between heads and pars."),
     ("white", "Open white beams: crisp, cut through the colour."),
     ("cycle", "A new palette colour every bar."),
-    ("sides", "Stage left in the base colour, stage right in the accent: the rig split down the middle."),
+    ("sides", "Two colours, mirrored left and right: the outer heads in the base colour, the inner in the accent."),
     ("wave", "All heads in the base colour, a white wave running through them once a bar, there and back."),
     ("wave_accent", "All heads in the base colour, an accent-colour wave running through them once a bar."),
 ]

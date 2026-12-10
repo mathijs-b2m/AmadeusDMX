@@ -29,7 +29,7 @@ from amadeus.engine.timing import (
 )
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
-from amadeus.rig import sections
+from amadeus.rig import geometry, sections
 
 XFADE = 0.6  # seconds of crossfade between scenes at phrase boundaries
 
@@ -215,7 +215,7 @@ class LooksMixin:
         wash = self._strobe_wash(d, t) if base is not None and hz == 0.0 else 0.0
         for e in strobes:
             if wash > 0 and e["id"] in self._strobe_rgb:  # the wash, the flash white on top of it
-                col = base if d.par_base != "sides" or float(e.get("x", 0.5)) <= 0.5 else accent
+                col = base if d.par_base != "sides" or abs(float(e.get("x", 0.5)) - 0.5) >= 0.25 else accent
                 lvl = max(wash, dim)
                 w = dim / lvl if lvl > 0 else 0.0
                 r, g, b = _lerp(col, (1.0, 1.0, 1.0), w)
@@ -901,13 +901,30 @@ class LooksMixin:
         base = sections.share_out(units, 2)[1] if len(units) >= 2 else []
         self.layer_base = {eid: eid in base for eid in heads} if base else {}
         self.head_pairs = sections.parts(self.sections, math.inf, heads)  # mirrored pairs of heads (solos)
+        # the "sides" colours: a section's outer pairs in the base colour, its inner ones in the accent, so left and
+        # right stay mirror images (a section of one pair is outer)
+        self.outer = {
+            eid: p * 2 < len(s["pairs"]) for s in self.sections for p, u in enumerate(s["pairs"]) for eid in u
+        }
+        # the `sides` kick pattern: left against right by where a light really stands (its rank among all the
+        # lights would put a truss head and the floor heads under it on different halves)
+        mid = geometry.stage(rig)["width_m"] / 2
+        fixtures = {f["id"]: f for f in rig["fixtures"]}
+        lights = set(heads) | set(pars)
+        self.stage_right = {
+            e["id"]: geometry.position(rig, e, fixtures[e["fixture"]])[0] > mid
+            for e in rig["elements"]
+            if e["id"] in lights
+        }
         at = {eid: j for j, eid in enumerate(heads)}
         self.camera_parts = [[at[eid] for eid in u] for u in sections.parts(self.sections, CAMERA_UNITS, heads)]
 
     def _turn(self, pattern: str, eid: str, k: int, n: int) -> tuple[int, int]:
         """A light's place in a kick pattern: its section's or pair's slot, so a pattern splits the rig by sections
         with left and right alike; `sides` plays left against right, by where it stands."""
-        return (k, n) if pattern == "sides" else self.turn.get(eid, (k, n))
+        if pattern == "sides":
+            return (int(self.stage_right[eid]), 2) if eid in self.stage_right else (k, n)
+        return self.turn.get(eid, (k, n))
 
     def _colour_wave(self, t: float, rank: int, n: int) -> float:
         """How much of the wave's colour a head shows (0..1): the crest starts on the downbeat at the stage-left end
@@ -1031,7 +1048,9 @@ class LooksMixin:
             slot = self.turn.get(f["id"], (k, n))[0]
             col = _mix(cols, ((beat + phase) / 32 + pair / pairs) % 1.0) if d.par_base == "fade" else base
             acc = accent
-            if d.par_base == "sides" and float(f.get("x", 0.5)) > 0.5:  # stage right in the accent, hits in the base
+            if d.par_base == "sides" and not self.outer.get(
+                f["id"], True
+            ):  # inner pairs in the accent, hits in the base
                 col, acc = accent, base
             dim = base_level
             a = d.par_accent
@@ -1122,7 +1141,7 @@ class LooksMixin:
             step = bar // 4 if cv is not None and cv < 0.5 else bar  # little colour variety: a slower cycle
             slot = self.turn.get(f["id"], (j, nh))[0]  # a section plays as one, left and right alike
             cycle = cols[(slot + step) % len(cols)]
-            side = base if self.head_pos[j][0] <= self.stage["width_m"] / 2 else accent  # stage left | stage right
+            side = base if self.outer.get(f["id"], True) else accent  # outer pairs | inner pairs, mirrored
             wave = None  # a colour wave's crest at this head (0..1)
             if hc in ("wave", "wave_accent"):  # the base colour, the wave's colour passing through
                 wave = self._colour_wave(t, rank[f["id"]], nh)
