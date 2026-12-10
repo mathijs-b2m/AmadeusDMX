@@ -96,11 +96,17 @@ def message(addr: str, *args) -> bytes:
 
 
 ESCAPE = re.compile(r"(?:\\\d{3})+")
+UNICODE = re.compile(r"(?:\\u[0-9a-fA-F]{4})+")
 
 
 def text(s: str) -> str:
     """djay's text: ASCII, other characters as '\\123' escapes. Read as octal bytes of UTF-8 ('\\303\\251' → 'é');
-    a run that isn't UTF-8 as Latin-1, and decimal code points ('\\233' → 'é') when octal can't be."""
+    a run that isn't UTF-8 as Latin-1, and decimal code points ('\\233' → 'é') when octal can't be. Characters past
+    Latin-1 come as '\\u015e' (UTF-16, emoji as surrogate pairs): 'Tarkan - \\u015e\\u0131mar\\u0131k' → 'Şımarık'."""
+
+    def utf16(m: re.Match) -> str:
+        units = b"".join(int(m.group(0)[i + 2 : i + 6], 16).to_bytes(2, "big") for i in range(0, len(m.group(0)), 6))
+        return units.decode("utf-16-be", errors="replace")
 
     def one(m: re.Match) -> str:
         codes = [m.group(0)[i + 1 : i + 4] for i in range(0, len(m.group(0)), 4)]
@@ -112,7 +118,9 @@ def text(s: str) -> str:
                 return raw.decode("latin-1")
         return "".join(chr(int(c)) for c in codes)
 
-    return ESCAPE.sub(one, s) if "\\" in s else s
+    if "\\" not in s:
+        return s
+    return ESCAPE.sub(one, UNICODE.sub(utf16, s))
 
 
 class Clock:
