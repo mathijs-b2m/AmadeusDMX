@@ -11,10 +11,11 @@ camera. A par has no motor: it plays the run and its cells, and at the surprise 
   from the stage to the back of the room: bars at the same depth, a mirrored pair across the room, are one step). A
   build fills the ring up to the drop. Calm music (no beat to lock on) glows: a colour tide round the room, a breath
   a bar, a slow rainbow. Every note is a note (on at the beat, held, let go gently) over a bed, and colour changes
-  land on the beat. The level is the phrase's (the look's intensity), not the loudness from moment to moment, under
-  the heads (they keep their headroom), except at the peaks (a phrase at full intensity: the drops), where a note
-  lights full. An RGBW bar has no dimmer: at 55% of a saturated colour it hardly showed. A beat quicker than
-  FAST_BEAT_S plays every other beat.
+  land on the beat. Every note strikes full (timing.STRIKE), like any light asked to shine: never held under the
+  heads by rule (a rig where the uplighters outshine the heads sets their group's ceiling, `max`, by eye). The
+  phrase (the look's intensity) sets the glow and the beds between notes, not the loudness from moment to moment;
+  the beds sit higher at the peaks (a phrase at full intensity: the drops). An RGBW bar has no dimmer: at 55% of a
+  saturated colour it hardly showed. A beat quicker than FAST_BEAT_S plays every other beat.
 - **cells**: how a bar's cells play each step is the director's pick per phrase (`Decision.wall_cells`,
   director/rules.py; PATTERNS below): one light in calm phrases; in phrases that drive, a pattern along the bar. Each
   cell is its own short note started on the grid (never off it), so only part of the bar is lit at a time: it
@@ -38,16 +39,14 @@ from amadeus.director.rules import wall_cells_for
 from amadeus.director.style import BEAT_SECTIONS
 from amadeus.engine.motion import DEFAULT_MOTION, DMX_LEAD_S
 from amadeus.engine.state import State
-from amadeus.engine.timing import _ease, _release
+from amadeus.engine.timing import STRIKE, _ease, _release
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import geometry
 
 STEP_GAP_M = 0.75  # bars this close in depth are one step of the run (a mirrored pair across the room)
 HOLD_STEPS, RELEASE_STEPS = 0.5, 1.5  # a step's note: held this many steps, let go over this many
-RUN_LEVEL = 0.75  # a note at its peak: under the heads, so they keep their headroom
-PEAK_LEVEL = 1.0  # … but full in a phrase at full intensity (the drops): seen next to the heads
 PEAK_INTENSITY = 3  # a look's intensity (0..3) from which a phrase is a peak
-QUIET_LEVEL = 0.35  # a run once a bar (no beat to lock on) is softer
+BED_TOP = 0.75  # the beds under the notes outside the peaks sit this much lower (the notes themselves strike full)
 CELL_HOLD, CELL_RELEASE = 0.1, 0.4  # a cell's note in a pattern, in steps: short, so the pattern travels
 CELL_SPREAD = 0.8  # the pattern runs over the bar in this much of a step (the last cell lights here)
 LEAN_DEG = 35.0  # the surprise: leaning in this far from straight up …
@@ -222,7 +221,7 @@ class UplightsMixin:
         if k < 0 or not n:
             return 0.0
         k0 = min(bisect.bisect_left(grid, d.start - 0.02), k)  # the phrase's first step: the run starts at the stage
-        top = QUIET_LEVEL if quiet else PEAK_LEVEL if d.intensity >= PEAK_INTENSITY else RUN_LEVEL
+        top = STRIKE
         if pattern == "dark":
             return 0.0
         hold, release = (HOLD_STEPS, RELEASE_STEPS) if pattern == "whole" else (CELL_HOLD, CELL_RELEASE)
@@ -278,8 +277,8 @@ class UplightsMixin:
         n = max(self.up_n, 1)
         i, side = self.up_ring.get(eid, 0), self.up_side.get(eid, 0)
         rank, idx = self.up_rank.get(eid, 0.0), self.up_index.get(eid, 0)
-        peak = d.intensity >= PEAK_INTENSITY
-        top = PEAK_LEVEL if peak else RUN_LEVEL
+        top = STRIKE  # a note strikes full; the beds under them follow the phrase
+        glow = 1.0 if d.intensity >= PEAK_INTENSITY else BED_TOP
         nc = len(cols)
         col = lambda k: cols[k % nc]  # noqa: E731
         if play in ("tide", "breathe", "spin"):  # calm: no beat to lock on, all of them glowing
@@ -298,7 +297,7 @@ class UplightsMixin:
                 return CALM_LEVEL, tuple(p + (q - p) * w for p, q in zip(c0, c1))
             v = CALM_LEVEL  # breathe: a slow note on every downbeat, neighbours in two colours swapping each bar
             if k >= 0:
-                v = max(v, _release(t - float(bars[k]), min(top, CALM_LEVEL + 0.25), bar_s * 0.25, bar_s * 0.75))
+                v = max(v, _release(t - float(bars[k]), CALM_LEVEL + 0.25, bar_s * 0.25, bar_s * 0.75))
             return v, col(i % 2 + max(k, 0))
         b = self.beats
         k = bisect.bisect_right(b, t) - 1
@@ -318,7 +317,7 @@ class UplightsMixin:
             far = min(i, n - 1 - i) * 2 + (i > (n - 1) / 2)  # its place counted from both ends of the ring
             c = col(2) if far < lit else col(0)
             if far < lit:
-                bed = top * 0.8
+                bed = glow * 0.8
             last_bar = bisect.bisect_left(b, d.end - 0.02) - k <= 4
             for j in range(max(k0, k - 2), k + 1):
                 hit = (
@@ -337,7 +336,7 @@ class UplightsMixin:
                 continue
             q, bib = j - k0, self._beat_in_bar(j)
             hold, release, level = 0.25, 0.75, top
-            if play in GROUPS:  # the ring in groups taking turns, a group a beat, the downbeat's hardest
+            if play in GROUPS:  # the ring in groups taking turns, a group a beat
                 g, split, order = GROUPS[play]
                 g = max(min(g, n), 1)
                 mine = i * g // n if split == "block" else i % g
@@ -351,7 +350,6 @@ class UplightsMixin:
                 if mine != turn:
                     continue
                 hold, release = 0.3, 1.2
-                level = top if bib == 0 else top * 0.8
                 cj = col(mine + q // (g * 2))
             elif play == "boomtac":  # every other uplighter on the kick, the rest on the snare
                 if (i % 2) != (bib % 2):
@@ -382,7 +380,7 @@ class UplightsMixin:
         if play == "rainbow":
             w = _ease((t - float(b[k])) / (0.2 * length))
             c = tuple(x + (y - x) * w for x, y in zip(col(i + p - 1), col(i + p)))
-            bed = top * 0.6
+            bed = glow * 0.6
         elif v <= 0.0:  # between its notes: the colour it played last
             c = col(i % 2 + p // 4)
         return max(v, bed), c
@@ -406,13 +404,13 @@ class UplightsMixin:
                 if play == "run":
                     level, c = self._uplight_run(d, t, s, eid, pattern), col
                     if joe:  # the run's notes lift the light from its rest and play the accent colour
-                        k = min(level / PEAK_LEVEL, 1.0)
+                        k = min(level / STRIKE, 1.0)
                         c = tuple(a + (b - a) * k for a, b in zip(col, accent))
                 else:
                     level, c = self._uplight_play(d, t, play, eid, pattern, cols)
                 level = max(level, lean_now[s])  # leaning in: lit full
                 if joe:  # never dark: the play rides above the uplighting's rest
-                    level = JOE_LEVEL + (1.0 - JOE_LEVEL) * min(level / PEAK_LEVEL, 1.0)
+                    level = JOE_LEVEL + (1.0 - JOE_LEVEL) * min(level / STRIKE, 1.0)
                 pan, up, lean, _ = self.up_aim[eid]
                 out[eid] = State(
                     dimmer=level,
