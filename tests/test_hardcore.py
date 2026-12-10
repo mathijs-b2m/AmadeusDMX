@@ -172,8 +172,9 @@ EDM_BEFORE = {"concert60@170": 127, "concert60@195": 75, "encore60@170": 120, "e
               "showcase@170": 254, "showcase@195": 126, "small@170": 16, "small@195": 10, "zones@170": 254,
               "zones@195": 126,
               # the wedding rig (2026-12, measured when it came in, its wall pars uplighters): happy hardcore's tubes
-              # chop more than edm's at 170 (167 against 134): to tune
-              "wedding@170": 167, "wedding@195": 68}  # fmt: skip
+              # chop more than edm's at 170 (167 against 134): to tune. Since every strike is full (2026-12-10, not
+              # 0.6–0.8 on a soft kick), the tubes' notes on 170 BPM kicks swing past the counter's threshold: 182
+              "wedding@170": 182, "wedding@195": 68}  # fmt: skip
 
 
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)

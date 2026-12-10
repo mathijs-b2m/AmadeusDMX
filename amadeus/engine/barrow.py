@@ -30,7 +30,7 @@ import numpy as np
 
 from amadeus.director.style import BEAT_SECTIONS
 from amadeus.engine.motion import DEFAULT_MOTION, RIG_CLEAR_M, plan_motion
-from amadeus.engine.timing import MIN_GAP_S, _release
+from amadeus.engine.timing import MIN_GAP_S, STRIKE, _release
 from amadeus.rig import barrows
 
 SWING_DEG = (20.0, 26.0, 32.0, 36.0)  # how far a bar tilts either side of its aim, by the phrase's intensity
@@ -366,7 +366,7 @@ class BarRowMixin:
         name = self._row_line(d)
         if name == "whole":
             return None
-        times, strengths = self._note_times(trigger)
+        times, _ = self._note_times(trigger)
         lag_of = LINES[name]
         hold_max, release_max = self._hit_shape()
         release = COMET_RELEASE if name == "comet" else CELL_RELEASE
@@ -388,7 +388,6 @@ class BarRowMixin:
             dt = t - float(times[h]) - lag * max(min(SPREAD * gap, gap - MIN_GAP_S - LINE_MARGIN_S), 0.0)
             if dt < 0:
                 continue
-            level = round((0.6 + 0.4 * min(1.0, float(strengths[h]))) * 5) / 5
-            v = max(v, _release(dt, level, min(CELL_HOLD * gap, hold_max), min(release * gap, release_max)))
+            v = max(v, _release(dt, STRIKE, min(CELL_HOLD * gap, hold_max), min(release * gap, release_max)))
         glow = GLOW.get(light, 0.0)
         return glow + (1 - glow) * v
