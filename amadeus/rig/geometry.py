@@ -95,6 +95,8 @@ STATIC_AIM = {"par": (0.0, 80.0), "blinder": (0.0, 7.0), "strobe": (0.0, 8.0), "
 
 # a par hanging from a truss or bar: down over the floor in front (an uplighter's aim is up)
 HUNG_PAR_AIM = (0.0, -40.0)
+# the lights on a GigBAR standing on its stand face the dance floor, the bar tilted a little down
+STANDING_PART_AIM = (0.0, -20.0)
 
 
 def static_aim(fx: dict, kind: str) -> tuple[float, float]:
@@ -104,6 +106,8 @@ def static_aim(fx: dict, kind: str) -> tuple[float, float]:
         return tuple(fx["aim"])
     if kind == "par" and fx.get("mount") == "hang":
         return HUNG_PAR_AIM
+    if fx.get("part_of") and kind in ("par", "strobe"):
+        return STANDING_PART_AIM
     return STATIC_AIM.get(kind, (0.0, 80.0))
 
 

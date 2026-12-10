@@ -240,3 +240,71 @@ def test_a_fixtures_lens_is_set_as_its_manual_gives_it(library):
     assert fxlib.set_lens(key, 4) == []  # no zoom range any more; the light stays as it was
     phys = fxlib.get(key)["physical"]
     assert phys["beam_deg"] == 4 and "beam_deg_max" not in phys and phys["lumens"] == 2200
+
+
+# ------------------------------------------------------------------ a party bar's lights, said by hand
+
+BAR = {  # a cheap bar whose channels name no light: two heads and a par, as a converter leaves it
+    "manufacturer": "Test",
+    "model": "Bar",
+    "kind": "par",
+    "physical": {"beam_deg": 25},
+    "modes": {"17ch": [{"attr": f"channel_{n}", "default": 0} for n in range(1, 18)]},
+}
+HEAD = ["pan", "tilt", "dimmer", "red", "green", "blue"]
+
+
+def _bar(library, lights, light_of, roles):
+    (library / "test" / "bar.json").write_text(json.dumps(BAR), encoding="utf-8")
+    fxlib.library.cache_clear()
+    chans = [{"role": r, "cell": 0, "value": 0, "light": k} for r, k in zip(roles, light_of, strict=True)]
+    return mapper.apply("test/bar", "17ch", "moving_head", chans, lights=lights)
+
+
+def test_a_bar_marked_by_hand_plays_as_its_lights(library):
+    lights = [{"name": "Left head", "kind": "moving_head"}, {"name": "Right head", "kind": "moving_head"},
+              {"name": "Wash", "kind": "par"}]  # fmt: skip
+    roles = HEAD + HEAD + ["dimmer", "red", "green", "blue", "hold"]
+    assert _bar(library, lights, [1] * 6 + [2] * 6 + [3] * 4 + [0], roles) == []
+    defn = fxlib.get("test/bar")
+    got = defn["parts"]["17ch"]
+    assert [(p["name"], p["kind"]) for p in got] == [("Left head", "moving_head"), ("Right head", "moving_head"),
+                                                     ("Wash", "par")]  # fmt: skip
+    assert got[1]["channels"] == list(range(6, 12)) and defn["kind"] == "moving_head"
+    shown = mapper.describe("test/bar", "17ch")
+    assert shown["lights"] == lights and [c["light"] for c in shown["channels"]][5:8] == [1, 2, 2]
+    # back to one light: the parts go
+    assert _bar(library, [], [0] * 17, HEAD + ["hold"] * 11) == []
+    assert "parts" not in fxlib.get("test/bar") and mapper.describe("test/bar", "17ch")["lights"] == []
+
+
+def test_a_light_without_its_channels_is_said(library):
+    lights = [{"name": "Head", "kind": "moving_head"}, {"name": "Par", "kind": "par"}]
+    roles = ["pan", "dimmer", "red", "green", "blue", "tilt"] + ["hold"] * 11
+    problems = _bar(library, lights, [1, 1, 2, 2, 2, 0] + [0] * 11, roles)
+    assert any("own pan and tilt" in p for p in problems) and any("which light" in p for p in problems)
+    assert "parts" not in fxlib.get("test/bar")
+
+
+def test_like_pars_marked_as_lights_are_a_bars_cells(library):
+    lights = [{"name": f"Par {k}", "kind": "par"} for k in (1, 2, 3)]
+    roles = ["red", "green", "blue"] * 3 + ["hold"] * 8
+    assert _bar(library, lights, [1, 1, 1, 2, 2, 2, 3, 3, 3] + [0] * 8, roles) == []
+    defn = fxlib.get("test/bar")
+    assert "parts" not in defn and defn["kind"] == "par_bar"
+    assert [c.get("head") for c in defn["modes"]["17ch"][:9]] == [1, 1, 1, 2, 2, 2, 3, 3, 3]
+
+
+def test_a_converted_gigbar_saved_as_shown_keeps_its_parts(library):
+    from amadeus.library import catalog
+
+    (library / "chauvet" / "gigbar-move.json").unlink(missing_ok=True)
+    fxlib.library.cache_clear()
+    key = catalog.add("qlc:Chauvet/Chauvet-GigBAR-Move.qxf")
+    fxlib.library.cache_clear()
+    before = json.loads(json.dumps(fxlib.get(key)["parts"]))
+    shown = mapper.describe(key, "35-ch")
+    assert len(shown["lights"]) == 8
+    chans = [{k: c[k] for k in ("role", "cell", "light", "value", "attr")} for c in shown["channels"]]
+    assert mapper.apply(key, "35-ch", shown["kind"], chans, lights=shown["lights"]) == []
+    assert fxlib.get(key)["parts"] == before

@@ -6,6 +6,10 @@ shipped catalogue as their own CC BY-SA data file. This converts DMXControl 3 fi
 <functions> naming what each channel does (<dimmer>, <rgb>, <position>, <colorwheel>, <gobowheel>, …,
 dmxchannel counted from 0), several files of one device merged into one fixture with a mode per file.
 
+A party bar (a GigBAR) is sometimes a set of sub-devices instead: one file per light, each added to the bar by hand
+in DMXControl ("52 channel (01 PAR 1-2)", "… (02 DERBY 1-2)", …; "21 channel mode (Par)" with "Startadresse vom
+Control + 2"). Those are joined into the one mode they make (`_join`), its lights the fixture's parts (parts.py).
+
 Same safety rules as the QLC+ and OFL converters: channels the engine drives get an attribute, every other
 channel a quiet default (shutter open, no function). DDFs carry no fixture category, so lasers are found by
 their words (model, channel names) and stay dark; a fixture with no light the show can dim is kept dark too.
@@ -24,7 +28,7 @@ from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 
 API = "https://ddf.api.dmxc.org/v0/ddfs"
-CONVERTER_VERSION = 3
+CONVERTER_VERSION = 4
 
 COLORS = {
     **{c: c for c in ("red", "green", "blue", "white", "cyan", "magenta", "yellow")},
@@ -260,8 +264,95 @@ def parse_mode(xml: bytes | str) -> tuple[dict, _Mode]:
         "author": (info.findtext("author") or "").strip(),
         "id": (info.findtext("ddf-library-id") or "").strip(),
         "mode": root.get("mode", "") or (info.findtext("mode") or "").strip(),
+        "comment": (info.findtext("comment") or "").strip(),
     }
     return meta, m
+
+
+# a sub-device's mode: the whole fixture's channels, then which light it is ("52 channel (01 PAR 1-2)")
+SUB_MODE = re.compile(r"^\s*(\d+)\s*-?\s*(?:ch|chan|channels?|kanal|kan[äa]le)\b[^(]*\((.+)\)\s*$", re.I)
+SUB_INDEX = re.compile(r"^\s*(\d{1,2})\s+")  # "01 PAR 1-2": its place in the fixture
+SUB_RANGE = re.compile(r"\s+(\d+)\s*-\s*(\d+)\s*$|\s+(\d+)\s*$")  # "PAR 1-2": two of them; "Laser 1": one
+SUB_COPIES = re.compile(
+    r"(\d+)\s*(?:x\b|×|ger[äa]te|devices|times)", re.I
+)  # "pro Bar 2x ergänzen", "2 Geräte einfügen"
+SUB_START = re.compile(r"\+\s*(\d+)")  # "Startadresse vom Control + 2": where it starts in the fixture
+
+
+def _channel(m: _Mode, n: int) -> tuple[dict, list[dict]]:
+    """A file's channel `n` as we keep it, and its ranges ({min, max, name}: what parts.detect reads)."""
+    spec = dict(m.ch.get(n, {"attr": "unused", "default": 0}))
+    what = spec["attr"].replace("_", " ")  # ("sound strobe" + "on": a sound mode, not a light switched on)
+    caps = [{"min": lo, "max": hi, "name": f"{what} {typ} {cap}".strip()} for lo, hi, typ, cap in spec.pop("_text", [])]
+    spec.pop("_fog", None)
+    return spec, caps
+
+
+def _join(parsed: list[tuple[dict, _Mode]], names: list[str]) -> tuple[str, list[dict], list[dict] | None] | None:
+    """A fixture the DDF library keeps as sub-devices, one file per light: its one real mode (name, channels, parts),
+    None when the files are modes of their own. Only when the pieces fill the fixture's channels without a clash."""
+    if len(parsed) < 2:
+        return None
+    found = [SUB_MODE.match(n) for n in names]
+    if not all(found) or len({int(f[1]) for f in found}) != 1:
+        return None
+    total = int(found[0][1])
+    pieces = []
+    for k, ((meta, m), f) in enumerate(zip(parsed, found)):
+        label = f[2].strip()
+        index = SUB_INDEX.match(label)
+        label = label[index.end() :] if index else label
+        span = SUB_RANGE.search(label)
+        copies = 1
+        if span and span[1]:
+            copies = int(span[2]) - int(span[1]) + 1
+        if span:
+            label = label[: span.start()]
+        elif c := SUB_COPIES.search(meta["comment"]):
+            copies = int(c[1])
+        start = SUB_START.search(meta["comment"])
+        size = max([*m.ch, m.dmx_count - 1], default=-1) + 1
+        pieces.append({"label": label.strip(), "m": m, "copies": max(1, copies), "size": size,
+                       "order": int(index[1]) if index else k, "start": int(start[1]) if start else None})  # fmt: skip
+    pieces.sort(key=lambda p: p["order"])
+    if any(p["start"] is not None for p in pieces):  # placed by their start: the others at 0 (the control)
+        for p in pieces:
+            p["start"] = p["start"] or 0
+    else:  # one after another, in their order
+        at = 0
+        for p in pieces:
+            p["start"], at = at, at + p["size"] * p["copies"]
+        if at != total:
+            return None
+    chans: list[dict | None] = [None] * total
+    names_: list[str] = [""] * total
+    heads: list[int] = [0] * total  # (a copy's cell, when the bar's lights are all alike)
+    caps: list[list[dict]] = [[] for _ in range(total)]
+    for p in pieces:
+        laser = LASER_WORDS.search(p["label"])
+        for c in range(p["copies"]):
+            who = f"{p['label']} {c + 1}" if p["copies"] > 1 else p["label"]
+            for n in sorted(p["m"].ch):
+                o = p["start"] + c * p["size"] + n
+                if o >= total or chans[o] is not None:
+                    return None  # outside the fixture, or two lights on one channel: not what we thought
+                spec, rng = _channel(p["m"], n)
+                if laser:  # a converted laser is never driven: held at its off value
+                    spec = {"attr": spec["attr"]}
+                    spec["default"], _ = fxlib.off_value(
+                        spec["attr"], [(x["min"], x["name"]) for x in rng] or [(0, "")]
+                    )
+                chans[o], names_[o], caps[o] = spec, f"{who} {spec['attr'].replace('_', ' ')}", rng
+                heads[o] = c + 1 if p["copies"] > 1 else 0
+    out = [c or {"attr": "unused", "default": 0} for c in chans]
+    from amadeus.library import parts
+
+    found = parts.detect(names_, out, caps)
+    if found is None:  # like lights ("insert this first 4x"): one bar, a cell per copy
+        for o, h in enumerate(heads):
+            if h and "default" not in out[o]:
+                out[o]["head"] = h
+    return f"{total}ch", out, found
 
 
 def convert(files: list[bytes | str], modes: list[str] | None = None) -> dict:
@@ -336,6 +427,15 @@ def convert(files: list[bytes | str], modes: list[str] | None = None) -> dict:
         gobo_names = gobo_names or m.gobo_names
         for k, v in m.beam_fx.items():
             beam_fx.setdefault(k, v)
+    names = [(modes[i] if modes and i < len(modes) and modes[i] else mt["mode"]) for i, (mt, _) in enumerate(parsed)]
+    if not dark and (joined := _join(parsed, names)):  # sub-devices of one fixture (a GigBAR): its one real mode
+        name, chans, found = joined
+        out["ddf"]["joined_from"] = list(out["modes"])  # (a set made before: moved to the joined mode, rig/loader.py)
+        out["modes"] = {name: chans}
+        if found:
+            out["parts"] = {name: found}
+        elif out["kind"] == "par" and any(c.get("head") for c in chans):
+            out["kind"] = "par_bar"
     if dark:
         if kind == "smoke" and any(c["attr"] == "fog" for ch in out["modes"].values() for c in ch):
             fxlib.mark_smoke(out, haze="haz" in out["model"].lower())

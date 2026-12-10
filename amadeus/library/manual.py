@@ -9,6 +9,10 @@ and the colours of a colour wheel. A manual lists several modes: the one with th
 used (by name when two have that count) and the answer says which. Nothing is saved here: the mapper is filled,
 checked by the user and saved as usual; the chart's names and ranges are saved with it, and the gobos, the
 prism, the frost and the strobe are read from those words (beam_ranges.py, strobe.py).
+
+A party bar (a GigBAR: pars, derbies, a strobe, a laser, small moving heads on one address) is answered with its
+lights: each mode lists them (a name and a kind) and each channel says which it belongs to, so the bar is mapped as
+its lights (mapper.py, parts.from_lights) even when its chart only numbers them ("X1 Axis", "Red 1").
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import re
 
 from amadeus.library import beam_ranges, mapper
 from amadeus.library import fixtures as fxlib
+from amadeus.library.parts import LIGHT_KINDS
 
 NO_KEY = "Reading a manual needs your own OpenAI API key (Settings › Director); nothing was sent."
 NOT_READABLE = "{name} isn't a PDF or a picture (PNG, JPEG, WebP, GIF)."
@@ -59,8 +64,14 @@ CHANNEL = _obj(
         "function": {"type": "string", "enum": FUNCTIONS},
         "cell": {
             "type": "integer",
-            "description": "for a bar or a fixture with several separately controlled lights: which one this "
-            "channel belongs to (1, 2, …); 0 when it is for the whole fixture",
+            "description": "for a bar of like cells (an LED bar's 8 RGB sections): which cell this channel belongs "
+            "to (1, 2, …); 0 when it is for the whole fixture or the mode lists lights",
+        },
+        "light": {
+            "type": "integer",
+            "description": "on a fixture made of different lights (the mode's lights): which light this channel "
+            "belongs to, 1 for the mode's first light; 0 for a channel of the whole fixture (programs, sound "
+            "mode, a master dimmer, reset) and on a fixture that is one light or a bar of like cells",
         },
         "value": {
             "type": "integer",
@@ -90,7 +101,25 @@ SCHEMA = _obj(
         "type": {"type": "string", "enum": TYPES},
         "modes": {
             "type": "array",
-            "items": _obj({"name": _STR, "channels": {"type": "array", "items": CHANNEL}}),
+            "items": _obj(
+                {
+                    "name": _STR,
+                    "lights": {
+                        "type": "array",
+                        "items": _obj(
+                            {
+                                "name": {"type": "string", "description": "e.g. 'Head 1', 'Par 2', 'Derby', 'Laser'"},
+                                "kind": {"type": "string", "enum": list(LIGHT_KINDS)},
+                            }
+                        ),
+                        "description": "only for a fixture made of different lights on one DMX address (a "
+                        "GigBAR or party bar: pars, derbies, a strobe, a laser, small moving heads; a bar of "
+                        "moving heads each with its own pan and tilt): each light once, left to right; empty "
+                        "for a fixture that is one light or a bar of like cells",
+                    },
+                    "channels": {"type": "array", "items": CHANNEL},
+                }
+            ),
         },
     }
 )
@@ -111,6 +140,12 @@ PROMPT = (
     "colour-mixing fixture); auto (built-in programs, sound mode, program speed, function or mode channels); "
     "reset (reset, lamp on/off, special or control functions); other (anything else). A channel that combines "
     "dimmer and strobe is a dimmer if it mostly dims, else a shutter.\n"
+    "A party bar or 'FX bar' (a GigBAR: pars, derbies or moonflowers, a strobe, a laser, small moving heads, all on "
+    "one DMX address) is several lights: list them in the mode's lights (kinds: moving_head, par, effect for a "
+    "derby or other effect light, strobe, laser) and give each channel the light it belongs to, also when the "
+    "chart only numbers them ('X1 Axis', 'Red 1', 'Dimming 1' all belong to head 1); each moving head has its own "
+    "pan and tilt. An LED strip or ring that only runs built-in effects belongs to its light, held. A bar of like "
+    "cells (an LED bar) has no lights: number its cells instead.\n"
     "Copy DMX values exactly as printed; a table printed in percent is converted to 0–255. Never invent a mode, "
     "a channel or a range the manual doesn't give. If there is no DMX chart in it, return no modes."
 )
@@ -205,12 +240,23 @@ def _slots(c: dict) -> list[dict]:
 
 
 def chart(found: dict) -> dict:
-    """One mode of the manual as the mapper takes it: {"channels": [{"role", "attr", "cell", "value", "name",
-    "ranges"}], "wheel", "ring"}."""
-    out, used, wheel, ring = [], set(), [], []
+    """One mode of the manual as the mapper takes it: {"channels": [{"role", "attr", "cell", "light", "value",
+    "name", "ranges"}], "wheel", "ring", "lights"}. A party bar's lights each play their own roles (a pan each)."""
+    out, wheel, ring = [], [], []
+    lights = [
+        {"name": str(x.get("name") or "")[:40] or f"Light {k}", "kind": x["kind"]}
+        for k, x in enumerate(found.get("lights") or [], 1)
+        if x.get("kind") in LIGHT_KINDS
+    ]
+    if len(lights) < 2 or len(lights) != len(found.get("lights") or []):
+        lights = []
+    taken: dict[int, set] = {}
+    attrs: set = set()  # held channels' names: one each over the whole fixture
     for n, c in enumerate(found["channels"], 1):
         fn = c.get("function", OTHER)
         name = str(c.get("name") or f"Channel {n}")[:60]
+        light = min(max(int(c.get("light") or 0), 0), len(lights)) if lights else 0
+        used = taken.setdefault(light, attrs if not light else set())
         if fxlib.LASER_WORDS.search(name):  # a party light's laser (or its motor): held off, whatever the AI called
             # it (a "Red laser dimmer" read as red or as the dimmer would light the laser); the mapper's "Laser" role
             # lets the show play it
@@ -238,9 +284,10 @@ def chart(found: dict) -> dict:
                 attr = f"{HELD.get(fn) or _attr(name, n)}_{k}"
                 k += 1
             used.add(attr)
-        out.append({"role": role, "attr": attr, "cell": cell, "value": value, "name": name, "ranges": _ranges(c)})
-    guessed = _level(out, found["channels"])
-    return {"channels": out, "wheel": wheel, "ring": ring, "guessed": guessed}
+        out.append({"role": role, "attr": attr, "cell": 0 if light else cell, "light": light, "value": value,
+                    "name": name, "ranges": _ranges(c)})  # fmt: skip
+    guessed = "" if lights else _level(out, found["channels"])
+    return {"channels": out, "wheel": wheel, "ring": ring, "guessed": guessed, "lights": lights}
 
 
 LEVEL_WORDS = re.compile(r"dimm|intensit|bright|light|white|level|master", re.I)
@@ -284,6 +331,7 @@ def mapping(key: str, mode: str, answer: dict, file: str = "") -> dict:
         if old["role"] == mapper.KEEP and old["attr"] == new["attr"]:
             new = {**new, "role": mapper.KEEP}  # played as converted (a zoom with its range): left so
         old.update(new)
+    shown["lights"] = got["lights"]
     roles = {c["role"] for c in shown["channels"]}
     if {"pan", "tilt"} <= roles:
         shown["kind"] = "moving_head"
@@ -342,6 +390,7 @@ def create(answer: dict, count: int = 0, file: str = "", manufacturer: str = "",
         got["wheel"] or None,
         source=(file or "its manual") + (f" ({got['guessed']})" if got["guessed"] else ""),
         ring_slots=got["ring"] or None,
+        lights=got["lights"] or None,
     )
     if "problems" in made:
         return made

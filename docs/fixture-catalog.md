@@ -143,6 +143,41 @@ it has its own `aim` (one on the floor shines up, as an uplighter). The mapper m
 at the top as well, one that lights: a party laser goes wherever the fixture points, so aim it above the
 audience's heads.
 
+### Several lights in one: GigBARs, party bars, FX bars
+
+A GigBAR, a party bar or an "FX bar" is several lights on one DMX address: pars, derbies, a strobe, a laser, sometimes
+two small moving heads. Nothing is programmed per model. The libraries name each channel after the light it belongs
+to ("Par 1 Red", "Derby 2 Color", "Laser Strobe", "Mover 1 Pan", "Right Par: Blue"), and the converters read the lights
+from those names (`amadeus/library/parts.py`). A mode with two or more kinds of light gets `parts` in its definition:
+each light's name, kind (`par`, `effect`, `strobe`, `laser`, `moving_head`), channels and place along the bar.
+
+You add and patch it as one fixture. When a show loads, it plays as one fixture per light on the same address, each
+writing only its own channels. The pars play as pars, the derbies as effect lights (their colour macro is their colour
+wheel and its blackout their dark; they turn slowly), the strobe as a strobe and the moving heads as moving heads, each
+grouped with the same light on your other bars. The laser stays dark, as every converted laser does. A shutter whose
+first range is "Dimmer 0–100%" is that light's dimmer; a UV emitter on its own dimmer stays dark. The visualisers draw
+each light along the bar and pick and light them as one fixture. The light test, Identify, the DMX mapper and the
+calibrations still work on the whole fixture.
+
+A bar of like cells ("Red 1" … "Red 8", or "Par 1" … "Par 4" and nothing else) keeps its cells, as before. A mode whose
+channels don't say whose they are (a 3-channel auto mode) stays one fixture. An Open Fixture Library file that calls a
+fixture a laser among other lights plays its other lights only in modes that split; its laser, its program channels
+and every mode that doesn't split are held at the laser's off values.
+
+The DMXControl library keeps a few bars as sub-devices, one file per light that DMXControl users add to the bar by
+hand ("52 channel (01 PAR 1-2)", "… (02 DERBY 1-2)", …, or "Startadresse vom Control + 2"). Those are joined into
+the one mode they make, its lights split as above (Chauvet GigBAR move + ILS, Eurolite LED KLS-120 FX) or, when they're
+all alike, the bar's cells (Eurolite LED KLS-3002 Next). A set made with one of the old sub-device modes plays the
+joined mode.
+
+A bar whose channels only number their lights ("X1 Axis", "Red 1", "Dimming 1": nothing names a head) is split by
+saying its lights. **Add from Manual** and the mapper's **Import Manual** ask the AI for them: the mode's lights (a
+name and a kind each) and, per channel, the light it belongs to; each moving head gets its own pan and tilt. By hand,
+the DMX mapper's **Split into Lights** lists the lights (a name and a kind: moving head, par, derby / effect, strobe,
+laser), and each channel's **Light** picker says which it belongs to (**Whole fixture** for programs, sound mode and a
+master dimmer). Saved, they are the fixture's `parts`, played as above. Lights of one kind other than moving heads
+are a bar's cells. A converted bar shows the lights its library names gave it.
+
 ### Smoke machines and hazers
 
 A smoke machine is driven through its output channel (`"fog"`, with `"on_from"`: the first value that

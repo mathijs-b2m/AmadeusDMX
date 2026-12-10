@@ -14,6 +14,7 @@ from amadeus.engine.state import State
 from amadeus.library import fixtures as fxlib
 from amadeus.library import manual, mapper
 from amadeus.rig.importer import pdf as pdfmod
+from amadeus.rig.loader import load_rig_dict
 from amadeus.web import library as web_library
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -324,3 +325,71 @@ def test_a_gobo_or_prism_held_in_the_beam_is_saved_out_of_it(library):
     buf = bytearray(512)
     fxlib.patch(buf, rig_fx, {"h": State(dimmer=1.0, r=1.0, g=1.0, b=1.0, pan=0.5, tilt=0.5)})
     assert buf[5] == 0 and buf[8] == 0  # an open beam
+
+
+# ------------------------------------------------------------------ a party bar: its lights
+
+
+def _head(k):
+    return [
+        {**_ch(f"X{k} Axis", "pan"), "light": k}, {**_ch(f"Y{k} Axis", "tilt"), "light": k},
+        {**_ch(f"Speed {k}", "pan_tilt_speed", 0, [(0, 255, "Fast to slow")]), "light": k},
+        {**_ch(f"Dimming {k}", "dimmer"), "light": k},
+        {**_ch(f"Strobe {k}", "shutter", 0, [(0, 0, "No strobe"), (1, 255, "Slow to fast strobe")]), "light": k},
+        *({**_ch(f"{c} {k}", c.lower()), "light": k} for c in ("Red", "Green", "Blue", "White")),
+        {**_ch(f"Laser {k}", "other"), "light": k},
+        {**_ch(f"Light Strip {k}", "auto", 0, [(0, 0, "None"), (1, 255, "Strip effect")]), "light": k},
+    ]  # fmt: skip
+
+
+BAR = {
+    "manufacturer": "Vali",
+    "model": "DJ Bar Light",
+    "type": "bar",
+    "modes": [
+        {
+            "name": "52 channel",
+            "lights": [{"name": f"Head {k}", "kind": "moving_head"} for k in (1, 2, 3, 4)]
+            + [{"name": "Par 1", "kind": "par"}, {"name": "Par 2", "kind": "par"}],
+            "channels": [c for k in (1, 2, 3, 4) for c in _head(k)]
+            + [{**_ch("Par Light Dimming", "dimmer"), "light": 0}]
+            + [{**_ch(f"Par {p} {c}", c.lower()), "light": 4 + p} for p in (1, 2) for c in ("Red", "Green", "Blue")]
+            + [{**_ch("Macro", "auto", 0, [(0, 49, "None"), (50, 255, "Auto")]), "light": 0}],
+        }
+    ],
+}
+
+
+def test_a_party_bar_from_its_manual_plays_as_its_lights(library):
+    """A chart that only numbers its heads ("X1 Axis", "Red 1"): the AI says whose each channel is, and the bar
+    is made as four moving heads and two pars on one address, each head with its own pan and tilt."""
+    made = manual.create(BAR, 0, "vali.pdf")
+    assert "key" in made, made
+    defn = fxlib.get(made["key"])
+    got = defn["parts"][made["mode"]]
+    assert [p["name"] for p in got] == ["Head 1", "Head 2", "Head 3", "Head 4", "Par 1", "Par 2"]
+    assert [p["kind"] for p in got] == ["moving_head"] * 4 + ["par"] * 2
+    chans = defn["modes"][made["mode"]]
+    for p in got[:4]:
+        assert {"pan", "tilt", "dimmer", "red"} <= {
+            chans[o]["attr"] for o in p["channels"] if "default" not in chans[o]
+        }
+    shown = mapper.describe(made["key"], made["mode"])
+    assert len(shown["lights"]) == 6 and shown["channels"][13]["light"] == 2  # (Y2 Axis)
+    vali = {"id": "vali", "fixture": made["key"], "mode": made["mode"], "universe": 1, "address": 1, "x": 0.5}
+    rig = load_rig_dict({"stage": {"width_m": 6}, "fixtures": [vali]})
+    assert sum(fxlib.get(f["fixture"])["kind"] == "moving_head" for f in rig["fixtures"]) == 4
+
+
+def test_the_mapper_takes_a_party_bars_lights_from_its_manual(library):
+    """Import Manual on a fixture mapped as one head before: the mapper is filled with the lights; saved, the bar
+    plays as them."""
+    made = manual.create({**BAR, "modes": [{**BAR["modes"][0], "lights": []}]}, 0, "vali.pdf")
+    assert "parts" not in fxlib.get(made["key"])  # (read without its lights: one fixture)
+    shown = manual.mapping(made["key"], made["mode"], BAR, "vali.pdf")
+    assert [x["kind"] for x in shown["lights"]].count("moving_head") == 4
+    chans = [{k: c[k] for k in ("role", "cell", "light", "value", "attr")} for c in shown["channels"]]
+    chart = [{"name": c["name"], "ranges": c["ranges"]} for c in shown["channels"]]
+    assert mapper.apply(shown["key"], shown["mode"], shown["kind"], chans, None, lights=shown["lights"],
+                        manual={"file": "vali.pdf", "channels": chart}) == []  # fmt: skip
+    assert len(fxlib.get(made["key"])["parts"][made["mode"]]) == 6

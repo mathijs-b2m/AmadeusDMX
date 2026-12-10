@@ -63,7 +63,9 @@ def element_info(rig: dict, e: dict, real=None) -> dict:
         "truss": fx.get("truss"),
         "size": [round(v / 1000, 3) for v in defn["physical"].get("size_mm", [])] or None,
     }
-    if "offset_m" in e:
+    if e.get("part_of"):  # one light of a fixture made of several (a GigBAR's par, derby, mover…)
+        info["part_of"] = e["part_of"]
+    elif "offset_m" in e:
         info["cells"] = len(fxlib.heads(defn, fx["mode"]))
         info["length"] = round(fxlib.bar_length_m(fx, defn), 3)
     if e.get("upright"):  # a standing tube: its cells stacked from its base (geometry.position)

@@ -74,7 +74,7 @@ struct MeshBuilder {
 
 /// The rig's fixtures as models.
 final class FixtureModels {
-    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, tube, par, effect, strobe, blinder, laser, smoke }
+    enum Shape { case beamHead, spotHead, washHead, beeHead, movingBar, curveBar, parBar, tube, par, effect, strobe, blinder, laser, smoke, gigBar }
 
     // a party effect light (magic ball, derby, moonflower): a box on a U bracket, the dome lens in the middle of its
     // front, LED windows either side and the laser holes under the dome; one shape for the thousands of models
@@ -93,6 +93,7 @@ final class FixtureModels {
         var selected: Bool
         var hovered = false
         var onStand = false        // standing in the air, not on a truss: it has its own tripod stand
+        var shrink: Float = 1      // a light on a GigBAR: drawn this much smaller round its mounting point (heads: scale)
     }
 
     static let bodyColor: SIMD3<Float> = [0.075, 0.078, 0.088]
@@ -111,10 +112,22 @@ final class FixtureModels {
     init(fixtures: [FixtureInfo], selected: Set<String>) {
         positions = fixtures.map { SIMD3<Float>(Float($0.pos.x), Float($0.pos.y), Float($0.pos.z)) }
         var groups: [String: [Int]] = [:], order: [String] = []
+        // the lights of a fixture made of several (a GigBAR): one model each, one stand under the bar (the light
+        // nearest its middle carries it), picked and lit as the bar
+        var bars: [String: [Int]] = [:]
         for (i, f) in fixtures.enumerated() {
             let k = f.fixture ?? f.id
             if groups[k] == nil { order.append(k) }
             groups[k, default: []].append(i)
+            if let bar = f.partOf { bars[bar, default: []].append(i) }
+        }
+        // how much room each light of a bar has: the closest two along it (a GigBAR's lights sit ~11 cm apart)
+        var room: [String: Float] = [:]
+        for (bar, idx) in bars {
+            let pts = idx.map { positions[$0] }
+            var gap: Float = 0.4
+            for a in pts.indices { for b in pts.indices where b > a { gap = min(gap, max(0.06, simd_length(pts[a] - pts[b]))) } }
+            room[bar] = gap * 0.95
         }
         for k in order {
             let idx = groups[k]!, f = fixtures[idx[0]]
@@ -147,14 +160,48 @@ final class FixtureModels {
             }
             if shape == .laser { up = simd_normalize(SIMD3(0, 1, 0.15)) }
             if shape == .tube && idx.count == 1 && !hang { across = [0, 0, 1] }   // a one-cell tube stands upright too
-            let scale = Self.isHead(shape) ? Self.headScale(f) : 1
+            var scale = Self.isHead(shape) ? Self.headScale(f) : 1
+            var shrink: Float = 1
+            if let bar = f.partOf, let w = room[bar] {   // a light on a bar: as wide as its room along it
+                if Self.isHead(shape) { scale = min(1, w / 0.44) } else { shrink = min(1, w / Self.effectSize.x) }
+            }
             let length = Float(f.length ?? Double(size?.x ?? 1))
             // (an upright tube stands on its own base)
             let stand = f.mount == "stand" && f.truss == nil && p.z > 0.6 && !(shape == .tube && abs(across.z) > 0.9)
+                && f.partOf == nil
+            let sel = f.partOf ?? k
             units.append(Unit(id: k, shape: shape, idx: idx, p: p, up: up, across: across, length: length, scale: scale,
-                              size: size, selected: selected.contains("fixture:\(k)"), hovered: selected.contains("hover:fixture:\(k)"),
-                              onStand: stand))
+                              size: size, selected: selected.contains("fixture:\(sel)"), hovered: selected.contains("hover:fixture:\(sel)"),
+                              onStand: stand, shrink: shrink))
         }
+        for (bar, idx) in bars.sorted(by: { $0.key < $1.key }) {
+            units.append(Self.gigBar(bar, idx, fixtures, positions, selected, room: room[bar] ?? 0.4))
+        }
+    }
+
+    /// The bar a GigBAR's lights sit on: a black rail under them (over them, hung), a little longer than they reach,
+    /// on its own T-bar stand when it stands in the air. No elements of its own: its lights are their own models.
+    /// `scale`: the rail's drop under the lights' mounting point, past the lowest of them (by their `room`).
+    private static func gigBar(_ bar: String, _ idx: [Int], _ fixtures: [FixtureInfo], _ positions: [SIMD3<Float>],
+                               _ selected: Set<String>, room: Float) -> Unit {
+        let f = fixtures[idx[0]], pts = idx.map { positions[$0] }
+        let p = pts.reduce(.zero, +) / Float(pts.count)
+        let r = Float(f.rot) * .pi / 180
+        var across = SIMD3<Float>(cos(r), sin(r), 0)
+        let far = pts.max { simd_length($0 - p) < simd_length($1 - p) } ?? p
+        if simd_length(far - p) > 0.05 { across = simd_normalize(SIMD3(far.x - p.x, far.y - p.y, 0)) }
+        let reach = pts.map { abs(simd_dot($0 - p, across)) }.max() ?? 0
+        let up = SIMD3<Float>(0, 0, f.mount == "hang" ? -1 : 1)
+        return Unit(id: "bar:\(bar)", shape: .gigBar, idx: [], p: p, up: up, across: across, length: 2 * reach + room * 1.4,
+                    scale: min(1, room / effectSize.x) * 0.28 + 0.035, size: nil, selected: selected.contains("fixture:\(bar)"),
+                    hovered: selected.contains("hover:fixture:\(bar)"),
+                    onStand: f.mount == "stand" && f.truss == nil && p.z > 0.6)
+    }
+
+    /// A light on a GigBAR drawn smaller: what it added to the mesh pulled in round its mounting point.
+    private static func shrink(_ m: inout MeshBuilder, from start: Int, _ u: Unit) {
+        guard u.shrink < 1 else { return }
+        for k in start..<m.v.count { m.v[k].pos = u.p + (m.v[k].pos - u.p) * u.shrink }
     }
 
     static func isHead(_ s: Shape) -> Bool { [.beamHead, .spotHead, .washHead, .beeHead].contains(s) }
@@ -221,12 +268,15 @@ final class FixtureModels {
     func addStatic(into m: inout MeshBuilder) {
         for u in units {
             let col = u.selected ? Self.pick : u.hovered ? Self.lit : Self.bodyColor, em: Float = u.selected ? 0.7 : u.hovered ? 0.3 : 0
+            let start = m.v.count
+            defer { Self.shrink(&m, from: start, u) }
             if u.onStand {  // its own stand, under the fixture's lowest point
                 let bottom: Float
                 switch u.shape {
                 case .beamHead, .spotHead, .washHead, .beeHead: bottom = u.p.z - (headGeometry(u).armLen + 0.12 * u.scale)
                 case .movingBar, .curveBar: bottom = u.p.z - 0.25
                 case .tube: bottom = u.p.z - 0.05
+                case .gigBar: bottom = u.p.z - u.scale - 0.03
                 default: bottom = u.p.z - 0.2
                 }
                 tripod(&m, at: u.p, top: bottom, u.selected ? Self.pick : u.hovered ? Self.lit : Self.standColor, em: em)
@@ -302,6 +352,16 @@ final class FixtureModels {
                 m.box(c, b, [s.x, s.z, s.y], col, emissive: em)
                 m.cylinder(u.p + SIMD3(0, 0, s.z / 2 - 0.12) + u.up * 0.02, u.up, radius: min(0.045, s.x * 0.15), length: 0.06,
                            col * 1.4, emissive: em)
+            case .gigBar:
+                // the rail and its end caps under the lights
+                let b = Basis.along(u.up, hint: u.across), rail = u.p - u.up * u.scale
+                m.box(rail, b, [u.length, 0.06, 0.05], col, emissive: em)
+                for e: Float in [-1, 1] {
+                    m.box(rail + u.across * (u.length / 2) * e, b, [0.02, 0.07, 0.06], col * 1.3, emissive: em)
+                }
+                if u.onStand {   // the T-bar's sleeve where the stand's post meets the rail
+                    m.box(rail - u.up * 0.045, b, [0.12, 0.07, 0.04], col * 1.2, emissive: em)
+                }
             case .laser:
                 let b = Basis.along(u.up, hint: [1, 0, 0])
                 m.box(u.p - u.up * 0.12, b, [0.24, 0.12, 0.24], col * 0.9, emissive: em)
@@ -350,6 +410,8 @@ final class FixtureModels {
         m.v.reserveCapacity(units.count * 400)
         for u in units {
             let col = u.selected ? Self.pick : u.hovered ? Self.lit : Self.yokeColor, em: Float = u.selected ? 0.7 : u.hovered ? 0.3 : 0
+            let start = m.v.count
+            defer { Self.shrink(&m, from: start, u) }
             let hl = u.idx.contains { highlight.contains(fixtures[$0].id) }
             switch u.shape {
             case .beamHead, .spotHead, .washHead, .beeHead:
@@ -492,6 +554,7 @@ final class FixtureModels {
                     m.cylinder(c - u.up * 0.01, u.up, radius: 0.09, length: 0.02, Self.bodyColor * 1.5, caps: false)
                     lens(&m, c, u.up, 0.08, dim, warm, glow: 1.8)
                 }
+            case .gigBar: break   // its lights are their own models
             case .laser:
                 let (dim, lc) = light(u.idx[0], frame, hl)
                 lens(&m, u.p + u.up * 0.002, u.up, 0.025, dim, lc, glow: 3)

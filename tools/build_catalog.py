@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from amadeus.library import ddf, ofl, qlc, shadow  # noqa: E402
+from amadeus.library import ddf, ofl, parts, qlc, shadow  # noqa: E402
 
 
 def build_qlc(refresh: bool) -> int:
@@ -35,7 +35,10 @@ def build_qlc(refresh: bool) -> int:
     ).stdout.split()
     out = {}
     for item in qlc.index():
-        out[item["key"]] = {"index": item, "defn": qlc.convert(item["key"].removeprefix("qlc:"))}
+        defn = qlc.convert(item["key"].removeprefix("qlc:"))
+        if lights := parts.summary(defn):  # several lights on a bar: listed as an FX bar (catalog._typed)
+            item["lights"] = lights
+        out[item["key"]] = {"index": item, "defn": defn}
     upstream = {"repo": qlc.REPO_URL, "commit": commit[0], "date": commit[1], "license": "Apache-2.0"}
     shadow.write("qlc", upstream, qlc.CONVERTER_VERSION, out)
     return len(out)
@@ -49,7 +52,10 @@ def build_ofl(refresh: bool) -> int:
     ofl.INDEX.unlink(missing_ok=True)
     out = {}
     for item in ofl.index():
-        out[item["key"]] = {"index": item, "defn": ofl.convert(*item["key"].removeprefix("ofl:").split("/", 1))}
+        defn = ofl.convert(*item["key"].removeprefix("ofl:").split("/", 1))
+        if lights := parts.summary(defn):
+            item["lights"] = lights
+        out[item["key"]] = {"index": item, "defn": defn}
     fetched = time.strftime("%Y-%m-%d", time.gmtime((ofl.OFL_DIR / "fixtures").stat().st_mtime))
     upstream = {"url": "https://open-fixture-library.org", "fetched": fetched, "license": "MIT"}
     shadow.write("ofl", upstream, ofl.CONVERTER_VERSION, out)
@@ -79,6 +85,8 @@ def build_ddf(refresh: bool) -> int:
             "kind": defn["kind"],
             "modes": {m: len(c) for m, c in defn["modes"].items()},
         }
+        if lights := parts.summary(defn):  # sub-devices joined into one bar (ddf._join): listed as an FX bar
+            index["lights"] = lights
         out[key] = {"index": index, "defn": defn}
     upstream = {
         "url": "https://ddf-library.dmxcontrol.de",

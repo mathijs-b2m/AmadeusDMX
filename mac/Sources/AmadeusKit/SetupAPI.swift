@@ -824,6 +824,7 @@ public struct FixtureMapping: Decodable, Sendable {
         public var attr: String
         public var role: String          // a Role's role, "hold" (held at value) or "keep" (as converted)
         public var cell: Int             // 0: the whole fixture
+        public var light: Int?           // a party bar's light it belongs to: 1… into `lights`; 0 or nil the whole fixture
         public var value: Int
         public var name: String
         public var ranges: [Range]
@@ -876,9 +877,20 @@ public struct FixtureMapping: Decodable, Sendable {
         public var modes: [Mode]
     }
     public var manual: Manual?
+    /// A party bar's lights (a GigBAR: pars, derbies, a strobe, a laser, small moving heads on one address), said
+    /// here or read from its manual: each channel's `light` says which it belongs to. Saved as the fixture's parts
+    /// (amadeus/library/parts.py from_lights): the show plays each as what it is. Empty: it is one light.
+    public struct Light: Codable, Sendable, Hashable {
+        public var name: String
+        public var kind: String          // moving_head, par, effect, strobe, laser (lightKinds)
+        public init(name: String, kind: String) { self.name = name; self.kind = kind }
+    }
+    public var lights: [Light]
+    public var lightKinds: [String: String]
 
     enum CodingKeys: String, CodingKey {
         case key, name, mode, kind, kinds, roles, channels, plays, mapped, refusal, made, checked, check, wheel, ring, manual
+        case lights, lightKinds = "light_kinds"
     }
 
     public init(from decoder: Decoder) throws {
@@ -899,14 +911,37 @@ public struct FixtureMapping: Decodable, Sendable {
         wheel = try c.decodeIfPresent([Slot].self, forKey: .wheel) ?? []
         ring = try c.decodeIfPresent([Slot].self, forKey: .ring) ?? []
         manual = try c.decodeIfPresent(Manual.self, forKey: .manual)
+        lights = try c.decodeIfPresent([Light].self, forKey: .lights) ?? []
+        lightKinds = try c.decodeIfPresent([String: String].self, forKey: .lightKinds)
+            ?? ["moving_head": "Moving head", "par": "Par", "effect": "Derby / effect", "strobe": "Strobe", "laser": "Laser"]
+    }
+
+    /// The name a light is shown by in the channels' Light picker.
+    public func lightName(_ k: Int) -> String {
+        guard k >= 1, k <= lights.count else { return "Whole fixture" }
+        let n = lights[k - 1].name.trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "Light \(k)" : n
+    }
+
+    /// A light removed: its channels go to the whole fixture, the later lights move up one.
+    public mutating func removeLight(_ k: Int) {
+        guard k >= 1, k <= lights.count else { return }
+        lights.remove(at: k - 1)
+        for i in channels.indices {
+            let l = channels[i].light ?? 0
+            channels[i].light = l == k ? 0 : l > k ? l - 1 : l
+        }
     }
 
     /// What saving sends (POST /api/fixture/map). `checked`: every channel was checked on the fixture; `wheel`,
     /// `ring`: the colour wheel's or the ring's colours were named. A mapping read from a manual sends the wheel
     /// and the chart's names and ranges along: the gobos, the prism and the strobe are read from those.
     public func saveBody(checked: Bool = false, wheel: Bool = false, ring: Bool = false) -> [String: Any] {
-        let chans = channels.map { ["role": $0.role, "cell": $0.cell, "value": $0.value, "attr": $0.attr] as [String: Any] }
-        var body: [String: Any] = ["key": key, "mode": mode, "kind": kind, "channels": chans, "checked": checked]
+        let chans = channels.map {
+            ["role": $0.role, "cell": $0.cell, "light": $0.light ?? 0, "value": $0.value, "attr": $0.attr] as [String: Any]
+        }
+        var body: [String: Any] = ["key": key, "mode": mode, "kind": kind, "channels": chans, "checked": checked,
+                                   "lights": lights.map { ["name": $0.name, "kind": $0.kind] }]
         if checked || wheel || manual != nil, channels.contains(where: { $0.role == "color_wheel" }), !self.wheel.isEmpty {
             body["wheel"] = self.wheel.map { ["name": $0.name, "from": $0.from, "to": $0.to, "rgb": $0.rgb] as [String: Any] }
         }

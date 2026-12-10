@@ -1276,7 +1276,7 @@ class LooksMixin:
             model = {f["id"]: f["fixture"] for f in self.rig["fixtures"]}
             kinds: dict[str, list[str]] = {}
             for e in self.rig["elements"]:
-                if "offset_m" in e and e["kind"] in ("par", "head") and not e.get("uplight"):
+                if "offset_m" in e and e["kind"] in ("par", "head") and not e.get("uplight") and not e.get("part_of"):
                     kinds.setdefault(model.get(e["fixture"], e["fixture"]), []).append(e["id"])
             cells: list[str] = []
             for ids in sorted(kinds.values(), key=len, reverse=True):

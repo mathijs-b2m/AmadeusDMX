@@ -323,7 +323,7 @@ public sealed class PlaceholderStage : IEditorStage
         // fixtures: a dot (a bar along its length), its front marked
         foreach (var f in inp.Fixtures)
         {
-            var id = f.Fixture ?? f.Id;
+            var id = f.PartOf ?? f.Fixture ?? f.Id;  // (a GigBAR's lights are picked as the bar)
             bool on = sel.Contains($"fixture:{id}"), hov = sel.Contains($"hover:fixture:{id}");
             var color = on ? accent : hov ? Tint.White : f.Kind switch
             {

@@ -602,10 +602,11 @@ public sealed class SetupAPI
     /// the wheel and the chart's names and ranges along: the gobos, the prism and the strobe are read from those.
     internal static Dictionary<string, object?> MappingBody(FixtureMapping m, bool @checked, bool wheel, bool ring = false)
     {
-        var chans = m.Channels.Select(c => new { role = c.Role, cell = c.Cell, value = c.Value, attr = c.Attr }).ToList();
+        var chans = m.Channels.Select(c => new { role = c.Role, cell = c.Cell, light = c.Light, value = c.Value, attr = c.Attr }).ToList();
         var body = new Dictionary<string, object?>
         {
             ["key"] = m.Key, ["mode"] = m.Mode, ["kind"] = m.Kind, ["channels"] = chans, ["checked"] = @checked,
+            ["lights"] = m.Lights.Select(l => new { name = l.Name, kind = l.Kind }).ToList(),
         };
         var read = m.Manual is not null;
         if ((@checked || wheel || read) && m.Channels.Any(c => c.Role == "color_wheel") && m.Wheel.Count > 0)
@@ -869,6 +870,7 @@ public sealed record FixtureMapping
         public string Attr { get; init; } = "";
         public string Role { get; init; } = "";    // a Role's role, "hold" (held at value) or "keep" (as converted)
         public int Cell { get; init; }             // 0: the whole fixture
+        public int Light { get; init; }            // a party bar's light it belongs to: 1… into Lights; 0 the whole fixture
         public int Value { get; init; }
         public string Name { get; init; } = "";
         public IReadOnlyList<Range> Ranges { get; init; } = [];
@@ -889,7 +891,8 @@ public sealed record FixtureMapping
         public static Channel From(JsonElement c) => new()
         {
             N = J.Req(c, "n", J.Int), Attr = J.Req(c, "attr", J.String), Role = J.Req(c, "role", J.String),
-            Cell = J.Req(c, "cell", J.Int), Value = J.Req(c, "value", J.Int), Name = J.Req(c, "name", J.String),
+            Cell = J.Req(c, "cell", J.Int), Light = J.Val(c, "light", J.Int) ?? 0, Value = J.Req(c, "value", J.Int),
+            Name = J.Req(c, "name", J.String),
             Ranges = J.Req(c, "ranges", J.ArrayOf(Range.From)),
         };
     }
@@ -925,6 +928,40 @@ public sealed record FixtureMapping
 
     public ManualSource? Manual { get; init; }
 
+    /// A party bar's lights (a GigBAR: pars, derbies, a strobe, a laser, small moving heads on one address), said
+    /// here or read from its manual: each channel's Light says which it belongs to. Saved as the fixture's parts
+    /// (amadeus/library/parts.py from_lights): the show plays each as what it is. Empty: it is one light.
+    public sealed record LightPart(string Name, string Kind)   // "light" in the file
+    {
+        public static LightPart From(JsonElement c) => new(J.Req(c, "name", J.String), J.Req(c, "kind", J.String));
+    }
+
+    public IReadOnlyList<LightPart> Lights { get; init; } = [];
+    public IReadOnlyDictionary<string, string> LightKinds { get; init; } = DefaultLightKinds;
+
+    public static readonly IReadOnlyDictionary<string, string> DefaultLightKinds = new Dictionary<string, string>
+    {
+        ["moving_head"] = "Moving head", ["par"] = "Par", ["effect"] = "Derby / effect", ["strobe"] = "Strobe", ["laser"] = "Laser",
+    };
+
+    /// The name a light is shown by in the channels' Light picker.
+    public string LightName(int k)
+    {
+        if (k < 1 || k > Lights.Count) return Strings.L("Whole fixture");
+        var n = Lights[k - 1].Name.Trim();
+        return n.Length == 0 ? Strings.L("Light") + $" {k}" : n;
+    }
+
+    /// A light removed: its channels go to the whole fixture, the later lights move up one.
+    public FixtureMapping WithoutLight(int k)
+    {
+        if (k < 1 || k > Lights.Count) return this;
+        var lights = Lights.ToList();
+        lights.RemoveAt(k - 1);
+        var chans = Channels.Select(c => c with { Light = c.Light == k ? 0 : c.Light > k ? c.Light - 1 : c.Light }).ToList();
+        return this with { Lights = lights, Channels = chans };
+    }
+
     public static FixtureMapping From(JsonElement c) => new()
     {
         Key = J.Req(c, "key", J.String), Name = J.Req(c, "name", J.String), Mode = J.Req(c, "mode", J.String),
@@ -935,6 +972,8 @@ public sealed record FixtureMapping
         Check = J.Ref(c, "check", J.ArrayOf(Answer.From)) ?? [], Wheel = J.Ref(c, "wheel", J.ArrayOf(Slot.Decode)) ?? [],
         Ring = J.Ref(c, "ring", J.ArrayOf(Slot.Decode)) ?? [],
         Manual = J.Ref(c, "manual", ManualSource.From),
+        Lights = J.Ref(c, "lights", J.ArrayOf(LightPart.From)) ?? [],
+        LightKinds = J.Ref(c, "light_kinds", J.DictOf(J.String)) ?? DefaultLightKinds,
     };
 
     /// The values sent while channel `probe` is checked at `value`: the others hold the light on and the head in

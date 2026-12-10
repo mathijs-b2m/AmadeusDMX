@@ -31,7 +31,15 @@ def test_lasers_stay_dark_and_smoke_machines_only_fire_their_output():
     seen = {"laser": 0, "smoke": 0, "driven smoke": 0}
     for key, idx, d in entries():
         cats = set(idx.get("categories", [])) | {idx.get("type", ""), idx.get("kind", "")}  # DDF: no categories
-        if cats & {"laser", "Laser"}:
+        if cats & {"laser", "Laser"} and d.get("parts"):  # a laser among other lights (a GigBAR): its laser held off
+            for mode, chans in d["modes"].items():
+                found = d["parts"].get(mode)
+                if not found:  # a mode that didn't split: dark
+                    assert all("default" in c for c in chans), (key, mode)
+                for p in found or []:
+                    if p["kind"] == "laser":
+                        assert set(p["channels"]) <= {o for o, _ in p.get("hold", [])}, (key, mode)
+        elif cats & {"laser", "Laser"}:
             assert d["kind"] == "laser" and fxlib.inert(d), key
             seen["laser"] += 1
         elif cats & {"smoke", "Smoke", "Hazer"}:

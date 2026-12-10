@@ -560,7 +560,7 @@ private struct GroupHeader: View {
     var body: some View {
         let d = group.definition
         HStack {
-            Image(systemName: FixtureIcon.symbol(d?.look)).foregroundStyle(.tint)
+            Image(systemName: FixtureIcon.symbol(d?.iconLook)).foregroundStyle(.tint)
             Text("\(group.fixtures.count)× \(d?.name ?? group.key)").font(.headline)
             if let f = group.fixtures.first {
                 Text("\(f.mode) · \(d?.channels(f.mode) ?? 0) ch").font(.caption).foregroundStyle(.secondary)
@@ -651,6 +651,7 @@ enum FixtureIcon {
         case "moving_head": "light.overhead.right"
         case "moving_bar", "par_bar": "light.strip.2"
         case "tube": "capsule.portrait"   // an LED tube (FixtureDefinition.look)
+        case "multi": "rectangle.split.3x1"   // several lights on a bar: a GigBAR (FixtureDefinition.iconLook)
         case "effect": "circle.hexagongrid"
         case "laser": "rays"
         case "strobe": "bolt"

@@ -225,8 +225,9 @@ DOWN_LOWEST_DEG = -88.0  # a tilt wave played down stays this side of straight d
 RIG_CLEAR_M = 0.5  # a beam passing this close by another head shines into it
 
 
-STAGE_FRONT_M = 1.0  # the stage aim (back at the DJ) only from a standing head at least this far in front of the DJ:
-# from beside or behind them it lights nothing but the floor and the wall behind the booth; it frames them going up
+STAGE_FRONT_M = 2.5  # the stage aim (back at the DJ) only from a standing head at least this far in front of the DJ:
+# from beside or behind them it lights nothing but the floor and the wall behind the booth; it frames them going up.
+# (Not 1 m: GigBARs on stands at the front of a small stage, 1.7 m before the DJ, turned round and froze on the wall.)
 
 
 LOW_HEAD_M = 1.0  # heads below this over what they stand on (the floor, the deck) aim up and over the crowd

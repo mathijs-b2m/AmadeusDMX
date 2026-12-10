@@ -22,7 +22,7 @@ AMPLITUDES = [20, 40, 60, 90, 120]  # degrees, full swing (end to end)
 
 
 def run(show, fixture_id: str, axis: str = "tilt"):
-    rig = load_rig(show)
+    rig = load_rig(show, parts=False)  # (works on the set's fixture by its id: kept whole)
     fixtures = {f["id"]: f for f in rig["fixtures"]}
     if fixture_id not in fixtures:
         raise SystemExit(f"No fixture '{fixture_id}' in the rig. Fixtures: {', '.join(fixtures)}")

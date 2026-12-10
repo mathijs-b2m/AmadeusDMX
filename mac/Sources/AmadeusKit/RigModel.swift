@@ -364,9 +364,41 @@ public struct FixtureDefinition: Decodable, Sendable {
     public var warning: String?
     /// Made here from a common layout and not yet checked channel by channel on the fixture.
     public var needsCheck: Bool
+    /// The lights a fixture is made of, per mode (a GigBAR: pars, derbies, a laser, a strobe, moving heads), as the
+    /// converters read them from the channel names (amadeus/library/parts.py). Empty: it is one light.
+    public var parts: [String: [Part]]
+
+    public struct Part: Decodable, Sendable {
+        public var name: String
+        public var kind: String        // par | effect | strobe | laser | moving_head
+        public var at: Double          // its place along the bar, from the middle (-0.5…0.5)
+        enum CodingKeys: String, CodingKey { case name, kind, at }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? "part"
+            kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "par"
+            at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
+        }
+        /// Its id after the set fixture's: "gig/par-1" (parts.py slug).
+        public var slug: String {
+            let s = name.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            return s.isEmpty ? "part" : s
+        }
+        public var elementKind: FixtureKind {
+            switch kind {
+            case "moving_head": .head
+            case "laser": .laser
+            case "strobe": .strobe
+            default: .par
+            }
+        }
+        /// How it is drawn: an effect light (a derby) as a box with a dome, the rest as their kind.
+        public var look: String { kind == "effect" ? "effect" : kind }
+    }
 
     struct Made: Decodable { var checked: Bool? }
-    enum CodingKeys: String, CodingKey { case manufacturer, model, kind, physical, modes, inert, warning, laser, made }
+    enum CodingKeys: String, CodingKey { case manufacturer, model, kind, physical, modes, inert, warning, laser, made, parts }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -377,6 +409,7 @@ public struct FixtureDefinition: Decodable, Sendable {
         modes = (try? c.decodeIfPresent([String: [[String: JSONValue]]].self, forKey: .modes)) ?? [:]
         warning = try c.decodeIfPresent(String.self, forKey: .warning)
         needsCheck = (try? c.decodeIfPresent(Made.self, forKey: .made)).flatMap { $0 }.map { !($0.checked ?? false) } ?? false
+        parts = (try? c.decodeIfPresent([String: [Part]].self, forKey: .parts)) ?? [:]
         let reason = try c.decodeIfPresent(String.self, forKey: .inert) ?? ""
         inert = !reason.isEmpty ? reason
             : kind == "smoke" && !modes.values.joined().contains(where: { $0["attr"]?.string == "fog" })
@@ -437,6 +470,8 @@ public struct FixtureDefinition: Decodable, Sendable {
     }
     /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
     public var look: String { isTube ? "tube" : isEffectLight ? "effect" : kind }
+    /// Its icon: "multi" for a fixture made of several lights (a GigBAR), else its look.
+    public var iconLook: String { parts.values.contains { !$0.isEmpty } ? "multi" : look }
     /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
     public var barLength: Double {
         if isTube, let s = physical?.sizeMM, s.count == 3, let m = s.max(), m > 0 { return m / 1000 }
@@ -733,6 +768,27 @@ public enum RigElements {
             let r = f.rotDeg * .pi / 180
             // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
             let upright = f.mount != "hang" && def?.isTube == true
+            if let parts = def?.parts[f.mode], !parts.isEmpty, let def {   // a GigBAR: one element per light on it
+                for part in parts {
+                    let off = part.at * length
+                    var info = FixtureInfo(id: "\(f.id)/\(part.slug)", kind: part.elementKind, label: "\(def.name) \(part.name)",
+                                           pos: base + SIMD3(off * cos(r), off * sin(r), 0), mount: f.mount,
+                                           beamDeg: part.kind == "effect" ? max(def.physical?.beamDeg ?? 25, 40) : def.physical?.beamDeg ?? 25)
+                    info.fixture = info.id
+                    info.partOf = f.id
+                    info.body = part.look
+                    info.rot = f.rotDeg
+                    info.truss = f.truss
+                    if info.kind == .head { info.up = f.up; info.flux = BeamLight.flux(lumens: nil) }
+                    if info.kind == .par || info.kind == .strobe {
+                        // hung: down over the floor; standing: the bar's face to the dance floor (geometry.static_aim)
+                        let aim = f.aim ?? (info.kind == .par && f.mount == "hang" ? [0, -40] : [0, -20])
+                        info.dir = direction(azimuth: aim.x - f.rotDeg, elevation: aim.y)
+                    }
+                    out.append(info)
+                }
+                continue
+            }
             for k in 0..<n {
                 let off = n == 1 ? 0 : -length / 2 + length * (Double(k) + 0.5) / Double(n)
                 let pos = upright ? base + SIMD3(0, 0, length / 2 + off) : base + SIMD3(off * cos(r), off * sin(r), 0)

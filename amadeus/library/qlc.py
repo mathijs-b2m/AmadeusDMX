@@ -20,7 +20,7 @@ from pathlib import Path
 
 from amadeus import paths
 from amadeus.dmx import lamps
-from amadeus.library import beam_ranges, strobe
+from amadeus.library import beam_ranges, parts, strobe
 from amadeus.library import fixtures as fxlib
 
 QLC_DIR = paths.CACHE / "qlc"
@@ -29,7 +29,7 @@ FIXTURES_DIR = REPO_DIR / "resources" / "fixtures"
 REPO_URL = "https://github.com/mcallegari/qlcplus.git"
 RAW_URL = "https://raw.githubusercontent.com/mcallegari/qlcplus/master/resources/fixtures/{path}"
 NS = {"q": "http://www.qlcplus.org/FixtureDefinition"}
-CONVERTER_VERSION = 13
+CONVERTER_VERSION = 14
 
 PRESET_ATTR = {
     "IntensityMasterDimmer": "dimmer",
@@ -611,9 +611,12 @@ def convert(rel: str) -> dict:
             if n in head_of and spec["attr"] in ("red", "green", "blue", "white", "dimmer", *fxlib.DARK_EMITTERS):
                 spec["head"] = head_of[n]
             chans.append(spec)
-        out["modes"][
-            re.sub(r"\s*channels?\b", "ch", mode.get("Name", f"{len(chans)}ch"), flags=re.I).replace(" ", "")
-        ] = chans
+        mode_name = re.sub(r"\s*channels?\b", "ch", mode.get("Name", f"{len(chans)}ch"), flags=re.I).replace(" ", "")
+        out["modes"][mode_name] = chans
+        names = [order.get(n, "") for n in range(len(order))]
+        found = parts.detect(names, chans, [_caps(channels[nm]) if nm in channels else [] for nm in names])
+        if found and not dark:  # a GigBAR, a party bar: several lights on one address (library/parts.py)
+            out.setdefault("parts", {})[mode_name] = found
     if wheel_slots:
         out["color_wheel"] = {"verified": True, "_note": "Slot colours from the QLC+ library.", "slots": wheel_slots}
     if len(beam_fx) > 1:

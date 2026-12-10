@@ -150,4 +150,25 @@ public class ChannelCheckTests
         Assert.False(D("").NeedsCheck);
         Assert.False(D(""","made":true""").NeedsCheck);
     }
+
+    [Fact]
+    public void APartyBarsLightsGoWithItsChannels()
+    {
+        var m = new MapperModel { Mapping = Mapping() };
+        Assert.Empty(m.Mapping!.Lights);
+        Assert.All(m.Mapping.Channels, c => Assert.Equal(0, c.Light));
+        m.SplitIntoLights();
+        m.AddLight();
+        m.SetLightPart(1, l => l with { Name = "Head", Kind = "moving_head" });
+        m.SetLight(0, 1); m.SetLight(1, 1); m.SetLight(4, 3);
+        Assert.Equal(("Head", "Light 3"), (m.Mapping!.LightName(1), m.Mapping.LightName(3)));
+        var json = System.Text.Json.JsonSerializer.Serialize(SetupAPI.MappingBody(m.Mapping, false, false));
+        Assert.Contains("\"lights\":[{\"name\":\"Head\",\"kind\":\"moving_head\"}", json);
+        Assert.Contains("\"light\":3", json);
+        m.RemoveLight(2);   // the later light moves up one
+        Assert.Equal([1, 1, 0, 0, 2], m.Mapping!.Channels.Select(c => c.Light));
+        m.OneLight();
+        Assert.Empty(m.Mapping!.Lights);
+        Assert.All(m.Mapping.Channels, c => Assert.Equal(0, c.Light));
+    }
 }
