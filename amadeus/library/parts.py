@@ -191,9 +191,12 @@ def _offsets(parts: list[dict]) -> None:
         m["at"] = round((k - (len(singles) - 1) / 2) * 0.1, 3)
 
 
-def detect(names: list[str], chans: list[dict], caps: list[list[dict]] | None = None) -> list[dict] | None:
+def detect(
+    names: list[str], chans: list[dict], caps: list[list[dict]] | None = None, like: bool = False
+) -> list[dict] | None:
     """A mode's parts from its channels' names (`chans`: the converted channels; `caps`: each channel's ranges as
-    {min, max, name, res}, for the colours, the off values and the turns), None when it is one light."""
+    {min, max, name, res}, for the colours, the off values and the turns), None when it is one light. `like`:
+    lights of one kind are parts too (moving heads said by hand, each with its own pan and tilt)."""
     caps = caps or [[] for _ in names]
     by_key: dict[tuple, dict] = {}
     rest: list[int] = []
@@ -249,7 +252,7 @@ def detect(names: list[str], chans: list[dict], caps: list[list[dict]] | None = 
     for p in parts:
         attrs = {chans[o]["attr"] for o in p["channels"]}
         p["kind"] = _kind(p["_nouns"], attrs)
-    if len({p["kind"] for p in parts}) < 2:
+    if len({p["kind"] for p in parts}) < 2 and not like:
         return None  # like cells (a par bar's "Par 1".."Par 4"): one fixture with cells, as before
     holds: dict[int, list] = {id(p): [] for p in parts}
     for off in rest:  # programs, macros, a master: the first part holds them
@@ -300,6 +303,74 @@ def detect(names: list[str], chans: list[dict], caps: list[list[dict]] | None = 
             q["dim"] = dim
         out.append(q)
     return out
+
+
+# ------------------------------------------------------------------ the lights said by hand or by a manual
+
+# The kinds of light a person (the DMX mapper) or a manual's AI read can say a channel belongs to, as the mapper
+# offers them, and the noun `detect` reads each from
+LIGHT_KINDS = {
+    "moving_head": "Moving head",
+    "par": "Par",
+    "effect": "Derby / effect",
+    "strobe": "Strobe",
+    "laser": "Laser",
+}
+_NOUN_OF = {"moving_head": "Mover", "par": "Par", "effect": "Derby", "strobe": "Strobe", "laser": "Laser"}
+
+
+def from_lights(
+    names: list[str], chans: list[dict], caps: list[list[dict]], lights: list[dict], light_of: list[int]
+) -> tuple[list[dict] | None, list[str]]:
+    """The parts of a mode whose lights were said rather than read from the channel names (a cheap bar's manual
+    numbers its heads "X1 Axis", "Red 1", "Dimming 1": nothing names a head): `lights` [{"name", "kind"}] and, per
+    channel, which light it belongs to (`light_of`: 1, 2, … into `lights`; 0 the whole fixture: a program, a
+    master). Read as `detect` reads a library's names, each channel named after its light. (parts or None, the
+    problems): None when it is one light, or lights of one kind other than moving heads (a par bar's cells)."""
+    problems = []
+    kinds = [str(x.get("kind", "")) for x in lights]
+    for k, kind in enumerate(kinds, 1):
+        if kind not in LIGHT_KINDS:
+            problems.append(f"Light {k}: unknown kind '{kind}'")
+    used = set(light_of)
+    for n, k in enumerate(light_of):
+        if not 0 <= k <= len(lights):
+            problems.append(f"Channel {n + 1}: there is no light {k}")
+    for k in range(1, len(lights) + 1):
+        if k not in used:
+            problems.append(f"{lights[k - 1].get('name') or f'Light {k}'} has no channels")
+    if problems or len(lights) < 2:
+        return None, problems
+    count: dict[str, int] = {}
+    said: dict[str, str] = {}  # the name detect gives a light → the name it was given
+    tags = []
+    for k, kind in enumerate(kinds, 1):
+        count[kind] = count.get(kind, 0) + 1
+        tag = f"{_NOUN_OF[kind]} {count[kind]}"
+        tags.append(tag)
+        said[tag] = str(lights[k - 1].get("name") or "").strip() or tag
+    for n, k in enumerate(light_of):  # a light's own pan and tilt, a whole fixture has none
+        if k == 0 and (chans[n]["attr"] in ("pan", "tilt") or (chans[n]["attr"] in LIGHT - {"dimmer"}
+                                                                and "default" not in chans[n])):  # fmt: skip
+            problems.append(f"Channel {n + 1} ({names[n] or chans[n]['attr']}): say which light it belongs to")
+    for k, kind in enumerate(kinds, 1):
+        attrs = {chans[n]["attr"] for n, j in enumerate(light_of) if j == k and "default" not in chans[n]}
+        if kind == "moving_head" and not {"pan", "tilt"} <= attrs:
+            problems.append(f"{said[tags[k - 1]]}: a moving head needs its own pan and tilt")
+    if problems:
+        return None, problems
+    if len(set(kinds)) < 2 and kinds[0] != "moving_head":
+        return None, []  # like lights: the cells of a bar (the mapper numbers them)
+    named = [f"{tags[k - 1]}: {nm}" if k else f"Whole: {nm}" for nm, k in zip(names, light_of, strict=True)]
+    found = detect(named, chans, caps, like=True)
+    if found is None:
+        return None, ["These lights can't be played apart: every one needs a channel that lights it"]
+    seen: dict[str, int] = {}
+    for p in found:
+        name = said.get(p["name"], p["name"])
+        seen[name] = seen.get(name, 0) + 1
+        p["name"] = name if seen[name] == 1 else f"{name} {seen[name]}"
+    return found, []
 
 
 NOUN_WORDS = {"par": ("par", "pars"), "effect": ("derby", "derbies"), "strobe": ("strobe", "strobes"),

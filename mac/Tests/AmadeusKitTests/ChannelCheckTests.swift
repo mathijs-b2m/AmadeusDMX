@@ -72,3 +72,16 @@ private func mapping() throws -> FixtureMapping {
     #expect(range[0] as? Int == 0 && range[1] as? Int == 9 && range[2] as? String == "open / white")
     #expect((body["wheel"] as? [[String: Any]])?.count == 2)  // the manual's colours go along, unasked
 }
+
+@Test func aPartyBarsLightsGoWithItsChannels() throws {
+    var m = try mapping()
+    #expect(m.lights.isEmpty && m.channels.allSatisfy { ($0.light ?? 0) == 0 })
+    m.lights = [.init(name: "Head", kind: "moving_head"), .init(name: "", kind: "par"), .init(name: "Laser", kind: "laser")]
+    m.channels[0].light = 1; m.channels[1].light = 1; m.channels[4].light = 3
+    #expect(m.lightName(1) == "Head" && m.lightName(2) == "Light 2" && m.lightName(0) == "Whole fixture")
+    let body = m.saveBody()
+    #expect((body["lights"] as? [[String: String]])?.first == ["name": "Head", "kind": "moving_head"])
+    #expect((body["channels"] as? [[String: Any]])?[4]["light"] as? Int == 3)
+    m.removeLight(2)   // the later light moves up one
+    #expect(m.channels.map { $0.light ?? 0 } == [1, 1, 0, 0, 2])
+}

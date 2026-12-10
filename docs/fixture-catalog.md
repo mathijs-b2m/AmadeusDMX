@@ -170,6 +170,14 @@ the one mode they make, its lights split as above (Chauvet GigBAR move + ILS, Eu
 all alike, the bar's cells (Eurolite LED KLS-3002 Next). A set made with one of the old sub-device modes plays the
 joined mode.
 
+A bar whose channels only number their lights ("X1 Axis", "Red 1", "Dimming 1": nothing names a head) is split by
+saying its lights. **Add from Manual** and the mapper's **Import Manual** ask the AI for them: the mode's lights (a
+name and a kind each) and, per channel, the light it belongs to; each moving head gets its own pan and tilt. By hand,
+the DMX mapper's **Split into Lights** lists the lights (a name and a kind: moving head, par, derby / effect, strobe,
+laser), and each channel's **Light** picker says which it belongs to (**Whole fixture** for programs, sound mode and a
+master dimmer). Saved, they are the fixture's `parts`, played as above. Lights of one kind other than moving heads
+are a bar's cells. A converted bar shows the lights its library names gave it.
+
 ### Smoke machines and hazers
 
 A smoke machine is driven through its output channel (`"fog"`, with `"on_from"`: the first value that

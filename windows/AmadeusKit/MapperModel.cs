@@ -27,6 +27,42 @@ public sealed class MapperModel : Observable
     public void SetRole(int index, string role) => SetChannel(index, c => c with { Role = role });
     public void SetCell(int index, int cell) => SetChannel(index, c => c with { Cell = Math.Clamp(cell, 0, 64) });
     public void SetValue(int index, int value) => SetChannel(index, c => c with { Value = Math.Clamp(value, 0, 255) });
+    public void SetLight(int index, int light) => SetChannel(index, c => c with { Light = Math.Max(light, 0) });
+
+    // MARK: a party bar's lights
+
+    /// Split into lights: a first two to name and give their kind (two make a bar of several lights).
+    public void SplitIntoLights()
+    {
+        if (Mapping is { Lights.Count: 0 } m)
+            Mapping = m with { Lights = [new("Light 1", "par"), new("Light 2", "par")] };
+    }
+
+    public void AddLight()
+    {
+        if (Mapping is { } m)
+            Mapping = m with { Lights = [.. m.Lights, new($"Light {m.Lights.Count + 1}", m.Lights.LastOrDefault()?.Kind ?? "par")] };
+    }
+
+    /// Light `k` (1…) changed: its name or its kind.
+    public void SetLightPart(int k, Func<FixtureMapping.LightPart, FixtureMapping.LightPart> change)
+    {
+        if (Mapping is not { } m || k < 1 || k > m.Lights.Count) return;
+        var list = m.Lights.ToList();
+        list[k - 1] = change(list[k - 1]);
+        Mapping = m with { Lights = list };
+    }
+
+    public void RemoveLight(int k)
+    {
+        if (Mapping is { } m) Mapping = m.WithoutLight(k);
+    }
+
+    /// It is one light after all: every channel belongs to the whole fixture.
+    public void OneLight()
+    {
+        while (Mapping is { Lights.Count: > 0 } m) Mapping = m.WithoutLight(m.Lights.Count);
+    }
 
     /// The kinds to choose from, by label; the fixture's own first when the list doesn't have it.
     public static IReadOnlyList<(string Kind, string Label)> KindChoices(FixtureMapping m)

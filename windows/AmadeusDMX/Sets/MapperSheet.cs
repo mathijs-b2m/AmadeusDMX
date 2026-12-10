@@ -274,11 +274,77 @@ public sealed class MapperSheet
                 if (i % 2 == 1) row.Background(Theme.Brush("SubtleFillColorSecondaryBrush"));
                 list.Children.Add(row);
             }
-            _body.Content = UI.Scroll(list);
+            var scroll = UI.Scroll(list);
+            var whole = new Grid();
+            whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            whole.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            var bar = LightsBar(m);
+            whole.Children.Add(bar);
+            Grid.SetRow(scroll, 1);
+            whole.Children.Add(scroll);
+            _body.Content = whole;
         }
         else if (_error is { } e)
             _body.Content = UI.Unavailable("exclamationmark.triangle", L("Couldn’t Read the Fixture"), e);
     }
+
+    /// The lights of a party bar (a GigBAR: pars, derbies, a laser, small moving heads on one address): each a name
+    /// and a kind; the channels say which they belong to (Swift's lightsBar).
+    FrameworkElement LightsBar(FixtureMapping m)
+    {
+        if (m.Lights.Count == 0)
+            return UI.HStack(8,
+                UI.Text(L("One light. A party bar or GigBAR (pars, derbies, a laser, small moving heads on one address) is several: give it its lights."), Font.Callout).Secondary().Wrap().Grow(),
+                UI.Button(L("Split into Lights"), () => { _m.SplitIntoLights(); Body(); })
+                    .Tooltip(L("Say which lights the fixture is made of, then which light each channel belongs to: the show plays each as what it is")))
+                .Margin(0, 0, 0, 8);
+        var chips = UI.HStack(10);
+        for (var k = 1; k <= m.Lights.Count; k++)
+        {
+            var at = k;
+            var light = m.Lights[k - 1];
+            var name = new TextBox { Text = light.Name, Width = 110, PlaceholderText = L("Name") };
+            name.LostFocus += (_, _) =>
+            {
+                if (_m.Mapping?.Lights.ElementAtOrDefault(at - 1)?.Name == name.Text) return;
+                _m.SetLightPart(at, l => l with { Name = name.Text });
+                Body();
+            };
+            var kind = new ComboBox { MinWidth = 130 };
+            foreach (var (key, label) in m.LightKinds.OrderBy(p => p.Value, StringComparer.Ordinal))
+            {
+                var item = new ComboBoxItem { Content = KindLabel(key, label), Tag = key };
+                kind.Items.Add(item);
+                if (key == light.Kind) kind.SelectedItem = item;
+            }
+            kind.SelectionChanged += (_, _) =>
+            {
+                if (kind.SelectedItem is ComboBoxItem { Tag: string k2 }) _m.SetLightPart(at, l => l with { Kind = k2 });
+            };
+            var remove = UI.Button(L("Remove"), () => { _m.RemoveLight(at); Body(); })
+                .Tooltip(L("Remove this light: its channels go to the whole fixture"));
+            chips.Children.Add(UI.HStack(6, UI.Text($"{at}", Font.Caption).Secondary(), name, kind, remove));
+        }
+        var head = UI.HStack(8,
+            UI.Text(L("Lights"), Font.Headline),
+            UI.Text(L("Give each channel below the light it belongs to; programs and masters belong to the whole fixture."), Font.Caption).Secondary().Wrap().Grow(),
+            UI.Button(L("Add Light"), () => { _m.AddLight(); Body(); }),
+            UI.Button(L("One Light"), () => { _m.OneLight(); Body(); })
+                .Tooltip(L("It is one light after all: every channel belongs to the whole fixture")));
+        var scroller = new ScrollViewer
+        {
+            Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+        };
+        return UI.VStack(6, head, scroller).Margin(0, 0, 0, 8);
+    }
+
+    static string KindLabel(string kind, string label) => kind switch
+    {
+        "moving_head" => L("Moving head"), "par" => L("Par"), "effect" => L("Derby / effect"), "strobe" => L("Strobe"),
+        "laser" => L("Laser"), _ => label,
+    };
 
     void Footer()
     {
@@ -552,7 +618,12 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
         };
         Cell();
         Note();
-        return UI.VStack(4, UI.HStack(12, number, name, role, _cell, _slider.Grow(), _value), _note);
+        var row = UI.HStack(12, number, name, role);
+        if (m.Mapping!.Lights.Count > 0) row.Children.Add(LightPicker().Frame(width: 140));
+        row.Children.Add(_cell);
+        row.Children.Add(_slider.Grow());
+        row.Children.Add(_value);
+        return UI.VStack(4, row, _note);
     }
 
     // a laser: what it does now, in orange when it lights (follows the role and the value)
@@ -596,11 +667,30 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
         return box;
     }
 
+    /// The light on a party bar this channel belongs to (Whole fixture: programs, sound mode, a master).
+    ComboBox LightPicker()
+    {
+        var map = m.Mapping!;
+        var box = new ComboBox { MinWidth = 130 };
+        for (var k = 0; k <= map.Lights.Count; k++)
+        {
+            var item = new ComboBoxItem { Content = map.LightName(k), Tag = k };
+            box.Items.Add(item);
+            if (k == Channel.Light) box.SelectedItem = item;
+        }
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedItem is ComboBoxItem { Tag: int k } && k != Channel.Light) m.SetLight(index, k);
+        };
+        ToolTipService.SetToolTip(box, L("The light on the bar this channel belongs to (Whole fixture: programs, sound mode, a master)"));
+        return box;
+    }
+
     /// Which cell of a bar it belongs to, for a role that can be a cell's; a colour wheel's (or a ring's) colours.
     void Cell()
     {
         var role = m.Mapping!.Roles.FirstOrDefault(r => r.RoleName == Channel.Role);
-        _cell.Content = role?.Cell == true
+        _cell.Content = role?.Cell == true && m.Mapping!.Lights.Count == 0
             ? Form.Stepper(Channel.Cell, 0, 64, v => v == 0 ? L("Whole") : L("Cell {0}", v), v => m.SetCell(index, v))
                 .Tooltip(L("Which cell of a bar it belongs to (Whole: the fixture as one)"))
             : Channel.Role is "color_wheel" or "ring_color"

@@ -97,16 +97,17 @@ def get_mapping(req):
 
 
 def save_mapping(req):
-    """{"key", "mode", "kind", "channels": [{"role", "cell", "value"}]}, optionally "wheel" and "ring" (the colour
-    wheel's and the ring's named colours), "checked", and "manual" ({"file", "channels": [{"name", "ranges"}]}: the
-    chart came from the fixture's manual, kept with it): save a hand mapping (nothing saved if there are problems)."""
+    """{"key", "mode", "kind", "channels": [{"role", "cell", "light", "value"}]}, optionally "wheel" and "ring" (the
+    colour wheel's and the ring's named colours), "checked", "manual" ({"file", "channels": [{"name", "ranges"}]}:
+    the chart came from the fixture's manual, kept with it) and "lights" ([{"name", "kind"}]: a party bar's lights,
+    each channel's "light" saying which): save a hand mapping (nothing saved if there are problems)."""
     from amadeus.library import mapper
 
     b = req.body()
     checked = bool(b.get("checked"))
     problems = mapper.apply(
         b["key"], b["mode"], b.get("kind", "par"), list(b.get("channels", [])), b.get("wheel"), checked, b.get("ring"),
-        b.get("manual") or None,
+        b.get("manual") or None, b.get("lights"),
     )  # fmt: skip
     if not problems:
         event(f"{req.client} mapped {b['key']} {b['mode']} by hand{' (checked on the fixture)' if checked else ''}")

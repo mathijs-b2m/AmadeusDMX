@@ -1703,5 +1703,19 @@
   "same light as in {0}": "la misma luz que en {0}",
   "{0} differ": "{0} difieren",
   "{0} lights": "{0} luces",
-  "{0} of them are linked: their changes reach the other sets they are in too.": "{0} de ellos están vinculados: sus cambios llegan también a los otros sets donde están."
+  "{0} of them are linked: their changes reach the other sets they are in too.": "{0} de ellos están vinculados: sus cambios llegan también a los otros sets donde están.",
+  "Whole fixture": "Todo el equipo",
+  "One light. A party bar or GigBAR (pars, derbies, a laser, small moving heads on one address) is several: give it its lights.": "Una sola luz. Una barra de efectos o GigBAR (pares, derbies, un láser, cabezas móviles pequeñas en una sola dirección) son varias: indica sus luces.",
+  "Split into Lights": "Dividir en luces",
+  "Say which lights the fixture is made of, then which light each channel belongs to: the show plays each as what it is": "Indica de qué luces está hecho el equipo y luego a qué luz pertenece cada canal: el show toca cada una como lo que es",
+  "Remove this light: its channels go to the whole fixture": "Quitar esta luz: sus canales pasan a todo el equipo",
+  "Give each channel below the light it belongs to; programs and masters belong to the whole fixture.": "Asigna a cada canal de abajo la luz a la que pertenece; los programas y los masters pertenecen a todo el equipo.",
+  "Add Light": "Agregar luz",
+  "One Light": "Una sola luz",
+  "It is one light after all: every channel belongs to the whole fixture": "Al final es una sola luz: todos los canales pertenecen a todo el equipo",
+  "The light on the bar this channel belongs to (Whole fixture: programs, sound mode, a master)": "La luz de la barra a la que pertenece este canal (Todo el equipo: programas, modo sonido, un master)",
+  "Moving head": "Cabeza móvil",
+  "Par": "Par",
+  "Derby / effect": "Derby / efecto",
+  "Laser": "Láser"
 }

@@ -343,11 +343,13 @@ def from_chart(
     physical: dict | None = None,
     source: str = "",
     ring_slots: list[dict] | None = None,
+    lights: list[dict] | None = None,
 ) -> dict:
     """Make a fixture in your library from the DMX chart in its manual: each channel {"name", "role" (a role in
     mapper.ROLES, or "hold"), "value" (what a held channel stays at: shutter open, no strobe, gobo open), "cell"
     (a bar's cell), "ranges" ([[from, to, what]], the chart's own words)}, in the chart's order; `wheel_slots` and
-    `ring_slots` the colour wheel's and an LED ring's colours as the chart gives them. Like a fixture
+    `ring_slots` the colour wheel's and an LED ring's colours as the chart gives them; `lights` a party bar's lights
+    ({"name", "kind"}: each channel's "light" says which, 0 the whole fixture). Like a fixture
     made from a template, it is not checked yet: the Set page's channel check does that on the real fixture.
     Returns {"key", "mode"} or {"problems"} (then nothing is made)."""
     from amadeus.library import mapper
@@ -375,10 +377,12 @@ def from_chart(
 
     roles = [
         {"role": c.get("role", mapper.HOLD), "cell": int(c.get("cell") or 0), "value": int(c.get("value") or 0),
-         "attr": held(str(c.get("name", "")))}
+         "light": int(c.get("light") or 0), "attr": held(str(c.get("name", "")))}
         for c in channels
     ]  # fmt: skip
-    problems = mapper.apply(key, first, CHART_KINDS[type_], roles, wheel_slots, ring=ring_slots)
+    chart = [{"name": str(c.get("name") or ""), "ranges": c.get("ranges") or []} for c in channels]
+    problems = mapper.apply(key, first, CHART_KINDS[type_], roles, wheel_slots, ring=ring_slots, lights=lights,
+                            light_names=chart)  # fmt: skip
     if problems:
         fxlib.path_of(key).unlink(missing_ok=True)
         fxlib.library.cache_clear()
@@ -389,6 +393,9 @@ def from_chart(
     if mode != first:
         defn["modes"] = {mode: defn["modes"].pop(first)}
         defn["mapped"]["modes"] = [mode]
+        for table in (defn.get("parts", {}), defn["mapped"].get("lights", {})):  # (a party bar's lights)
+            if first in table:
+                table[mode] = table.pop(first)
     for c, chart in zip(defn["modes"][mode], channels, strict=False):
         strobe.mark(c, [tuple(r) for r in chart.get("ranges") or []])
     defn["made"].update(
