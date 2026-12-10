@@ -49,6 +49,7 @@ from amadeus.director.style import NAMED, named_shows
 from amadeus.engine.fog import DEFAULT_CLEAR_S, MIN_GAP_S, OUTDOOR_CLEAR_S, machine
 from amadeus.engine.looks import envelope_release
 from amadeus.engine.state import State
+from amadeus.engine.timing import strike_scale
 from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
@@ -944,6 +945,7 @@ class ShowArc:
         on = sp >= SPECIALS_FREE or (sp >= SPECIALS_MOMENTS and moment)
         self.special_gain = _towards(self.special_gain, 1.0 if on else 0.0, dt, 0.25 if on and moment else 1.5)
         level = self.value("intensity")
+        by_hand = "intensity" in self.manual
         flashes = self.value("flashes")
         if engine is not None and self.value("drops") >= BIG_DROP and engine.in_drop_moment(t):
             flashes = max(flashes, DROP_FLASH)  # the drop's white hit stays (softer when flashes are down)
@@ -959,8 +961,12 @@ class ShowArc:
                 g = self.special_gain if self.special_gain > 0.02 else 0.0  # (a laser off is off)
                 if eid in self.strobes:
                     g *= flashes
-            s.dimmer *= g * level
-            s.white *= g * level * flashes
+            if by_hand:  # the operator's Brightness: a dimmer, like a group's ceiling (0 is dark)
+                s.dimmer *= g * level
+                s.white *= g * level * flashes
+            else:  # the night's own calm: a lower glow, a strike stays full
+                s.dimmer = strike_scale(s.dimmer, level) * g
+                s.white = strike_scale(s.white, level) * g * flashes
         self._smoke(states)
 
     def _as_programmed(self, states: dict):

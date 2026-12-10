@@ -26,6 +26,7 @@ from amadeus.engine.timing import (
     note_env,
     ring_env,
     stab_env,
+    strike_scale,
 )
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
@@ -136,7 +137,7 @@ PAR_BASE_LEVEL = {"off": 0.0, "dim": 0.22, "full": 0.75, "fade": 0.5, "sides": 0
 STROBE_WASH = 0.8  # an LED strobe with colour holds the pars' glow, a little under them (it is far brighter)
 
 
-INTENSITY_MASTER = [0.55, 0.7, 0.85, 1.0]  # "Subtle" must still be clearly visible
+INTENSITY_MASTER = [0.55, 0.7, 0.85, 1.0]  # "Subtle" must still be clearly visible (the glow: strikes stay full)
 
 
 # Colour variety (the show arc's knob, 0..1; None: as designed, which is what 0.5..0.85 gives):
@@ -1278,13 +1279,13 @@ class LooksMixin:
         self._uplight_states(d, t, out)  # (engine/uplights.py: their level is the phrase's, set just below)
         level = d.intensity if getattr(d, "brightness", -1) < 0 else d.brightness
         safe = self.rig["safety"]["master"]
-        master = INTENSITY_MASTER[max(0, min(3, level))] * safe
+        master = INTENSITY_MASTER[max(0, min(3, level))]
         joe = set(self.uplight_ids) if getattr(self, "uncle_joe", False) else ()
         for fid, st in out.items():
             if fid in joe:  # Uncle Joe: the phrase scales only the run above the uplighting's floor
-                st.dimmer = self._joe_dimmer(st.dimmer, INTENSITY_MASTER[max(0, min(3, level))], safe)
-            else:
-                st.dimmer *= master
+                st.dimmer = self._joe_dimmer(st.dimmer, master, safe)
+            else:  # a calmer phrase: a lower glow, never a dimmer strike
+                st.dimmer = strike_scale(st.dimmer, master) * safe
         return out
 
     def _star_lights(self) -> list[str]:

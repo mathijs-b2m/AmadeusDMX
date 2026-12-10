@@ -52,6 +52,7 @@ from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
 from amadeus.engine.state import State
+from amadeus.engine.timing import STRIKE
 from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
@@ -767,13 +768,13 @@ class TimecodeMixin(LightshowMixin):
             cur[0] = int(mood[0])
             if len(hits):  # (epic: a big hit lifts a lit group to full at once, and it lets go slowly)
                 lift = np.zeros(len(ts))
-                for t0, _, strength in hits:
+                for t0, _, _ in hits:
                     if any(0.0 <= c - t0 < down_s + 1.0 for c in changes):
                         continue  # (none just before a mood changes: the beam is dark by then, as it breathes)
                     i0 = int(np.ceil(t0 / step))
                     if i0 < len(ts):
                         span = np.arange(len(ts) - i0)
-                        lift[i0:] = np.maximum(lift[i0:], min(1.0, 0.6 + 0.4 * strength) - span * step / down_s)
+                        lift[i0:] = np.maximum(lift[i0:], STRIKE - span * step / down_s)
                 raw = np.where(env > 0.1, np.maximum(env, lift), env)
                 env = raw.copy()
                 for i in range(1, len(ts)):  # (and it lets go no quicker than a fade)

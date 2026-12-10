@@ -19,6 +19,8 @@ def _decay(times: np.ndarray, strengths: np.ndarray, t: float, tau: float) -> fl
     return best
 
 
+STRIKE = 1.0  # a light asked to shine strikes full, every hit: how hard the music hits picks which lights play and
+# how often, never a dimmer strike (headroom lives in the glow between hits; a group's ceiling is the rig's `max`)
 FLASH_SNAP_S = 0.1  # a big accent this close to a kick flashes with it (further off: no flash)
 MIN_GAP_S = 0.3  # hits closer together than this are held through: a light never flickers faster
 SHORT_HOLD_S, SHORT_RELEASE_S = 0.06, 0.12  # a hard style's hits: short shots, not notes held to the next kick
@@ -54,6 +56,17 @@ def on_beats(times: np.ndarray, strengths: np.ndarray, beats: np.ndarray) -> tup
     return beats[idx].astype(float), np.array([best[j] for j in idx], np.float32)
 
 
+GLOW_CURVE = 4  # how quickly the dimming fades out towards a strike (higher: the glow follows the master further up)
+
+
+def strike_scale(level: float, master: float) -> float:
+    """A light's level under a dimming master (the phrase's intensity, the night's Brightness) that keeps every strike
+    full: the glow between hits and the low layers follow the master, a light at full stays full, and the release
+    from a strike down to the glow is smooth (no step: no blip). master 1: the level as it is."""
+    x = min(max(level, 0.0), 1.0)
+    return master * x + (1.0 - master) * x**GLOW_CURVE
+
+
 def _release(dt: float, level: float, hold: float, release: float) -> float:
     """Held at `level` for `hold`, then let go gently (a soft curve) over `release`."""
     if dt < hold:
@@ -66,7 +79,7 @@ def _release(dt: float, level: float, hold: float, release: float) -> float:
 def note_env(
     times: np.ndarray, strengths: np.ndarray, t: float, hold: float = 0.6, release: float = 0.8
 ) -> tuple[float, int]:
-    """A light played like a note on each hit: on at once (to a clear, quantised level), held, then released
+    """A light played like a note on each hit: on at once (full: STRIKE), held, then released
     gently before the next hit. Hits closer than MIN_GAP_S are held through instead of flickering. `hold` and
     `release`: at most this long (a hard style's short shots: SHORT_HOLD_S, SHORT_RELEASE_S).
     Returns (level 0..1, index of the hit it plays: -1 before the first)."""
@@ -75,7 +88,7 @@ def note_env(
         return 0.0, -1
     last = float(times[i - 1])
     gap = float(times[i]) - last if i < len(times) else 0.5
-    level = round((0.6 + 0.4 * min(1.0, float(strengths[i - 1]))) * 5) / 5
+    level = STRIKE
     if gap < MIN_GAP_S:
         return level, i - 1
     return _release(t - last, level, min(0.4 * gap, hold), min(0.5 * gap, release)), i - 1
@@ -84,23 +97,23 @@ def note_env(
 def stab_env(
     times: np.ndarray, strengths: np.ndarray, t: float, hold: float = STAB_HOLD_S, release: float = STAB_RELEASE_S
 ) -> float:
-    """A stab played on a key: full at once (two levels), held a moment, let go quickly but softly."""
+    """A stab played on a key: full at once, held a moment, let go quickly but softly."""
     i = bisect.bisect_right(times, t)
     if i == 0:
         return 0.0
-    level = 1.0 if float(strengths[i - 1]) >= 0.5 else 0.7
+    level = STRIKE
     return _release(t - float(times[i - 1]), level, hold, release)
 
 
 def ring_env(times: np.ndarray, strengths: np.ndarray, rings: np.ndarray, t: float) -> tuple[float, int]:
-    """A drum that rings (the snare in its reverb), played as a note: on at once to a quantised level, held a
+    """A drum that rings (the snare in its reverb), played as a note: on at once (full), held a
     moment, then released over as long as it rings, let go before the next hit. (level, index of the hit)"""
     i = bisect.bisect_right(times, t)
     if i == 0:
         return 0.0, -1
     last = float(times[i - 1])
     gap = float(times[i]) - last if i < len(times) else 2.0
-    level = round((0.6 + 0.4 * min(1.0, float(strengths[i - 1]))) * 5) / 5
+    level = STRIKE
     if gap < MIN_GAP_S:
         return level, i - 1
     release = min(max(float(rings[i - 1]), RING_MIN_S), 0.85 * gap - RING_HOLD_S)
