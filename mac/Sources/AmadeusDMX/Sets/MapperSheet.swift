@@ -51,6 +51,7 @@ struct MapperSheet: View {
     @State private var loadedRing: [FixtureMapping.Slot] = []
     @State private var hasKey = false        // an OpenAI key in the app: manuals can be read
     @State private var reading: Task<Void, Never>?   // a manual is being read with AI
+    @State private var readingSince = Date()          // when it started: the clock beside the spinner
     @State private var pasteKey: Any?        // ⌘V while the sheet is open: a picture on the clipboard is read
 
     var body: some View {
@@ -59,9 +60,7 @@ struct MapperSheet: View {
             Divider()
             if reading != nil {
                 VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Reading the manual with AI…")
-                    Text("This can take a minute or two.").font(.callout).foregroundStyle(.secondary)
+                    ManualReadingProgress(since: readingSince, compact: false)
                     Button("Cancel") { reading?.cancel(); reading = nil }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,6 +323,7 @@ struct MapperSheet: View {
     private func read(_ file: ManualFile) {
         stopTrying()
         problems = []
+        readingSince = Date()
         reading = Task {
             defer { reading = nil }
             do {

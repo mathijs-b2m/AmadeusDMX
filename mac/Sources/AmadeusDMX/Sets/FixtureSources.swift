@@ -16,13 +16,17 @@ struct FixtureSources: View {
     @State private var showNew = false
     @State private var hasKey = false     // an OpenAI key in the app: manuals can be read
     @State private var reading: Task<Void, Never>?   // a manual is being read with AI
+    @State private var readingSince = Date()          // when it started: the clock beside the spinner
     @State private var pasteKey: Any?     // ⌘V with a picture on the clipboard: it is read as the manual
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(reading != nil ? "Reading the manual with AI: this takes up to a few minutes."
-                 : madeNote ?? "Not in any library? Make it from its manual: a PDF, or a screenshot of its DMX chart (paste it with ⌘V). Or import the maker's GDTF file, or start from a common layout.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if reading != nil {
+                ManualReadingProgress(since: readingSince)
+            } else {
+                Text(madeNote ?? "Not in any library? Make it from its manual: a PDF, or a screenshot of its DMX chart (paste it with ⌘V). Or import the maker's GDTF file, or start from a common layout.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Menu {
                     Button("Choose a PDF or Picture…") { chooseManual() }
@@ -134,6 +138,7 @@ struct FixtureSources: View {
     /// The manual read with AI into a new fixture in your library (its largest mode), then chosen like a search result.
     private func read(_ file: ManualFile) {
         error = nil
+        readingSince = Date()
         reading = Task {
             defer { reading = nil }
             do {
@@ -148,5 +153,37 @@ struct FixtureSources: View {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
+    }
+}
+
+/// A manual being read with AI: one request to OpenAI that says nothing until it is done, so a spinner and the time
+/// it has taken so far (it usually takes a minute or two), not a made-up percentage.
+struct ManualReadingProgress: View {
+    var since: Date
+    var compact = true     // a line under the buttons; false: centred in the mapper
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { tick in
+            let clock = Self.clock(tick.date.timeIntervalSince(since))
+            if compact {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the manual with AI… \(clock)").monospacedDigit()
+                    Text("Usually a minute or two.").foregroundStyle(.secondary)
+                }
+                .font(.callout)
+            } else {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Reading the manual with AI… \(clock)").monospacedDigit()
+                    Text("This usually takes a minute or two.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    static func clock(_ seconds: TimeInterval) -> String {
+        let s = max(Int(seconds), 0)
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 }

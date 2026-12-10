@@ -45,6 +45,8 @@ public sealed class MapperSheet
     IReadOnlyList<FixtureMapping.Slot> _loadedRing = [];
     bool _hasKey;                        // an OpenAI key in the app: manuals can be read
     CancellationTokenSource? _reading;   // a manual is being read with AI
+    readonly ManualReadingClock _readClock = new();
+    TextBlock? _readText;                // "Reading the manual with AI… 0:42" while it is
 
     static ContentControl Host() => new()
     {
@@ -239,8 +241,8 @@ public sealed class MapperSheet
         {
             var wait = UI.VStack(12,
                 UI.Spinner(32),
-                UI.Text(L("Reading the manual with AI…")),
-                UI.Text(L("This can take a minute or two."), Font.Callout).Secondary(),
+                _readText = UI.Text(L("Reading the manual with AI… {0}", _readClock.Elapsed)),
+                UI.Text(L("This usually takes a minute or two."), Font.Callout).Secondary(),
                 UI.Button(L("Cancel"), () => _reading?.Cancel()));
             wait.HorizontalAlignment = HorizontalAlignment.Center;
             wait.VerticalAlignment = VerticalAlignment.Center;
@@ -363,6 +365,8 @@ public sealed class MapperSheet
         StopTrying();
         _problemList = [];
         var reading = _reading = new CancellationTokenSource();
+        _readClock.Tick = () => { if (_readText is not null) _readText.Text = L("Reading the manual with AI… {0}", _readClock.Elapsed); };
+        _readClock.Start();
         Header();
         Body();
         Footer();
@@ -380,7 +384,11 @@ public sealed class MapperSheet
         catch (Exception x) when (SetView.IsApiError(x)) { if (!reading.IsCancellationRequested) _problemList = [x.Message]; }
         finally
         {
-            if (_reading == reading) _reading = null;
+            if (_reading == reading)
+            {
+                _reading = null;
+                _readClock.Stop();
+            }
             Header();
             Body();
             Footer();

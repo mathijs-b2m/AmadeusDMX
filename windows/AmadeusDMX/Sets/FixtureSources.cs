@@ -2,12 +2,16 @@
 // (mac/Sources/AmadeusDMX/Sets/FixtureSources.swift): from its manual (a PDF, or a pasted screenshot of its DMX chart,
 // read with AI and the user's own OpenAI key), from its maker's GDTF file, or from a common layout (New Fixture…, which
 // the host shows). Each makes the fixture in your library and hands back its key, mode and what it was made from.
+using Microsoft.UI.Dispatching;
+
 namespace AmadeusDMX;
 
 public sealed class FixtureSources(AppModel model, Func<string> brand, Action<string, string, string> made, Action<string?> showError,
                                    Action changed, Action showNew, Func<bool> newShowing)
 {
     readonly TextBlock _note = UI.Text("", Font.Callout).Secondary().Wrap();
+    readonly ProgressRing _spinner = UI.Spinner();
+    readonly ManualReadingClock _clock = new();
     Button? _manual, _stopReading, _gdtf, _newButton;
     FrameworkElement? _root;
     bool _hasKey;                        // an OpenAI key in the app: manuals can be read
@@ -40,7 +44,9 @@ public sealed class FixtureSources(AppModel model, Func<string> brand, Action<st
             .Tooltip(L("Convert a .gdtf file from the maker's site or your own GDTF Share account into your fixtures"));
         _newButton = UI.Button(L("New Fixture…"), showNew, "plus")
             .Tooltip(L("Make it from a common channel layout, then check it channel by channel on the real fixture"));
-        _root = UI.VStack(8, _note, UI.HStack(8, _manual, _stopReading, UI.Spacer(), _gdtf, _newButton));
+        _spinner.VerticalAlignment = VerticalAlignment.Center;
+        _clock.Tick = changed;   // the host refreshes this with its own busy state
+        _root = UI.VStack(8, UI.HStack(8, _spinner, _note), UI.HStack(8, _manual, _stopReading, UI.Spacer(), _gdtf, _newButton));
         Refresh();
         return _root;
     }
@@ -52,7 +58,8 @@ public sealed class FixtureSources(AppModel model, Func<string> brand, Action<st
     public void Refresh(bool busy = false)
     {
         var reading = Reading;
-        _note.Text = reading ? L("Reading the manual with AI: this takes up to a few minutes.")
+        _spinner.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+        _note.Text = reading ? L("Reading the manual with AI… {0}  Usually a minute or two.", _clock.Elapsed)
             : MadeNote ?? L("Not in any library? Make it from its manual: a PDF, or a screenshot of its DMX chart (paste it with Ctrl+V). Or import the maker's GDTF file, or start from a common layout.");
         if (_manual is not null) _manual.IsEnabled = _hasKey && !reading && !busy && !Busy;
         if (_stopReading is not null) _stopReading.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
@@ -151,6 +158,7 @@ public sealed class FixtureSources(AppModel model, Func<string> brand, Action<st
     {
         showError(null);
         var reading = _reading = new CancellationTokenSource();
+        _clock.Start();
         changed();
         try
         {
@@ -165,8 +173,44 @@ public sealed class FixtureSources(AppModel model, Func<string> brand, Action<st
         catch (Exception x) when (SetView.IsApiError(x)) { if (!reading.IsCancellationRequested) showError(x.Message); }
         finally
         {
-            if (_reading == reading) _reading = null;
+            if (_reading == reading)
+            {
+                _reading = null;
+                _clock.Stop();
+            }
             changed();
         }
     }
+}
+
+/// The time a manual has been read with AI so far ("0:42"): one request to OpenAI that says nothing until it is done,
+/// so a spinner and a clock, not a made-up percentage. `Tick` is called every second while it runs.
+public sealed class ManualReadingClock
+{
+    DispatcherQueueTimer? _timer;
+    DateTime _since = DateTime.Now;
+    public Action? Tick { get; set; }
+
+    public string Elapsed
+    {
+        get
+        {
+            var s = Math.Max((int)(DateTime.Now - _since).TotalSeconds, 0);
+            return $"{s / 60}:{s % 60:00}";
+        }
+    }
+
+    public void Start()
+    {
+        _since = DateTime.Now;
+        if (_timer is null)
+        {
+            _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _timer.Interval = TimeSpan.FromSeconds(1);
+            _timer.Tick += (_, _) => Tick?.Invoke();
+        }
+        _timer.Start();
+    }
+
+    public void Stop() => _timer?.Stop();
 }
