@@ -48,6 +48,17 @@ extension StageRenderer {
         goboBeamPipe = try pipe("gobo_beam_vertex", "gobo_beam_fragment", coneVD, additive: true)
         goboDecalPipe = try pipe("gobo_decal_vertex", "gobo_decal_fragment", nil, additive: true)
         compositePipe = try pipe("fullscreen_vertex", "composite_fragment", nil, additive: false, final: true)
+        let hd = MTLRenderPipelineDescriptor()   // the dissolve: blended over the picture by its alpha
+        hd.vertexFunction = lib.makeFunction(name: "fullscreen_vertex")
+        hd.fragmentFunction = lib.makeFunction(name: "held_fragment")
+        if let ca = hd.colorAttachments[0] {
+            ca.pixelFormat = view.colorPixelFormat
+            ca.isBlendingEnabled = true
+            ca.sourceRGBBlendFactor = .sourceAlpha; ca.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            ca.sourceAlphaBlendFactor = .one; ca.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        }
+        heldPipe = try device.makeRenderPipelineState(descriptor: hd)
+        finalFormat = view.colorPixelFormat
         do {  // drawings on the floor: a page (the wall's quad) in premultiplied alpha over the scene
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "wall_vertex")

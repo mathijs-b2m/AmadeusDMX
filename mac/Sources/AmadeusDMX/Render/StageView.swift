@@ -267,6 +267,8 @@ final class StageController: ObservableObject {
     @Published var haze: Double = 0.6 { didSet { renderer?.haze = Float(haze) } }
     @Published var exposure: Double = 1.0 { didSet { renderer?.exposure = Float(exposure) } }
     @Published var autoOrbit = false { didSet { renderer?.autoOrbit = autoOrbit } }
+    /// Show Cam: the camera moves from shot to shot by itself, for filming the show.
+    @Published var showCam = false { didSet { if renderer?.showCam != showCam { renderer?.showCam = showCam } } }
     /// Fly through the room: you are the camera.
     @Published var fly = false {
         didSet {
@@ -299,6 +301,8 @@ final class StageController: ObservableObject {
         r.haze = Float(haze)
         r.exposure = Float(exposure)
         r.autoOrbit = autoOrbit
+        r.showCam = showCam
+        r.onShowCamEnd = { [weak self] in DispatchQueue.main.async { self?.showCam = false } }
         r.fly = fly
         r.inRoom = inRoom
         r.workLight = workLight

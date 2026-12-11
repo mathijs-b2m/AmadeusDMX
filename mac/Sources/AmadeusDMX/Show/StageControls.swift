@@ -94,6 +94,13 @@ struct CameraButtons: View {
             .help(p.rawValue)
         }
         Button {
+            stage.showCam.toggle()
+        } label: {
+            Image(systemName: "video").frame(width: 18, height: 18)
+        }
+        .buttonStyle(stage.showCam ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
+        .help("Show Cam: the camera films the show by itself, shot after shot on the bar (dolly, crane, truck, drone, close-ups), now gliding, now a hard cut or a soft dissolve. Move the camera or pick a view to take over.")
+        Button {
             stage.fly.toggle()
         } label: {
             Image(systemName: "figure.walk.motion").frame(width: 18, height: 18)

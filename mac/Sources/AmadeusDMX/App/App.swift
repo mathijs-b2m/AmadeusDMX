@@ -135,6 +135,11 @@ struct AppCommands: Commands {
             Divider()
             Button(model.showInspector ? "Hide Director" : "Show Director") { model.showInspector.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+            Button(model.cleanStage ? "Leave Clean Stage" : "Clean Stage for Recording") {
+                if !model.cleanStage { model.section = .show }
+                model.cleanStage.toggle()
+            }
+            .keyboardShortcut("c", modifiers: [.command, .control])
         }
     }
 }

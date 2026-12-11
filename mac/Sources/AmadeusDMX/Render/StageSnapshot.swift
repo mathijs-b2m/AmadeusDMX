@@ -120,6 +120,12 @@ enum StageSnapshot {
                 if k == 0 {
                     r.setPreset(preset, animated: false)
                     if let yaw = UserDefaults.standard.string(forKey: "cameraYaw").flatMap(Float.init) { r.orbit(dx: -yaw * .pi / 180 / 0.005, dy: 0) }
+                    // -cameraEye 3,4,1.7 -cameraTarget 3,-1.5,1.2: the camera just there (metres, as the rig)
+                    func xyz(_ k: String) -> SIMD3<Float>? {
+                        let v = (UserDefaults.standard.string(forKey: k) ?? "").split(separator: ",").compactMap { Float($0) }
+                        return v.count == 3 ? SIMD3(v[0], v[1], v[2]) : nil
+                    }
+                    if let e = xyz("cameraEye"), let t = xyz("cameraTarget") { r.place(.from(eye: e, target: t)) }
                 }
             }
             guard let cmd = r.queue.makeCommandBuffer() else { continue }
