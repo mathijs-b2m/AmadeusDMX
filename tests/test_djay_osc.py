@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from amadeus.show.sources.djay_osc import MOVED_S, Clock, Osc, message, parse, text
+from amadeus.show.sources.djay_osc import MOVED_S, SILENT_S, Clock, Osc, message, parse, text
 
 
 def test_messages_parse_back():
@@ -79,7 +79,13 @@ def test_a_deck_from_its_messages():
     send("/djay/turntable1/song/loaded", 1)
     send("/djay/turntable1/playback/bpm", 147.0)
     send("/djay/turntable1/playback/playing", 1)
-    assert d.play(t) and not d.play(t + MOVED_S + 0.01)  # started, but its time must move from now on
+    assert d.play(t) and d.play(t + MOVED_S + 0.01)  # started, no time heard since: read late, not stopped
+    t0 = t
+    for i in range(1, 8):  # its time stands still in djay's own messages: stopped
+        t = t0 + i * 0.02
+        send("/djay/turntable1/playback/time", 30.18)
+    assert not d.play(t)  # started, but its time must move from now on
+    t = t0
     assert abs(d.speed - 0.98) < 1e-9 and d.duration == 183.2 and d.title == "Lose My Mind - Radio Edit"
     send("/djay/mixer/turntable1/lineFader", 0.5)
     send("/djay/mixer/crossfader", 1.0)
@@ -268,3 +274,17 @@ def test_djays_section_and_bar_reach_the_deck(monkeypatch):
     deck = d.decks[1]
     assert (deck.section, deck.upcoming) == ("Buildup", "Drop") and deck.bar_beat == pytest.approx(2.5)
     assert deck.bar_beat_at(0.18 + 0.5) == pytest.approx(3.5)  # 120 BPM: a beat on, half a second later
+
+
+def test_a_late_read_is_not_a_stop():
+    """The listener thread held up (a busy computer) reads nothing for a while: the deck plays on, its position
+    runs on, until djay's messages say otherwise or nothing comes at all for a second."""
+    osc = Osc(listen=False)
+    for i in range(10):
+        osc.handle("/djay/turntable1/playback/time", [30.0 + i * 0.02], i * 0.02)
+    d, t = osc.decks[1], 0.18
+    assert d.play(t + 0.4) and abs(d.pos(t + 0.4) - 30.58) < 1e-6  # 400 ms unread: still playing, on time
+    assert not d.play(t + SILENT_S + 0.01)
+    for i in range(1, 8):  # then its messages come in, the time standing still: paused
+        osc.handle("/djay/turntable1/playback/time", [30.18], t + i * 0.02)
+    assert not d.play(t + 0.14)

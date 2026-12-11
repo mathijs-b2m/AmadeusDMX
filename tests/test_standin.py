@@ -102,15 +102,64 @@ def test_the_grooves_bars_fall_on_the_dj_softwares():
     assert (t / beat) % 4 == pytest.approx(2.1)
 
 
-def test_another_part_waits_for_its_groove_and_the_next_is_built_ahead(monkeypatch):
-    built = []
+def _no_threads(monkeypatch):
+    started = []
     monkeypatch.setattr(standin.threading, "Thread", lambda target, args, daemon: type(
-        "T", (), {"start": lambda self: built.append(args[0])})())  # fmt: skip
+        "T", (), {"start": lambda self: started.append(args[0])})())  # fmt: skip
+    return started
+
+
+def test_another_part_waits_for_its_groove_and_the_next_is_built_ahead(monkeypatch):
+    started = _no_threads(monkeypatch)
     ins = standin.StandIns({}, False)
     deck = Deck(1, "", 10.0, 300.0, True, BPM, BPM, 1.0, 0.0, title="x", section="Buildup", upcoming="Drop")
     assert ins.get(deck) is None
-    assert [k[3] for k in built] == ["buildup", "groove", "drop"]
+    assert started == [1]  # one builder for the deck
+    assert [k[3] for k in ins.wanted[1]] == ["buildup", "groove", "drop"]
     ins.shows[(1, BPM, "", "groove")] = (type("A", (), {"bpm": BPM})(),)
     assert ins.get(deck) is ins.shows[(1, BPM, "", "groove")]  # a plain groove until the buildup is in
     deck.section = "Drop"
     assert ins.get(deck) is ins.shows[(1, BPM, "", "groove")]  # the part before plays on while the drop builds
+
+
+def test_a_tempo_glide_builds_one_at_a_time_and_keeps_few(monkeypatch):
+    """An automix glides the tempo of a deck whose track isn't prepared: a new tempo every frame. That once
+    started a build thread per tempo (hundreds), starving the track's own analysis and stalling the show."""
+    started = _no_threads(monkeypatch)
+    built = []
+
+    def fake_build(rig, bpm, duration, style, real_output, kind):
+        built.append((bpm, kind))
+        return (type("A", (), {"bpm": bpm})(),)
+
+    monkeypatch.setattr(standin, "build", fake_build)
+    ins = standin.StandIns({}, False)
+    deck = Deck(2, "", 10.0, 300.0, True, 128.0, 128.0, 1.0, 0.0, title="x")
+    for i in range(300):  # 128 → 158 BPM in 0.1 steps
+        deck.bpm = deck.bpm0 = 128.0 + i / 10
+        ins.get(deck)
+    assert started == [2]  # one builder, not one per tempo
+    ins._builder(2)  # it builds what the deck asks for now, not every tempo it passed
+    assert built == [(157.9, "groove")]
+    assert 2 not in ins.builders
+    for i in range(20):
+        deck.bpm = deck.bpm0 = 100.0 + i
+        ins.get(deck)
+        ins._builder(2)
+    assert len([k for k in ins.shows if k[0] == 2]) <= standin.KEEP
+    assert ins.get(deck) is not None
+
+
+def test_a_failed_build_is_not_retried_in_a_loop(monkeypatch):
+    _no_threads(monkeypatch)
+    calls = []
+
+    def broken(*a):
+        calls.append(a)
+        raise ValueError("no")
+
+    monkeypatch.setattr(standin, "build", broken)
+    ins = standin.StandIns({}, False)
+    ins.get(Deck(1, "", 10.0, 300.0, True, BPM, BPM, 1.0, 0.0, title="x"))
+    ins._builder(1)
+    assert len(calls) == 1 and 1 not in ins.builders

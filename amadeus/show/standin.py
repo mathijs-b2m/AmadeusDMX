@@ -22,6 +22,7 @@ FPS = 46.875
 BARS = 8  # per phrase
 DEFAULT_BPM = 120.0  # the DJ software doesn't say the tempo (rare)
 LOOP_PHRASES = 4  # the groove repeats after this many phrases
+KEEP = 6  # stand-ins kept per deck (a tempo glide asks for a new one every 0.1 BPM)
 
 # What the groove plays as, when the DJ software says which part of the track plays (djay Pro 6's OSC: its own
 # sections). A song part makes the rule director pick that section's looks (rules.PART_SECTION); the rest is how
@@ -170,7 +171,8 @@ class StandIns:
         self.rig, self.real_output, self.style_genre = rig, real_output, style_genre
         self.shows: dict[tuple, tuple] = {}  # (deck, bpm, style, kind) → show (an engine per deck: it keeps state)
         self.playing: dict[int, tuple] = {}  # deck → (kind, show) it last got: kept while the next kind builds
-        self.building: set[tuple] = set()
+        self.wanted: dict[int, list] = {}  # deck → the stand-ins it asked for last, most needed first
+        self.builders: set[int] = set()  # decks with a build running: one at a time each, never a thread per ask
         self.said: set[tuple] = set()  # (deck, file, bpm) already logged
         self.last_bpm = 0.0  # the tempo the night last played at: for a track whose own tempo nobody knows
         self.lock = threading.Lock()
@@ -180,12 +182,12 @@ class StandIns:
         unprepared track is on a deck, so it is there when the DJ presses play."""
         bpm, style = round(track_bpm(deck, self.last_bpm), 1), self.style_genre()
         kind, after = kind_of(getattr(deck, "section", "")), kind_of(getattr(deck, "upcoming", ""))
-        with self.lock:
-            for k in dict.fromkeys((kind, "groove", after)):  # its part; a plain groove first-aid; the next part
-                key = (deck.deck, bpm, style, k)
-                if key not in self.shows and key not in self.building:
-                    self.building.add(key)
-                    threading.Thread(target=self._build, args=(key,), daemon=True).start()
+        with self.lock:  # its part; a plain groove first-aid; the next part
+            wanted = [(deck.deck, bpm, style, k) for k in dict.fromkeys((kind, "groove", after))]
+            self.wanted[deck.deck] = wanted
+            if deck.deck not in self.builders and any(k not in self.shows for k in wanted):
+                self.builders.add(deck.deck)
+                threading.Thread(target=self._builder, args=(deck.deck,), daemon=True).start()
             show = self.shows.get((deck.deck, bpm, style, kind))
             was = self.playing.get(deck.deck)
             if show is None and was and was[1][0].bpm == bpm:
@@ -214,14 +216,33 @@ class StandIns:
             pos = (round((b - bar_beat) / 4) * 4 + bar_beat) * beat
         return min(max(pos, 0.0) % show[0].duration, show[0].duration - 0.05)
 
+    def _builder(self, n: int):
+        """Deck n's stand-ins, one after another, always the one it asks for now: a tempo glide (an automix, a
+        pitch ride with no track tempo known) asks for a new tempo every frame, and a thread for each once piled
+        up hundreds, starving the analysis of the very track it stood in for."""
+        while True:
+            with self.lock:
+                key = next((k for k in self.wanted.get(n, ()) if k not in self.shows), None)
+                if key is None:
+                    self.builders.discard(n)
+                    return
+            self._build(key)
+
     def _build(self, key: tuple):
-        _, bpm, style, kind = key
+        n, bpm, style, kind = key
         try:
             show = build(self.rig, bpm, LOOP_PHRASES * BARS * 4 * 60.0 / bpm, style, self.real_output, kind)
-            with self.lock:
-                self.shows[key] = show
         except BaseException as e:  # noqa: BLE001 - a stand-in must never stop the show
             print(f"  ⚠ no stand-in show at {bpm:.1f} BPM: {e}")
-        finally:
-            with self.lock:
-                self.building.discard(key)
+            show = None
+        with self.lock:
+            if show is None:  # not asked again until it is wanted anew
+                self.wanted[n] = [k for k in self.wanted.get(n, ()) if k != key]
+                return
+            self.shows[key] = show
+            keep = set(self.wanted.get(n, ()))
+            playing = self.playing.get(n)
+            mine = [k for k in self.shows if k[0] == n]
+            for k in mine[: max(0, len(mine) - KEEP)]:  # the oldest go, never one asked for or playing
+                if k not in keep and not (playing and self.shows[k] is playing[1]):
+                    del self.shows[k]
