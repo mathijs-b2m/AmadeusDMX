@@ -870,4 +870,14 @@ class SetGenre:
             return out
 
 
-__all__ = ["DEFAULT_PALETTES", "NAMED", "STYLES", "SetGenre", "Style", "check", "named_palette", "named_shows", "style_for"]
+__all__ = [
+    "DEFAULT_PALETTES",
+    "NAMED",
+    "STYLES",
+    "SetGenre",
+    "Style",
+    "check",
+    "named_palette",
+    "named_shows",
+    "style_for",
+]

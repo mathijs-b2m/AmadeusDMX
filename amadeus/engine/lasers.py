@@ -207,7 +207,9 @@ class LasersMixin:
         n, frac, lift = LASER_SHAPES.get(fx, LASER_SHAPES["beams"])
         spread = scan * frac * (0.4 + 0.6 * min(max(s.size, 0.0), 1.0))
         az0 = info["aim_az"] + (s.pan - 0.5) * max(scan - spread, 4.0)
-        el_axis = info["base_el"] + (0.0 if info.get("aimed") else lift) + (min(max(s.tilt, 0.0), 1.0) - 0.5) * info["offset"]
+        el_axis = (
+            info["base_el"] + (0.0 if info.get("aimed") else lift) + (min(max(s.tilt, 0.0), 1.0) - 0.5) * info["offset"]
+        )
         A = geometry.direction(az0, el_axis)
         a0, a1, a2 = A.tolist()
         # A × up and P0 × A, written out: np.cross costs ~20 µs on a 3-vector (same operations, same results)
