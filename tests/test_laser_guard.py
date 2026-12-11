@@ -98,3 +98,24 @@ def test_the_laser_guard_keeps_a_big_rig_in_time():
     # a show laptop. The guard takes ~1x the reference on an M3 Mac, ~1.8x under Windows' x64 emulation; at 8x
     # (~47 ms on the Mac) the light loop fell behind the music.
     assert best(guard) < 4 * best(reference)
+
+
+def test_a_laser_hung_high_may_lie_flat_but_never_points_down():
+    """A laser hung 4.5 m or higher may go down to horizontal (a sheet over the crowd), never below; one hung
+    lower keeps LASER_MIN_EL_DEG."""
+    from amadeus.engine.lasers import LASER_HIGH_M, LASER_HIGH_MIN_EL_DEG, LASER_MIN_EL_DEG
+    from amadeus.engine.state import State
+
+    eng = engine("laser-zones", real_output=False)
+    for info in eng.laser_info:
+        want = LASER_HIGH_MIN_EL_DEG if info["pos"][2] >= LASER_HIGH_M else LASER_MIN_EL_DEG
+        assert info["min_el"] >= want
+        assert info["min_el"] > 0
+    flat = {**eng.laser_info[0], "base_el": -20.0, "min_el": LASER_HIGH_MIN_EL_DEG, "aimed": True}
+    s = State(dimmer=1.0, tilt=0.0)
+    s.fx, s.size = "fan", 1.0
+    eng.laser_info = [flat]
+    eng.lasers = eng.lasers[:1]
+    eng._laser_guard({eng.lasers[0]["id"]: s}, 0.0)
+    dirs = eng._laser_dirs(s, flat, 0.0)
+    assert s.dimmer == 0 or float(dirs[:, 2].min()) > 0  # raised to the floor or blanked: never down
