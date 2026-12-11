@@ -27,6 +27,11 @@ fixture on its own. Here:
 - **the drums**: the kick bumps the washes only at the climax (elsewhere they fade, never pump); once it's loud
   the snare flashes the beams white.
 
+**The feel** (0 tranquil … 1 epic, the song's dial or heard: engine/timecode.py) paces music with a groove: tranquil,
+the chase steps every half bar (a step a bar when quiet), the drums stay off the rig, builds have no riser and the
+sections' names (a drop, a build) are ignored; at the middle the chase steps on the beat and the drums play in the
+biggest bars only; epic is everything above, as written for the club.
+
 Decisions that would flip from bar to bar (the melody or the chase) follow the majority of the bars around them.
 
 The melody gets its lights only where it is **obvious**: one instrument (or the voice) clearly carries a line that
@@ -84,6 +89,16 @@ MOTIF_SHARE = 0.5  # …with at least this share of its notes in a motif (a line
 MIN_MELODY_BARS = 2  # …for at least this many bars in a row
 CALM_RISE_PER_BAR = 0.06  # calm music: the base builds very gently (dark to full in ~14 bars)…
 CALM_FALL_PER_BAR = 0.08  # …and falls as gently
+# the feel (0 tranquil … 1 epic) of music with a groove: a sung ballad at 90 BPM is not a club track at full force.
+# Under each feel the chase steps this many times slower (tranquil: the beams step every half bar, not every eighth)
+FEEL_SLOWER = ((1 / 3, 4.0), (2 / 3, 2.0))
+MAX_STEP = 4.0  # (no chase slower than a step a bar)
+DRUMS_FEEL = (0.25, 1.0)  # the kick pumps the washes and the snare flashes the beams in the song's biggest bars: in
+# none of them at the first feel, a growing share up to all of them at the second (as written for the club)
+RISER_FEEL = 1 / 3  # a riser of eighths into a landing from this feel
+NAMES_FEEL = 2 / 3  # under this feel the sections' names (a drop, a build) don't nudge the energy: a song's parts
+# were named by a director that may have read it as a club track
+QUIET_LAND_GAP = 16  # under NAMES_FEEL landings at least this many bars apart (the big moments only)
 KINDS = ("intro", "groove", "buildup", "drop", "breakdown", "outro")
 
 
@@ -308,6 +323,20 @@ def _majority(xs: list, w: int = 1) -> list:
     return out
 
 
+def slower(feel: float | None) -> float:
+    """How many times slower the chase steps at this feel (None: as written for the club)."""
+    if feel is None:
+        return 1.0
+    return next((x for top, x in FEEL_SLOWER if feel < top), 1.0)
+
+
+def drum_share(feel: float | None) -> float:
+    """The share of the song's bars (its biggest) where the drums play on the rig, at this feel."""
+    if feel is None:
+        return 1.0
+    return float(np.clip((feel - DRUMS_FEEL[0]) / (DRUMS_FEEL[1] - DRUMS_FEEL[0]), 0.0, 1.0))
+
+
 def parts(
     score: Score,
     r: Roles,
@@ -316,10 +345,15 @@ def parts(
     energy: np.ndarray,
     audible: np.ndarray | None = None,
     calm: bool = False,
+    feel: float | None = None,
 ) -> list[Part]:
     """Per bar (between `edges`, `energy` each): its layers. `sections` (start, end, name): the plan's, a nudge.
     `audible`: whether music sounds in the bar (while it does, the hit lights always play something). `calm`:
-    music without a groove (a film score): gentle builds, slow waves, no hits."""
+    music without a groove (a film score): gentle builds, slow waves, no hits. `feel` (music with a groove, 0
+    tranquil … 1 epic; None: epic): how fast the chase steps, in how many of the biggest bars the drums play on
+    the rig, whether builds end in a riser."""
+    slow = slower(None if calm else feel)
+    named = calm or feel is None or feel >= NAMES_FEEL
     audible = np.ones(len(edges) - 1, bool) if audible is None else np.asarray(audible, bool)
     n = len(edges) - 1
     starts = [a for a, _, _ in sections]
@@ -337,18 +371,19 @@ def parts(
         names.append(name)
         first_of_section.append(abs(edges[b] - a_) < 1e-3 or b == 0)
         rise = BUILD_RISE * (edges[b] - a_) / max(z_ - a_, 1e-6) if kind == "buildup" else 0.0
-        e[b] = float(np.clip(energy[b] + (0.0 if calm else BIAS.get(kind, 0.0) + rise), 0, 1))
+        e[b] = float(np.clip(energy[b] + (BIAS.get(kind, 0.0) + rise if named and not calm else 0.0), 0, 1))
     # landings: where the energy jumps; the biggest jumps first, kept apart (a stop-start passage's small jumps
     # don't take the place of the slam after its silence)
     jumps = []
     for b in range(1, n):
         before = min(e[b - 1], float(np.mean(e[max(b - 2, 0) : b])))  # (a single quiet bar before it will do)
-        need = SECTION_JUMP if first_of_section[b] and kind_of(names[b]) == "drop" else JUMP
+        need = SECTION_JUMP if named and first_of_section[b] and kind_of(names[b]) == "drop" else JUMP
         if e[b] - before >= need and e[b] >= LAND_FROM:
             jumps.append((e[b] - before, b))
     hits: list[int] = []
+    land_gap = LAND_GAP_BARS if named else QUIET_LAND_GAP
     for _, b in sorted(jumps, reverse=True) if not calm else ():
-        if all(abs(b - h) >= LAND_GAP_BARS for h in hits):
+        if all(abs(b - h) >= land_gap for h in hits):
             hits.append(b)
     hits.sort()
     to_land = {}
@@ -377,6 +412,9 @@ def parts(
         obvious = L is not None and cover >= OBVIOUS_LEAD * nxt and _motif_share(score, best, a_, z_) >= MOTIF_SHARE
         melody.append(best if plays and obvious and b not in to_land else "")
     melody = _runs_at_least(_majority(melody), MIN_MELODY_BARS)
+    # the drums play in the song's biggest bars only, as many as the feel asks for
+    drums_from = 1.0 - drum_share(None if calm else feel)
+    big = np.array([float(np.mean(e <= x)) for x in e]) if n else e
     out = []
     was = [0.0] * len(r.wash)
     for b in range(n):
@@ -400,18 +438,22 @@ def parts(
             p.wave = bool(audible[b])
         elif k is not None:  # building into a landing: the beams' chase speeds up (the base follows the music)
             # (quiet music builds slowly: no faster than the beat, and no riser)
-            p.chase = [BUILD_STEPS[k] if e[b] >= QUIET else max(BUILD_STEPS[k], 1.0)]
-            p.riser = k == 1 and e[b] >= QUIET
+            step = min(BUILD_STEPS[k] * slow, MAX_STEP)
+            p.chase = [step if e[b] >= QUIET else max(step, 1.0)]
+            p.riser = k == 1 and e[b] >= QUIET and (feel is None or feel >= RISER_FEEL)
         elif not melody[b] and audible[b]:  # music plays: the hit lights never stand still
-            p.chase = [0.5 if e[b] >= LOUD else 1.0 if e[b] >= QUIET else 2.0]
+            p.chase = [min((0.5 if e[b] >= LOUD else 1.0 if e[b] >= QUIET else 2.0) * slow, MAX_STEP)]
         p.melody = melody[b]
         p.soft = calm or e[b] < SOFT
         if calm:
             out.append(p)
             continue
         kicks = score.lanes["kick"].between(a_, z_) if "kick" in score.lanes else []
-        p.kick = len(kicks) > 0 and e[b] >= TUTTI  # (only at the climax: elsewhere the washes fade, never pump)
-        p.snare = e[b] >= SNARE_FROM and "snare" in score.lanes and len(score.lanes["snare"].between(a_, z_)) > 0
-        p.tutti = e[b] >= TUTTI
+        drums = drums_from <= 0.0 or (drums_from < 1.0 and big[b] > drums_from)
+        p.kick = drums and len(kicks) > 0 and e[b] >= TUTTI  # (only at the climax: elsewhere the washes fade)
+        p.snare = (
+            drums and e[b] >= SNARE_FROM and "snare" in score.lanes and len(score.lanes["snare"].between(a_, z_)) > 0
+        )
+        p.tutti = drums and e[b] >= TUTTI
         out.append(p)
     return out

@@ -209,13 +209,13 @@ public sealed class PadsCard(AppModel model)
         {
             if (!on) _dial = pads.Heard ?? _dial;
             model.Feed.Send(new Dictionary<string, object?> { ["type"] = "feel", ["value"] = on ? null : _dial });
-        }).Tooltip(L("Auto: heard from the song, how near its loud parts it stays and how many low hits it has. Off: you set it for this song, and it's kept."));
+        }).Tooltip(L("Auto: heard from the song. Calm music: how near its loud parts it stays and how many low hits it has. A groove: a club track plays Epic, a song by its tempo. Off: you set it for this song, and it's kept."));
         return UI.VStack(4,
             UI.HStack(8, UI.Label("dial.medium", L("Feel"), Font.Callout).Bold(), UI.Spacer(), check),
             UI.HStack(6, UI.Text(L("Tranquil"), Font.Caption2).Secondary(), slider, UI.Text(L("Epic"), Font.Caption2).Secondary()))
             .Tooltip(pads.Calm
                 ? L("How this song's show plays: slow swells and long takeovers, or quicker, bigger, every group joining and the orchestra's hits lifting the lights. Changing it writes the song's show again.")
-                : L("The feel shapes calm shows (film scores, ambient); this song plays its own groove."));
+                : L("How this song's show plays: Tranquil steps the beams every half bar and keeps the drums off the rig, the middle steps on the beat with the drums in the biggest parts, Epic chases the eighths with the kick and snare on every light. Changing it writes the song's show again."));
     }
 
     string Said(PadStatus p) =>
