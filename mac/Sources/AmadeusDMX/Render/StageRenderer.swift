@@ -465,7 +465,13 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             enc.setDepthStencilState(lightDepth)
             if !decals.isEmpty {
                 enc.setRenderPipelineState(decalPipe)
-                enc.setVertexBytes(decals, length: decals.count * MemoryLayout<DecalInstance>.stride, index: 2)
+                // (setVertexBytes takes at most 4 KB: a big rig's spots, lasers' among them, need a buffer)
+                let len = decals.count * MemoryLayout<DecalInstance>.stride
+                if len <= 4096 {
+                    enc.setVertexBytes(decals, length: len, index: 2)
+                } else if let buf = device.makeBuffer(bytes: decals, length: len) {
+                    enc.setVertexBuffer(buf, offset: 0, index: 2)
+                }
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: decals.count)
             }
             if !goboDecals.isEmpty, let tex = goboTexture {
