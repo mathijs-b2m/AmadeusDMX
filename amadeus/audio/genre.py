@@ -82,7 +82,8 @@ GENRES = {
 MIN_CONFIDENCE = 0.3  # the model less sure than this (with the artist known): the fallbacks decide. Low on
 # purpose: what it loses to is a tag or the audio's tempo family, and torn between pop and edm for Coldplay
 # (0.39) it is still far better than "house" from 124 BPM
-MIN_CONFIDENCE_TITLE_ONLY = 0.85  # no artist known: a title alone ("Symphony") is a weak clue
+MIN_CONFIDENCE_TITLE_ONLY = 0.85  # no artist known: a title alone ("Symphony") is a weak clue, never asked
+# when the sound says hardcore, hardstyle, cumbia or dubstep
 BEATLESS = {"cinematic", "classical", "ambient"}  # the model may only say these when the audio agrees
 OVERRIDES = paths.CONFIG / "genres.json"
 CACHE = paths.CACHE / "genres"
@@ -359,7 +360,9 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
         return GenreCall(you, "you", f)
     meta = tags(a.path)
     artist, title = artist_title(a, meta)
-    named = from_model(artist, title) if ask_model else None
+    heard = is_hardcore(f) or is_hardstyle(f) or is_cumbia(f) or is_dubstep(f)  # the sound, not a guess
+    # (a title alone loses to it: "The Colors of Christmas", a hardstyle track without tags, was pop to the model)
+    named = from_model(artist, title) if ask_model and (artist or not heard) else None
     if named:
         genre, confidence = named
         sure = confidence >= (MIN_CONFIDENCE if artist else MIN_CONFIDENCE_TITLE_ONLY)
@@ -373,10 +376,7 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
     tagged = from_tag(meta)
     if tagged:
         return GenreCall(_kind_of(tagged, f), "tag", f)
-    if (
-        is_hardcore(f) or is_hardstyle(f) or is_cumbia(f) or is_dubstep(f)
-    ):  # heard, not guessed from a tempo: the track keeps its own
-        # style in any set
+    if heard:  # heard, not guessed from a tempo: the track keeps its own style in any set
         return GenreCall(from_audio(f), "sound", f)
     return GenreCall(from_audio(f), "audio", f)
 
