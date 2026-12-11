@@ -44,6 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
+from amadeus.audio import form as formlib
 from amadeus.audio import notes as notelib
 from amadeus.audio import stems as stemlib
 from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
@@ -62,7 +63,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 17  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 18  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -116,6 +117,12 @@ CALM_EPIC = {"up": 1.5, "down": 3.0, "turn": 4.0, "join": (0.25, 0.5, 0.75), "be
 CALM_HIT_FEEL = 0.5  # from this feel the orchestra's big hits lift the lit groups to full, and let go slowly
 FEEL_GAP_DB = (9.0, 4.0)  # auto feel: how far the song's middle stays under its loud parts (tranquil, epic)…
 FEEL_KICKS = (1.1, 1.6)
+# music with a groove, auto feel: a club track (its genre, or produced copies / synth-led) plays epic; anything else
+# by its tempo, from the first feel at the first BPM to the second at the second (a 90 BPM ballad steps on the beat)
+GROOVE_FEEL = (0.35, 0.85)
+GROOVE_FEEL_BPM = (90.0, 130.0)
+SONG_FEEL_TOP = 0.6  # …and a sung song (verses and choruses) no higher: its chase steps on the beat, not the eighths
+STAB_FEEL = (0.95, 2.0)  # a tranquil groove: only stabs this strong, at least this many bars apart (epic: as written)
 # expressive pads (timecode/pads.py): the user's taps, read into an expression, played with the rig there is
 PAD_ATTACK = (0.03, 0.4)  # an accent comes up this quickly (a hit, a swell)…
 PAD_RELEASE = (0.35, 1.4)  # …and lets go over this
@@ -242,7 +249,7 @@ class TimecodeMixin(LightshowMixin):
             bool(self.a.path and Path(self.a.path).exists() and stemlib.separated(self.a.path)),
             notelib.available(),  # written without the note model: again once it is there
             self.tc_calm,
-            self.tc_feel if self.tc_calm else None,
+            self.tc_feel,
             self.tc_drive,  # (the operator's level and the set's size, in calm music)
             pads.key(self.a.path) if self.a.path else "",  # (trained again: written again)
             [round(d.start, 2) for d in self.plan],
@@ -392,7 +399,7 @@ class TimecodeMixin(LightshowMixin):
         loud = np.maximum(self.a.bands_db["mid"], self.a.bands_db["bass"])
         self._tc_say(3, "planning bar by bar")
         energy, audible = choreo.bar_energy(loud, self.a.fps, edges, sc)
-        bars = choreo.parts(sc, roles, sections, edges, energy, audible, calm=self.tc_calm)
+        bars = choreo.parts(sc, roles, sections, edges, energy, audible, calm=self.tc_calm, feel=self.tc_feel)
         self._tc_say(4, "writing the cues")
         self.tc_moods = self._tc_moods(bars, sections) if self.tc_calm else [(0.0, 0)]
         self.tc_lanes = {n: np.asarray(ln.t, float) for n, ln in sc.lanes.items()}
@@ -469,13 +476,16 @@ class TimecodeMixin(LightshowMixin):
 
     @property
     def tc_feel(self) -> float:
-        """How the calm show plays, 0 tranquil … 1 epic: the song's own dial when the user set one, else heard: a
-        song that stays near its loud parts with a lot of low hits drives (an energetic film score)."""
+        """How the show plays, 0 tranquil … 1 epic: the song's own dial when the user set one, else heard. Calm
+        music: a song that stays near its loud parts with a lot of low hits drives (an energetic film score). Music
+        with a groove: a club track is epic; anything else by its tempo (a ballad tranquil, a stomper epic)."""
         dial = getattr(self, "tc_feel_dial", None)
         if dial is None and self.a.path:
             dial = pads.feel(self.a.path)  # (the song's own dial, set in the app)
         if dial is not None:
             return float(np.clip(dial, 0.0, 1.0))
+        if not self.tc_calm:
+            return self._tc_groove_feel()
         b = self.a.bands_db
         loud = np.maximum(b["mid"], b["bass"])
         gap = float(np.percentile(loud, 90) - np.percentile(loud, 50))
@@ -484,6 +494,24 @@ class TimecodeMixin(LightshowMixin):
         a = (FEEL_GAP_DB[0] - gap) / (FEEL_GAP_DB[0] - FEEL_GAP_DB[1])
         k = (kicks - FEEL_KICKS[0]) / (FEEL_KICKS[1] - FEEL_KICKS[0])
         return round(float(np.clip((np.clip(a, 0, 1) + np.clip(k, 0, 1)) / 2, 0.0, 1.0)), 2)
+
+    def _tc_groove_feel(self) -> float:
+        """Music with a groove, heard: a club track (its genre says so, or the audio: produced copies, synth-led)
+        plays epic, as written for the club; a song, or anything it can't tell, by its tempo."""
+        a = self.a
+        facts = getattr(a, "form_facts", None) or {}
+        club = (
+            getattr(a, "genre", "") in formlib.CLUB_GENRES
+            or facts.get("copies", 1.0) <= formlib.COPIES
+            or facts.get("synth_led", 0.0) >= formlib.SYNTH_LED
+        )
+        if club:
+            return 1.0
+        x = (float(a.bpm) - GROOVE_FEEL_BPM[0]) / (GROOVE_FEEL_BPM[1] - GROOVE_FEEL_BPM[0])
+        f = GROOVE_FEEL[0] + (GROOVE_FEEL[1] - GROOVE_FEEL[0]) * float(np.clip(x, 0.0, 1.0))
+        if getattr(a, "form", "") == "song":
+            f = min(f, SONG_FEEL_TOP)
+        return round(f, 2)
 
     def _calm(self, name: str):
         """A calm knob at this show's feel, between the tranquil constant and CALM_EPIC's."""
@@ -847,12 +875,16 @@ class TimecodeMixin(LightshowMixin):
             return []
         top = float(np.percentile(loud, 95))
         fps = self.a.fps
+        # a groove at a tranquil feel: only the strongest, far apart (the drums' share of the rig, choreo.drum_share)
+        s = 1.0 if self.tc_calm else choreo.drum_share(self.tc_feel)
+        strength = STAB_FEEL[0] + (STAB_STRENGTH - STAB_FEEL[0]) * s
+        gap = max(STAB_GAP, (1.0 - s) * STAB_FEEL[1] * self._tc_bar())
         out: list[tuple[float, float, float]] = []
         for t, s_, d in zip(h.t, h.strength, h.decay):
             k = int(t * fps)
-            if s_ < STAB_STRENGTH or k >= len(loud) or float(np.max(loud[k : k + 5])) < top - STAB_DB:
+            if s_ < strength or k >= len(loud) or float(np.max(loud[k : k + 5])) < top - STAB_DB:
                 continue
-            if out and t - out[-1][0] < STAB_GAP:
+            if out and t - out[-1][0] < gap:
                 continue
             out.append((float(t), float(d), float(s_)))
         return out
@@ -908,7 +940,14 @@ class TimecodeMixin(LightshowMixin):
         pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
         beats = np.asarray(self.beats, float)
         beat = float(np.median(np.diff(beats))) if len(beats) > 1 else 0.5
-        grid = {2.0: beats[::2], 1.0: beats, 0.5: np.asarray(self.eighth_t), 0.25: np.asarray(self.sixteenth_t)}
+        downbeats = np.asarray(self.downbeat_times, float)
+        grid = {
+            4.0: downbeats if len(downbeats) else beats[::4],
+            2.0: beats[::2],
+            1.0: beats,
+            0.5: np.asarray(self.eighth_t),
+            0.25: np.asarray(self.sixteenth_t),
+        }
 
         def dark(t):
             return any(a <= t < b - 0.01 for a, b in pauses)

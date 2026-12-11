@@ -598,3 +598,53 @@ def test_calm_music_the_main_character_leads_every_wave(calm):
     assert len(lit) > 0.5 * len(grid)  # lit through the song (dark only to change colour)
     others = [g for g in groups if set(g).isdisjoint(lead)]
     assert others and glow(groups[0]).mean() > max(glow(g).mean() for g in others)  # it glows most
+
+
+def _at_feel(monkeypatch, feel, genre="rock"):
+    a = tune()
+    a.genre = genre
+    monkeypatch.setattr(T.TimecodeMixin, "tc_feel_dial", feel, raising=False)
+    rig = load_rig("tests/sets/showcase.json")
+    return Engine(a, direct(a, TimecodeDirector(), verbose=False), rig, real_output=False).tc_tape
+
+
+def _hits_per_light(s):
+    n: dict[str, int] = {}
+    for c in s["cues"]:
+        for i in c["ids"]:
+            n[i] = n.get(i, 0) + 1
+    return sum(n.values()) / max(len(n), 1) / s["duration"]
+
+
+def test_a_tranquil_groove_steps_slowly_and_keeps_the_drums_off_the_rig(monkeypatch):
+    """A sung ballad at Tranquil is not a club track at full force: the chase steps every half bar or slower, no
+    kick or snare on the rig, no riser; Epic plays as written for the club, the middle in between."""
+    calm, mid, epic = (_at_feel(monkeypatch, f) for f in (0.05, 0.5, 1.0))
+    steps = lambda s: [x for b in s["bars"] for x in b["chase"]]  # noqa: E731
+    assert min(steps(calm)) >= 1.0 and np.median(steps(calm)) >= 2.0
+    assert not any(b["kick"] or b["snare"] or b["riser"] or b["tutti"] for b in calm["bars"])
+    assert 0 < sum(b["kick"] for b in mid["bars"]) <= sum(b["kick"] for b in epic["bars"])  # (its biggest bars)
+    assert np.median(steps(calm)) > np.median(steps(mid)) > np.median(steps(epic))
+    assert _hits_per_light(calm) * 2 < _hits_per_light(mid) < _hits_per_light(epic)
+
+
+def test_epic_is_the_show_as_written_for_the_club(monkeypatch):
+    """Epic (and a club track's heard feel) changes nothing: the same cues as no feel at all."""
+    epic = _at_feel(monkeypatch, 1.0, genre="house")
+    heard = _at_feel(monkeypatch, None, genre="house")
+    assert heard["feel"] == 1.0 and heard["cues"] == epic["cues"]
+
+
+def test_a_song_is_heard_by_its_tempo():
+    """Auto: a slow song is calmer than a fast one; a sung song never chases the eighths; a club track is epic."""
+
+    class E(T.TimecodeMixin):
+        tc_calm = False
+
+        def __init__(self, bpm, genre="", form="", facts=None):
+            self.a = type("A", (), {"bpm": bpm, "genre": genre, "form": form, "form_facts": facts or {}})()
+
+    assert E(90)._tc_groove_feel() < 1 / 3 + 0.05 < E(130)._tc_groove_feel()
+    assert E(150, form="song")._tc_groove_feel() < choreo.NAMES_FEEL
+    assert E(90, genre="house")._tc_groove_feel() == 1.0
+    assert E(90, facts={"synth_led": 0.9})._tc_groove_feel() == 1.0

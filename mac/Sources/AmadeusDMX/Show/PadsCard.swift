@@ -161,7 +161,7 @@ struct PadsCard: View {
                     if !on { dial = pads.heard ?? dial }
                 }))
                 .toggleStyle(.checkbox).controlSize(.small)
-                .help("Auto: heard from the song, how near its loud parts it stays and how many low hits it has. Off: you set it for this song, and it's kept.")
+                .help("Auto: heard from the song. Calm music: how near its loud parts it stays and how many low hits it has. A groove: a club track plays Epic, a song by its tempo. Off: you set it for this song, and it's kept.")
             }
             HStack(spacing: 6) {
                 Text("Tranquil").font(.caption2).foregroundStyle(.secondary)
@@ -172,7 +172,7 @@ struct PadsCard: View {
                 Text("Epic").font(.caption2).foregroundStyle(.secondary)
             }
             .help(pads.calm ? "How this song's show plays: slow swells and long takeovers, or quicker, bigger, every group joining and the orchestra's hits lifting the lights. Changing it writes the song's show again."
-                  : "The feel shapes calm shows (film scores, ambient); this song plays its own groove.")
+                  : "How this song's show plays: Tranquil steps the beams every half bar and keeps the drums off the rig, the middle steps on the beat with the drums in the biggest parts, Epic chases the eighths with the kick and snare on every light. Changing it writes the song's show again.")
         }
     }
 
