@@ -17,6 +17,17 @@ float3 aces(float3 x)
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+cbuffer HeldParams : register(b3)
+{
+    float4 heldK;       // x: how much of the held picture is left (alpha)
+};
+
+// a Show Cam dissolve: the old shot's last picture (t0) over the new one, fading away (alpha heldK.x)
+float4 held_fragment(FSOut i) : SV_Target
+{
+    return float4(hdr.Sample(smp, i.uv).rgb, heldK.x);
+}
+
 float4 composite_fragment(FSOut i) : SV_Target
 {
     float3 c = clean(hdr.Sample(smp, i.uv).rgb);

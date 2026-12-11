@@ -226,7 +226,7 @@ public class RenderTests
         ("Wall.hlsl", ["wall_vertex", "wall_fragment"]),
         ("WallSource.hlsl", ["wall_fs_vertex", "wall_compose", "wall_output"]),
         ("Underlay.hlsl", ["underlay_vertex", "underlay_fragment"]),
-        ("Post.hlsl", ["fullscreen_vertex", "composite_fragment", "downsample_fragment", "blur_fragment"]),
+        ("Post.hlsl", ["fullscreen_vertex", "composite_fragment", "downsample_fragment", "blur_fragment", "held_fragment"]),
     ];
 
     // MARK: scenery, models and lights
@@ -236,6 +236,67 @@ public class RenderTests
         var r = new StageRenderer { Input = () => (inp, frame) };
         r.PrepareFrame(new StageFrame(), StageRenderer.Now(), new(800, 600));
         return r;
+    }
+
+    [Fact]
+    public void ShowCamsShotsStayInTheRoomAboveTheFloor()
+    {
+        var inp = SceneSamples.Club();
+        var s = new Scenery(inp.Fixtures, inp.Stage, inp.Screen, inp.Trusses, inp.Selected);
+        var shots = ShowCam.Shots(s);
+        Assert.Contains(shots, x => x.Wide);
+        Assert.Contains(shots, x => !x.Wide);
+        var r = s.Room;
+        foreach (var p in shots.SelectMany(x => new[] { x.From, x.To }))
+        {
+            var e = p.Eye;
+            Assert.True(float.IsFinite(e.X + e.Y + e.Z));
+            Assert.InRange(e.X, -r.Side, r.Width + r.Side);
+            Assert.InRange(e.Y, r.Back, r.Depth);
+            Assert.InRange(e.Z, 1.59f, r.Ceiling);
+        }
+    }
+
+    [Fact]
+    public void ShowCamChangesOnTheBar()
+    {
+        var inp = SceneSamples.Club();
+        var s = new Scenery(inp.Fixtures, inp.Stage, inp.Screen, inp.Trusses, inp.Selected);
+        var shots = ShowCam.Shots(s);
+        var cam = new ShowCam { Deck = s.Room.Deck };
+        var pose = new CameraPose(new(3, -1, 2), 0, 0.15f, 12);
+        var changes = new List<(double At, ShowCam.Changes Change)>();
+        double last = -1;
+        // 128 BPM: a beat every 60/128 s; 3 minutes at 40 frames a second
+        for (var t = 0.0; t < 180; t += 0.025)
+        {
+            pose = cam.Pose(t, t * 128 / 60, pose, shots);
+            Assert.True(pose.Eye.Z >= 1.59f);
+            if (cam.ChangeAt != last) { last = cam.ChangeAt; changes.Add((t, cam.Change)); }
+        }
+        Assert.Equal(ShowCam.Changes.Glide, changes[0].Change);   // the first shot glides from where the camera was
+        Assert.True(changes.Count >= 10);
+        foreach (var (at, _) in changes.Skip(1))
+        {
+            var beats = at * 128 / 60;   // on the first frame of a bar
+            Assert.True(beats % 4 < 0.1, $"a change at beat {beats}");
+        }
+        Assert.Contains(changes, c => c.Change != ShowCam.Changes.Glide);
+    }
+
+    [Fact]
+    public void MovingTheCameraByHandEndsShowCam()
+    {
+        var r = Renderer(SceneSamples.Club());
+        var ended = 0;
+        r.OnShowCamEnd = () => ended++;
+        r.ShowCam = true;
+        r.PrepareFrame(new StageFrame(), StageRenderer.Now(), new(800, 600));
+        r.Orbit(10, 0);
+        Assert.False(r.ShowCam);
+        Assert.Equal(1, ended);
+        r.Orbit(10, 0);
+        Assert.Equal(1, ended);
     }
 
     [Fact]

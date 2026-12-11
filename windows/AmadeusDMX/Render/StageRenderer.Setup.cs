@@ -15,6 +15,8 @@ public sealed partial class StageRenderer
         additive = Device.CreateBlendState(new BlendDescription(Blend.One, Blend.One, Blend.One, Blend.One));
         // zones: premultiplied alpha over the scene
         premultiplied = Device.CreateBlendState(new BlendDescription(Blend.One, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha));
+        // the dissolve: blended over the picture by its alpha
+        alphaBlend = Device.CreateBlendState(new BlendDescription(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha));
 
         Pipeline Pipe(string file, string v, string f, InputElementDescription[]? layout, ID3D11BlendState? blend)
         {
@@ -61,6 +63,7 @@ public sealed partial class StageRenderer
         goboBeamPipe = Pipe("GoboBeam.hlsl", "gobo_beam_vertex", "gobo_beam_fragment", Instances(GoboBeamInstance.Size / 16, coneVD), additive);
         goboDecalPipe = Pipe("GoboDecal.hlsl", "gobo_decal_vertex", "gobo_decal_fragment", Instances(GoboDecalInstance.Size / 16), additive);
         compositePipe = Pipe("Post.hlsl", "fullscreen_vertex", "composite_fragment", null, null);
+        heldPipe = Pipe("Post.hlsl", "fullscreen_vertex", "held_fragment", null, alphaBlend);
         downsamplePipe = Pipe("Post.hlsl", "fullscreen_vertex", "downsample_fragment", null, null);
         blurPipe = Pipe("Post.hlsl", "fullscreen_vertex", "blur_fragment", null, null);
         zonePipe = Pipe("Solid.hlsl", "solid_vertex", "zone_fragment", solidVD, premultiplied);

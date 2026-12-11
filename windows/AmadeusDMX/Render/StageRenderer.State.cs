@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using SkiaSharp;
 
 using Frame = AmadeusKit.Frame;   // not WinUI's Frame (the app's global usings)
+using Cam = AmadeusDMX.ShowCam;   // (StageRenderer.ShowCam is the switch)
 namespace AmadeusDMX;
 
 /// What one frame draws, worked out on the CPU (reused frame to frame: the lists are cleared, not reallocated).
@@ -171,6 +172,21 @@ public sealed partial class StageRenderer
 
     bool _autoOrbit;
     public bool AutoOrbit { get => _autoOrbit; set { _autoOrbit = value; Wake(); } }
+    bool _showCam;
+    /// Show Cam: the camera moves from shot to shot by itself (ShowCam). Moving the camera by hand ends it.
+    public bool ShowCam { get => _showCam; set { _showCam = value; Wake(); _cam.Reset(); } }
+    public Action? OnShowCamEnd { get; set; }
+    readonly Cam _cam = new();
+    (string Key, List<Cam.Shot> Shots)? _camShots;
+    /// A Show Cam dissolve begins this frame: the Direct3D half keeps the old shot's last picture to fade away.
+    internal bool HoldNow;
+    /// The camera moved by hand: Show Cam lets go.
+    void HandHeld()
+    {
+        if (!ShowCam) return;
+        ShowCam = false;
+        OnShowCamEnd?.Invoke();
+    }
     float _workLight;
     /// Light the room so the rig is easy to see (rig pages, no show).
     public float WorkLight { get => _workLight; set { _workLight = value; Wake(); } }
@@ -206,6 +222,7 @@ public sealed partial class StageRenderer
     public void SetPreset(CameraPreset p, bool animated = true)
     {
         Wake();
+        if (animated) HandHeld();
         Pose = Shown;
         Preset = p;
         if (Scenery is not { } s) return;
@@ -289,6 +306,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         if (Fly) { Look(dx, dy); return; }
         Pose = Pose with { Yaw = Pose.Yaw - dx * 0.005f, Pitch = MathF.Min(1.45f, MathF.Max(-0.05f, Pose.Pitch + dy * 0.004f)) };
     }
@@ -297,6 +315,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         if (Fly) { Move(forward: (1 - factor) * 6); return; }
         Pose = Pose with { Distance = MathF.Min(120, MathF.Max(0.6f, Shown.Distance * factor)) };
     }
@@ -355,6 +374,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         Vector3 fwd = new(-MathF.Sin(Pose.Yaw), -MathF.Cos(Pose.Yaw), 0), r = new(-MathF.Cos(Pose.Yaw), MathF.Sin(Pose.Yaw), 0);
         Pose = Pose with { Target = Pose.Target + fwd * forward + r * right + new Vector3(0, 0, up) };
         const float floor = 0.15f;  // never below the floor
@@ -397,6 +417,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         var eye = Pose.Eye;
         var f = Vector3.Normalize(Pose.Target - eye);
         var r = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
@@ -422,7 +443,7 @@ public sealed partial class StageRenderer
         out_.Show = frame;
         out_.WallAspect = (float)(inp?.ScreenAspect ?? ScreenShape.DefaultAspect);
         if (frame is not null && frame.T != _lastShowT) { _lastShowT = frame.T; _lastActive = now; }  // the show moves
-        if (Goal is not null || AutoOrbit || _heldKeys.Count > 0 || (inp is not null && inp.Key != SceneryKey)) { _lastActive = now; _lastInteraction = now; }
+        if (Goal is not null || AutoOrbit || ShowCam || _heldKeys.Count > 0 || (inp is not null && inp.Key != SceneryKey)) { _lastActive = now; _lastInteraction = now; }
         PreferredFramesPerSecond = FramesPerSecond(now, _lastActive, _lastInteraction);
         if (GpuStats && frame is not null && frame.T != LastFrameT) { LastFrameT = frame.T; NewFrames += 1; }
         if (inp is not null && inp.Key != SceneryKey) RebuildScenery(inp);
@@ -433,7 +454,15 @@ public sealed partial class StageRenderer
         }
         if (_heldKeys.Count > 0 && HasKeyFocus is { } focus && !focus()) _heldKeys = [];  // keyUp went elsewhere
         ApplyHeldKeys(dt);
-        if (AutoOrbit && Goal is null && !Fly) Pose = Pose with { Yaw = Pose.Yaw + dt * 0.05f };
+        if (AutoOrbit && Goal is null && !Fly && !ShowCam) Pose = Pose with { Yaw = Pose.Yaw + dt * 0.05f };
+        if (ShowCam && !Fly && Scenery is { } cs)
+        {
+            if (_camShots?.Key != SceneryKey) _camShots = (SceneryKey, Cam.Shots(cs));
+            _cam.Deck = cs.Room.Deck;
+            Goal = null;
+            Pose = _cam.Pose(now, frame?.Bp, Pose, _camShots?.Shots ?? []);
+            if (_cam.Change == Cam.Changes.Dissolve && _cam.ChangeAt == now) HoldNow = true;
+        }
         if (FollowsRoom) InRoom = StageRoom.Shared.On;
         KeepInside();
 

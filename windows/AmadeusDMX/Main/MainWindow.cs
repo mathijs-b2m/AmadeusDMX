@@ -1,7 +1,10 @@
 // The main window: the menu in the title bar, a sidebar (Show, DMX Output, Sets, Rigs, Engine, Settings), the set on the rig
 // and the engine controls in the toolbar above the page.
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace AmadeusDMX;
 
@@ -92,6 +95,26 @@ public sealed partial class MainWindow : Window
         root.Bind(_model, nameof(AppModel.PendingMode), _ => { if (_model.PendingMode is { } m) AskToSwitch(m); });
         root.Bind(_model, nameof(AppModel.ShowNewRig), _ => { if (_model.ShowNewRig) NewRigSheet.Present(_model, this); });
         root.Bind(_model, nameof(AppModel.ShowImport), _ => { if (_model.ShowImport) ImportSheet.Present(_model, this); });
+
+        // Clean Stage: the stage alone, full screen (the Show page hides its cards and the inspector itself).
+        // Ctrl+Shift+C lives on the window, not the menu: the menu is hidden then; Esc leaves.
+        var cleanKey = new KeyboardAccelerator { Key = VirtualKey.C, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift };
+        cleanKey.Invoked += (_, e) => { e.Handled = true; ToggleCleanStage(); };
+        root.KeyboardAccelerators.Add(cleanKey);
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
+        {
+            if (e.Key == VirtualKey.Escape && _model.CleanStage) { e.Handled = true; _model.CleanStage = false; }
+        }), false);
+        root.Bind(_model, nameof(AppModel.CleanStage), _ =>
+        {
+            var clean = _model.CleanStage;
+            titleBar.Visible(!clean);
+            toolbar.Visible(!clean);
+            banner.Visible(!clean);
+            _nav.IsPaneVisible = !clean;
+            CleanStageScreen(clean);
+        });
         return root;
     }
 
@@ -125,6 +148,41 @@ public sealed partial class MainWindow : Window
         bar.Bind(_model.Feed, nameof(LiveFeed.Hello), Titles);
         return bar;
     }
+
+    /// View › Clean Stage for Recording, and back: to the Show page first.
+    public void ToggleCleanStage()
+    {
+        if (!_model.CleanStage) _model.Section = Section.Show;
+        _model.CleanStage = !_model.CleanStage;
+    }
+
+    AppWindowPresenterKind? _beforeClean;
+
+    /// Full screen on the display the window is on (a 16:9 screen gives a 16:9 picture), and out again; the pointer
+    /// hides until the mouse moves.
+    void CleanStageScreen(bool clean)
+    {
+        var kind = AppWindow.Presenter.Kind;
+        if (clean && kind != AppWindowPresenterKind.FullScreen)
+        {
+            _beforeClean = kind;
+            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+            // after the switch to full screen has settled (it moves the window under the pointer, which shows it again)
+            var t = DispatcherQueue.CreateTimer();
+            t.Interval = TimeSpan.FromSeconds(0.6);
+            t.IsRepeating = false;
+            t.Tick += (_, _) => { if (_model.CleanStage) SetCursor(IntPtr.Zero); };
+            t.Start();
+        }
+        else if (!clean && _beforeClean is { } before)
+        {
+            _beforeClean = null;
+            AppWindow.SetPresenter(before == AppWindowPresenterKind.FullScreen ? AppWindowPresenterKind.Overlapped : before);
+        }
+    }
+
+    /// No pointer until the mouse moves (the next move sets the cursor again).
+    [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr cursor);
 
     string Subtitle()
     {

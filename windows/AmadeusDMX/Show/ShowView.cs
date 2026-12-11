@@ -65,7 +65,8 @@ public sealed class ShowView(AppModel model)
                 .Tooltip(L("Settings › Director: enter a new OpenAI API key"))), 10, 10) : null;
         key.Bind(feed, nameof(LiveFeed.AiKey), Key).Bind(model, nameof(AppModel.AiKeyChecked), Key);
 
-        var cards = UI.VStack(12, key, top, UI.Spacer(), bottom).Padding(16);
+        var cards = UI.VStack(12, key, top, UI.Spacer(), bottom).Padding(16)
+            .Bind(model, nameof(AppModel.CleanStage), c => c.Visible(!model.CleanStage));   // (none on a Clean Stage)
         // the night ends above the timeline: on a short page (a laptop screen) its body scrolls, not runs off.
         // Measured on the window (its XamlRoot): the page's own panels grow with what they hold, a card taller
         // than the page included
@@ -99,10 +100,11 @@ public sealed class ShowView(AppModel model)
         Grid.SetColumn(inspector, 1);
         root.Children.Add(stage);
         root.Children.Add(inspector);
-        return root.Bind(model, nameof(AppModel.ShowInspector), _ =>
+        return root.Bind(model, [nameof(AppModel.ShowInspector), nameof(AppModel.CleanStage)], _ =>
         {
-            column.Width = new GridLength(model.ShowInspector ? 320 : 0);
-            inspector.Visible(model.ShowInspector);
-        });
+            var shown = model.ShowInspector && !model.CleanStage;
+            column.Width = new GridLength(shown ? 320 : 0);
+            inspector.Visible(shown);
+        }).Bind(model, nameof(AppModel.CleanStage), _ => { if (model.CleanStage) Stage.ShowCam = true; });   // a recording: Show Cam films
     }
 }

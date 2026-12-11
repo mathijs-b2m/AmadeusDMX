@@ -59,6 +59,10 @@ public sealed class StageController : Observable
     bool _autoOrbit;
     public bool AutoOrbit { get => _autoOrbit; set { if (Set(ref _autoOrbit, value) && Renderer is { } r) r.AutoOrbit = value; } }
 
+    bool _showCam;
+    /// Show Cam: the camera moves from shot to shot by itself, for filming the show.
+    public bool ShowCam { get => _showCam; set { if (Set(ref _showCam, value) && Renderer is { } r && r.ShowCam != value) r.ShowCam = value; } }
+
     bool _fly;
     /// Fly through the room: you are the camera.
     public bool Fly
@@ -108,6 +112,8 @@ public sealed class StageController : Observable
         r.Haze = (float)Haze;
         r.Exposure = (float)Exposure;
         r.AutoOrbit = AutoOrbit;
+        r.ShowCam = ShowCam;
+        r.OnShowCamEnd = () => ShowCam = false;   // (the stage draws on the UI thread)
         r.Fly = Fly;
         r.FollowsRoom = FollowsRoom;
         r.InRoom = FollowsRoom && StageRoom.Shared.On;
