@@ -41,6 +41,19 @@ struct ShowView: View {
                                        description: Text("Create a set to see the rig here."))
             }
 
+            if !model.cleanStage { cards }
+        }
+        // beside the inspector this is a hosting view of its own: its minimum size, asked after every frame the
+        // feed changes, would measure the stage and every card each time (the night card opened at a crawl)
+        .minSizeWithoutMeasuring(width: 480, height: 400)
+        .inspector(isPresented: Binding(get: { model.showInspector && !model.cleanStage }, set: { model.showInspector = $0 })) {
+            DirectorInspector()
+                .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+        }
+    }
+
+    /// The glass cards over the stage (none on a Clean Stage).
+    private var cards: some View {
             VStack(spacing: 12) {
                 if let warning = model.aiKeyWarning { AIKeyBanner(text: warning) }
                 HStack(alignment: .top, spacing: 12) {
@@ -65,13 +78,5 @@ struct ShowView: View {
                 }
             }
             .padding(16)
-        }
-        // beside the inspector this is a hosting view of its own: its minimum size, asked after every frame the
-        // feed changes, would measure the stage and every card each time (the night card opened at a crawl)
-        .minSizeWithoutMeasuring(width: 480, height: 400)
-        .inspector(isPresented: $model.showInspector) {
-            DirectorInspector()
-                .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
-        }
     }
 }

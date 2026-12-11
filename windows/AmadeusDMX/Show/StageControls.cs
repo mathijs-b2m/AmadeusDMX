@@ -11,7 +11,10 @@ public sealed class StageControls(StageSettings stage, AppModel model)
 
         var row = UI.HStack(8, hint);
         foreach (var (raw, symbol) in StageSettings.Presets)
-            row.Children.Add(Glassy(UI.IconButton(symbol, StageSettings.PresetTitle(raw), () => stage.Preset = raw), () => stage.Preset == raw, nameof(StageSettings.Preset)));
+            row.Children.Add(Glassy(UI.IconButton(symbol, StageSettings.PresetTitle(raw), () => { stage.ShowCam = false; stage.Preset = raw; }), () => stage.Preset == raw, nameof(StageSettings.Preset)));
+        row.Children.Add(Glassy(UI.IconButton("video",
+            L("Show Cam: the camera films the show by itself, shot after shot on the bar (dolly, crane, truck, drone, close-ups), now gliding, now a hard cut or a soft dissolve. Move the camera or pick a view to take over."),
+            () => stage.ShowCam = !stage.ShowCam), () => stage.ShowCam, nameof(StageSettings.ShowCam)));
         row.Children.Add(Glassy(UI.IconButton("figure.walk.motion",
             L("Fly through the room (F): WASD or arrows move, Q/E down/up, drag to look around, scroll or pinch to move, Shift faster. Without flying: WASD still walks, +/− zoom."),
             () => stage.Fly = !stage.Fly), () => stage.Fly, nameof(StageSettings.Fly)));

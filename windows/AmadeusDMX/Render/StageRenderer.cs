@@ -18,6 +18,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
 using Format = Vortice.DXGI.Format;
+using Cam = AmadeusDMX.ShowCam;   // (StageRenderer.ShowCam is the switch)
 
 namespace AmadeusDMX;
 
@@ -82,11 +83,16 @@ public sealed partial class StageRenderer : IDisposable
     public ID3D11DeviceContext Context { get; private set; } = null!;
     public FeatureLevel FeatureLevel { get; private set; }
     Pipeline? solidPipe, beamPipe, spritePipe, decalPipe, linePipe, wallPipe, compositePipe, zonePipe, downsamplePipe, blurPipe;
-    Pipeline? goboBeamPipe, goboDecalPipe, underlayPipe;
+    Pipeline? goboBeamPipe, goboDecalPipe, underlayPipe, heldPipe;
     ID3D11DepthStencilState? solidDepth, lightDepth;
     ID3D11RasterizerState? rasterizer;
     ID3D11SamplerState? sampler;
-    ID3D11BlendState? additive, premultiplied;
+    ID3D11BlendState? additive, premultiplied, alphaBlend;
+    // Show Cam's dissolve: the old shot's last picture (`_held`, the window's format and size), since when it fades away
+    Target? _held;
+    Format _heldFormat;
+    ID3D11Buffer? heldBuffer;
+    double? _holdSince;
     ID3D11Buffer? coneBuffer, cappedConeBuffer;
     int coneCount, cappedConeCount;
     // the gobo pictures (StageRenderer.State.cs GoboPictures) as texture slices
@@ -153,6 +159,7 @@ public sealed partial class StageRenderer : IDisposable
         uniformsBuffer = Device.CreateBuffer(new BufferDescription(Uniforms.Size, BindFlags.ConstantBuffer));
         wallOnBuffer = Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer));
         blurBuffer = Device.CreateBuffer(new BufferDescription(BlurParams.Size, BindFlags.ConstantBuffer));
+        heldBuffer = Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer));
         for (var i = 0; i < _stats.Length; i++)
             _stats[i] = Device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, 1, 1, 1, 1, BindFlags.None,
                 ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -193,13 +200,15 @@ public sealed partial class StageRenderer : IDisposable
     {
         ReleaseTargets();
         foreach (var p in new[] { solidPipe, beamPipe, spritePipe, decalPipe, linePipe, wallPipe, compositePipe, zonePipe, downsamplePipe, blurPipe,
-                                  goboBeamPipe, goboDecalPipe, underlayPipe })
+                                  goboBeamPipe, goboDecalPipe, underlayPipe, heldPipe })
             p?.Dispose();
         solidPipe = beamPipe = spritePipe = decalPipe = linePipe = wallPipe = compositePipe = zonePipe = downsamplePipe = blurPipe = null;
-        goboBeamPipe = goboDecalPipe = underlayPipe = null;
+        goboBeamPipe = goboDecalPipe = underlayPipe = heldPipe = null;
+        _held?.Dispose(); _held = null; _holdSince = null;
+        heldBuffer?.Dispose(); heldBuffer = null;
         ReleaseDrawings(keep: null);
-        solidDepth?.Dispose(); lightDepth?.Dispose(); rasterizer?.Dispose(); sampler?.Dispose(); additive?.Dispose(); premultiplied?.Dispose();
-        solidDepth = lightDepth = null; rasterizer = null; sampler = null; additive = premultiplied = null;
+        solidDepth?.Dispose(); lightDepth?.Dispose(); rasterizer?.Dispose(); sampler?.Dispose(); additive?.Dispose(); premultiplied?.Dispose(); alphaBlend?.Dispose();
+        solidDepth = lightDepth = null; rasterizer = null; sampler = null; additive = premultiplied = alphaBlend = null;
         coneBuffer?.Dispose(); cappedConeBuffer?.Dispose(); sceneryBuffer?.Dispose(); zoneBuffer?.Dispose(); wallBuffer?.Dispose();
         coneBuffer = cappedConeBuffer = sceneryBuffer = zoneBuffer = wallBuffer = null;
         goboView?.Dispose(); goboTexture?.Dispose(); goboView = null; goboTexture = null;
@@ -221,11 +230,11 @@ public sealed partial class StageRenderer : IDisposable
         depth = null; depthTexture = null;
     }
 
-    Target MakeTarget(int w, int h, bool mips = false)
+    Target MakeTarget(int w, int h, bool mips = false, Format format = Format.R16G16B16A16_Float)
     {
         w = Math.Max(1, w); h = Math.Max(1, h);
         var levels = mips ? 1 + (int)Math.Floor(Math.Log2(Math.Max(w, h))) : 1;
-        var d = new Texture2DDescription(Format.R16G16B16A16_Float, (uint)w, (uint)h, 1, (uint)levels, BindFlags.ShaderResource | BindFlags.RenderTarget,
+        var d = new Texture2DDescription(format, (uint)w, (uint)h, 1, (uint)levels, BindFlags.ShaderResource | BindFlags.RenderTarget,
             ResourceUsage.Default, CpuAccessFlags.None, 1, 0, mips ? ResourceOptionFlags.GenerateMips : ResourceOptionFlags.None);
         var tex = Device.CreateTexture2D(d);
         return new Target
@@ -236,15 +245,48 @@ public sealed partial class StageRenderer : IDisposable
         };
     }
 
-    void EnsureTargets(int w, int h)
+    /// The light buffers for `w` × `h`: true when they were made new (nothing of the last frame in them).
+    bool EnsureTargets(int w, int h)
     {
-        if (hdr is { } t && t.Width == w && t.Height == h) return;
+        if (hdr is { } t && t.Width == w && t.Height == h) return false;
         ReleaseTargets();
         hdr = MakeTarget(w, h);
         depthTexture = Device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)w, (uint)h, 1, 1, BindFlags.DepthStencil));
         depth = Device.CreateDepthStencilView(depthTexture);
         halfA = MakeTarget(w / 2, h / 2); halfB = MakeTarget(w / 2, h / 2); halfT = MakeTarget(w / 2, h / 2);
         quarterA = MakeTarget(w / 4, h / 4, mips: true); quarterB = MakeTarget(w / 4, h / 4); quarterT = MakeTarget(w / 4, h / 4);
+        return true;
+    }
+
+    /// A Show Cam dissolve begins: the old shot's last picture (the light buffers still hold it, the previous frame's),
+    /// composited as the window shows it into `_held`, to fade away over the new shot.
+    void Hold(Vector2 size, Format format, double now)
+    {
+        var ctx = Context;
+        int w = Math.Max(1, (int)size.X), h = Math.Max(1, (int)size.Y);
+        if (_held is not { } ht || ht.Width != w || ht.Height != h || _heldFormat != format)
+        {
+            _held?.Dispose();
+            _held = MakeTarget(w, h, format: format);
+            _heldFormat = format;
+        }
+        var hu = _frame.U;
+        hu.Params.Z = Exposure * AutoExposure;
+        ctx.UpdateSubresource(in hu, uniformsBuffer!);
+        ctx.RSSetState(rasterizer);
+        ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        ctx.PSSetConstantBuffer(0, uniformsBuffer);
+        ctx.PSSetSampler(0, sampler);
+        ctx.OMSetRenderTargets(_held.RTV, null);
+        ctx.RSSetViewport(new Viewport(w, h));
+        Use(compositePipe!, null);
+        ctx.IASetInputLayout(null);
+        ctx.PSSetShaderResource(0, hdr!.SRV);
+        ctx.PSSetShaderResource(1, halfB!.SRV);
+        ctx.PSSetShaderResource(2, quarterB!.SRV);
+        ctx.Draw(3, 0);
+        UnbindShaderResources();
+        _holdSince = now;
     }
 
     // MARK: drawing
@@ -261,8 +303,18 @@ public sealed partial class StageRenderer : IDisposable
         // it); none while this renderer is still on a lost device
         var wallPicture = f.WallOn > 0 && SharedGpu.Current is { } gpu && gpu.Device.NativePointer == Device.NativePointer
             ? WallSource.Shared.Compose(gpu, t) : null;
-        EnsureTargets(f.Width, f.Height);
+        var fresh = EnsureTargets(f.Width, f.Height);
         var ctx = Context;
+        // a dissolve begins: keep the old shot's last picture to fade away (new light buffers hold none: then it cuts)
+        if (HoldNow)
+        {
+            HoldNow = false;
+            if (!fresh)
+            {
+                var format = target.Description.Format;
+                Hold(size, format == Format.Unknown ? Format.B8G8R8A8_UNorm_SRgb : format, t);
+            }
+        }
         UploadScenery();
         if (GoboPictures is { } pics && (_uploadedGobos != GoboVersion || goboView is null))
         {
@@ -390,6 +442,26 @@ public sealed partial class StageRenderer : IDisposable
         ctx.PSSetShaderResource(2, quarterB!.SRV);
         ctx.Draw(3, 0);
         UnbindShaderResources();
+        if (_holdSince is { } since && _held is not null && heldPipe is not null)   // Show Cam's dissolve: the old shot fading away
+        {
+            var x = (float)Math.Min(1, (t - since) / Cam.Dissolve);
+            var k = 1 - x * x * (3 - 2 * x);
+            if (k > 0.001f && ShowCam)
+            {
+                var hk = new Vector4(k, 0, 0, 0);
+                ctx.UpdateSubresource(in hk, heldBuffer!);
+                Use(heldPipe, null);
+                ctx.IASetInputLayout(null);
+                ctx.PSSetConstantBuffer(3, heldBuffer);
+                ctx.PSSetShaderResource(0, _held.SRV);
+                ctx.Draw(3, 0);
+                UnbindShaderResources();
+            }
+            else
+            {
+                _holdSince = null;
+            }
+        }
 
         if (GpuStats && (DateTime.UtcNow - NanCheckAt).TotalSeconds > 3) CheckInvalid();
         _timer?.End(ctx);

@@ -782,6 +782,18 @@ def style_for(genre: str | None, facts: dict | None = None) -> Style | None:
     return STYLES.get(genre or "") or NAMED.get(genre or "")
 
 
+def named_palette(key: str, section: str, phrase: int) -> str | None:
+    """The palette named show `key` gives a phrase of this section (its `always`, else its "*"; a tuple in turn by
+    phrase). For the programs that write their own show (the timecode show): they keep their cues, take its colours."""
+    s = NAMED.get(key)
+    if s is None:
+        return None
+    v = s.always.get(section, {}).get("palette") or s.always.get("*", {}).get("palette")
+    if isinstance(v, tuple):
+        return v[phrase % len(v)] if v else None
+    return v or (s.palettes[0] if s.palettes else None)
+
+
 def named_shows() -> list[dict]:
     """The named shows, for the apps: [{key, title, genre}], per genre in the order of the genres."""
     order = list(STYLES)
@@ -858,4 +870,14 @@ class SetGenre:
             return out
 
 
-__all__ = ["DEFAULT_PALETTES", "NAMED", "STYLES", "SetGenre", "Style", "check", "named_shows", "style_for"]
+__all__ = [
+    "DEFAULT_PALETTES",
+    "NAMED",
+    "STYLES",
+    "SetGenre",
+    "Style",
+    "check",
+    "named_palette",
+    "named_shows",
+    "style_for",
+]

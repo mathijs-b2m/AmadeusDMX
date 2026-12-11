@@ -157,6 +157,9 @@ final class AppModel {
     @ObservationIgnored private var runningWithDMX = false
     @ObservationIgnored private var remoteCode: String?
     var showInspector = true
+    /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
+    /// Show Cam filming. View ▸ Clean Stage (⌃⌘C) or Escape to leave it.
+    var cleanStage = false
 
     /// The brightness limiter (Workspace.limiterLevel): a ceiling on every light while testing and setting up.
     /// 1 is off. The app starts at 100 %: a limiter left on from the afternoon's setup never dims the night's show.

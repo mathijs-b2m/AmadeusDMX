@@ -6,15 +6,17 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @StateObject private var stage = StageController()
+    @State private var sidebarShown = NavigationSplitViewVisibility.automatic
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(get: { model.cleanStage ? .detailOnly : sidebarShown },
+                                                      set: { if !model.cleanStage { sidebarShown = $0 } })) {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         } detail: {
             VStack(spacing: 0) {
-                LimiterBanner()  // a row of its own above the page: it pushes the page down, never covers it
+                if !model.cleanStage { LimiterBanner() }  // a row of its own above the page: it pushes the page down, never covers it
                 Group {
                     if model.needsSetup {
                         EngineMissingView()
@@ -32,7 +34,17 @@ struct MainView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .toolbar { toolbar }
+            .toolbar(model.cleanStage ? .hidden : .visible, for: .windowToolbar)
         }
+        .onChange(of: model.cleanStage) { _, clean in   // a recording: Show Cam films, the pointer hides
+            if clean { stage.showCam = true; NSCursor.setHiddenUntilMouseMoves(true) }
+            // full screen on the display the window is on (a 16:9 screen gives a 16:9 picture), and out again
+            if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) ?? NSApp.mainWindow {
+                let full = w.styleMask.contains(.fullScreen)
+                if clean != full { w.toggleFullScreen(nil) }
+            }
+        }
+        .onExitCommand { if model.cleanStage { model.cleanStage = false } }
         .alert(model.pendingMode.map { "Switch to \($0.title)?" } ?? "", isPresented: Binding(
             get: { model.pendingMode != nil }, set: { if !$0 { model.pendingMode = nil } }
         ), presenting: model.pendingMode) { _ in

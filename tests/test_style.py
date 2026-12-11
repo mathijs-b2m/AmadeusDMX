@@ -95,3 +95,15 @@ def test_a_named_show_is_the_whole_set_and_not_a_lean():
     a = synthetic_analysis()
     prompt = build_prompt(a, 0, [], style=NAMED["prydz-tomorrow"])
     assert "named show 'Prydz Tomorrow'" in prompt and "LEAN" not in prompt
+
+
+def test_named_palette_follows_the_named_show_per_section():
+    """The timecode show takes a named show's colours: its section's palette, in turn by phrase."""
+    from amadeus.director.style import named_palette
+
+    assert named_palette("prydz-tomorrow", "breakdown", 0) == "prydz"
+    assert named_palette("prydz-tomorrow", "breakdown", 1) == "prydz_blue"
+    assert named_palette("prydz-tomorrow", "bridge", 3) == "prydz_green"
+    assert named_palette("prydz-tomorrow", "unknown", 0) == "prydz"  # its "*"
+    assert named_palette("prydz-tomorrow", "groove", 0) == "prydz"
+    assert named_palette("no-such-show", "drop", 0) is None

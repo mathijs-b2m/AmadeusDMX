@@ -47,7 +47,7 @@ public static class Symbols
         ["bolt.fill"] = "", ["lightbulb.fill"] = "", ["lightbulb.max"] = "", ["light.strip.2"] = "",
         ["rectangle.split.3x1"] = "\uE8A9", ["light.panel"] = "", ["light.recessed"] = "", ["cloud.fog"] = "", ["cloud.fog.fill"] = "", ["timer"] = "", ["metronome"] = "\uE916", ["externaldrive.badge.checkmark"] = "\uE74E", ["repeat"] = "", ["moon.stars"] = "",
         ["moon.zzz"] = "", ["person.2"] = "", ["person.3"] = "", ["person.3.fill"] = "",
-        ["person.3.sequence"] = "", ["figure.dance"] = "", ["figure.run"] = "", ["figure.walk.motion"] = "", ["figure.walk"] = "",
+        ["person.3.sequence"] = "", ["figure.dance"] = "", ["figure.run"] = "", ["figure.walk.motion"] = "", ["video"] = "", ["figure.walk"] = "",
         ["film.stack"] = "", ["chart.bar"] = "", ["building.2"] = "", ["building.columns"] = "",
         ["square.grid.2x2"] = "", ["square.grid.3x3"] = "", ["squareshape.split.3x3"] = "",
         ["square.3.layers.3d.down.right"] = "", ["rectangle.stack"] = "", ["rectangle.dashed"] = "",

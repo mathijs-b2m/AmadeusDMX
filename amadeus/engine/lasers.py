@@ -40,6 +40,11 @@ LASER_CLEAR_M = (
 
 
 LASER_MIN_EL_DEG = 3.0  # lasers aim at least this far above horizontal
+# a laser hung this high (and in front of nothing taller than the audience) may lie flat: its beams never point down,
+# so over the crowd they stay at its own height, well over LASER_CLEAR_M (a flat sheet over the crowd, the classic look)
+LASER_HIGH_M = 4.5
+LASER_HIGH_MIN_EL_DEG = 0.5
+LASER_AIMED_SWING_DEG = 6.0  # a laser aimed by hand moves up and down this much in all (the waves stay near the aim)
 TURN = np.linspace(0, 2 * math.pi, 8, endpoint=False)  # where the guard checks a spinning pattern in its turn
 
 
@@ -55,11 +60,14 @@ class LasersMixin:
             fx = fixtures[e["fixture"]]
             pos = np.array(geometry.position(rig, e, fx))
             dist = max(0.5, -pos[1])  # to the stage edge
-            min_el = max(LASER_MIN_EL_DEG, math.degrees(math.atan2(LASER_CLEAR_M - pos[2], dist)) + 2.0)
+            floor = LASER_HIGH_MIN_EL_DEG if pos[2] >= LASER_HIGH_M else LASER_MIN_EL_DEG
+            min_el = max(floor, math.degrees(math.atan2(LASER_CLEAR_M - pos[2], dist)) + 2.0)
             defn = fxlib.get(fx["fixture"])
             laser = defn.get("laser", {})
             offset = float(laser.get("offset_deg", 20))
             aim = fx.get("aim")  # the laser's centre beam at neutral offsets, as mounted (rig editor)
+            if aim:
+                offset = min(offset, LASER_AIMED_SWING_DEG)
             self.laser_info.append(
                 {
                     "pos": pos,
@@ -68,6 +76,7 @@ class LasersMixin:
                     "offset": offset,
                     "aim_az": (aim[0] if aim else 0.0) - fx.get("rot_deg", 0.0),
                     "base_el": aim[1] if aim else min_el + offset / 2,
+                    "aimed": bool(aim),  # (aimed by hand: the pattern's centre stays on the aim, no look lifts it)
                     "verified": bool(laser.get("verified")),
                 }
             )
@@ -190,10 +199,17 @@ class LasersMixin:
         """_laser_dirs at each rotation in `rots` at once (the guard checks a spinning pattern's whole turn every
         frame, so this is the hot path): shape (rotations, beams, 3), the same numbers as one call per rotation."""
         scan = float(info["defn"].get("physical", {}).get("scan_deg", 40))
-        n, frac, lift = LASER_SHAPES.get(s.fx, LASER_SHAPES["beams"])
+        fx = s.fx
+        if info.get("aimed"):  # aimed by hand: the pattern lies as aimed (a turning sheet would sweep off it)
+            rots = [0.0 for _ in rots]
+            if fx in ("tunnel", "cone"):  # (a round pattern lies flat too)
+                fx = "fan"
+        n, frac, lift = LASER_SHAPES.get(fx, LASER_SHAPES["beams"])
         spread = scan * frac * (0.4 + 0.6 * min(max(s.size, 0.0), 1.0))
         az0 = info["aim_az"] + (s.pan - 0.5) * max(scan - spread, 4.0)
-        el_axis = info["base_el"] + lift + (min(max(s.tilt, 0.0), 1.0) - 0.5) * info["offset"]
+        el_axis = (
+            info["base_el"] + (0.0 if info.get("aimed") else lift) + (min(max(s.tilt, 0.0), 1.0) - 0.5) * info["offset"]
+        )
         A = geometry.direction(az0, el_axis)
         a0, a1, a2 = A.tolist()
         # A × up and P0 × A, written out: np.cross costs ~20 µs on a 3-vector (same operations, same results)
@@ -202,15 +218,15 @@ class LasersMixin:
         p0, p1, p2 = P0.tolist()
         V0 = np.array([p1 * a2 - p2 * a1, p2 * a0 - p0 * a2, p0 * a1 - p1 * a0])
         q = np.arange(n)
-        if s.fx in ("tunnel", "cone"):
+        if fx in ("tunnel", "cone"):
             h = math.radians(spread / 2)
             ang = np.array([float(r) for r in rots])[:, None] + 2 * math.pi * q / n
             return math.cos(h) * A + math.sin(h) * (np.cos(ang)[..., None] * P0 + np.sin(ang)[..., None] * V0)
-        spun = s.fx in ("fan", "wave", "beams")  # a sheet stays flat
+        spun = fx in ("fan", "wave", "beams")  # a sheet stays flat
         P = np.array([math.cos(r if spun else 0.0) * P0 + math.sin(r if spun else 0.0) * V0 for r in rots])
         th = np.radians(spread * (q / max(n - 1, 1) - 0.5))
         v = np.cos(th)[None, :, None] * A + np.sin(th)[None, :, None] * P[:, None, :]
-        if s.fx == "wave":
+        if fx == "wave":
             v = v + (np.sin(t * 4 + q * 0.45) * math.radians(5))[:, None] * V0
         return v / np.linalg.norm(v, axis=-1, keepdims=True)
 

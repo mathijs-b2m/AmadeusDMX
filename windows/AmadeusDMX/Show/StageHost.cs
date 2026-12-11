@@ -38,7 +38,7 @@ public sealed class StageSettings : Observable
     // -camera Plan / Drone … (development), as on the Mac
     string _preset = Defaults.Standard.String("camera") is { } c && Presets.Any(p => p.RawValue == c) ? c : "Front of House";
     double _haze = 0.6, _exposure = 1.0;
-    bool _autoOrbit, _fly;
+    bool _autoOrbit, _fly, _showCam;
     string _wallScene = "auto";
 
     /// The camera preset (CameraPreset's raw value).
@@ -46,6 +46,8 @@ public sealed class StageSettings : Observable
     public double Haze { get => _haze; set => Set(ref _haze, value); }
     public double Exposure { get => _exposure; set => Set(ref _exposure, value); }
     public bool AutoOrbit { get => _autoOrbit; set => Set(ref _autoOrbit, value); }
+    /// Show Cam: the camera films the show by itself (moving the camera by hand ends it).
+    public bool ShowCam { get => _showCam; set => Set(ref _showCam, value); }
     /// Fly through the room: you are the camera (the stage takes the keys).
     public bool Fly { get => _fly; set => Set(ref _fly, value); }
     /// The LED wall's scene (WallScene's raw value; "auto": the director's choice).
@@ -69,16 +71,19 @@ public static class StageHost
             controller.Haze = stage.Haze;
             controller.Exposure = stage.Exposure;
             controller.AutoOrbit = stage.AutoOrbit;
+            controller.ShowCam = stage.ShowCam;
             controller.Fly = stage.Fly;
             if (WallScenes.FromRawValue(stage.WallScene) is { } w) controller.WallScene = w;
             applying = false;
         }
         Apply();
         stage.PropertyChanged += (_, _) => Apply();
-        // and back: the stage's own F / Esc fly and land
+        // and back: the stage's own F / Esc fly and land; moving the camera by hand ends Show Cam
         controller.PropertyChanged += (_, e) =>
         {
-            if (!applying && e.PropertyName == nameof(StageController.Fly)) stage.Fly = controller.Fly;
+            if (applying) return;
+            if (e.PropertyName == nameof(StageController.Fly)) stage.Fly = controller.Fly;
+            if (e.PropertyName == nameof(StageController.ShowCam)) stage.ShowCam = controller.ShowCam;
         };
         return new StageView(controller);
     }

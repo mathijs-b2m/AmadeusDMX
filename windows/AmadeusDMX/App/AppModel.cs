@@ -222,6 +222,10 @@ public sealed class AppModel : Observable
     string? _remoteCode;
     bool _showInspector = true;
     public bool ShowInspector { get => _showInspector; set => Set(ref _showInspector, value); }
+    bool _cleanStage;
+    /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
+    /// Show Cam filming. View › Clean Stage (Ctrl+Shift+C) or Escape to leave it.
+    public bool CleanStage { get => _cleanStage; set => Set(ref _cleanStage, value); }
 
     /// The brightness limiter (Workspace.LimiterLevel): a ceiling on every light while testing and setting up.
     /// 1 is off. The app starts at 100 %: a limiter left on from the afternoon's setup never dims the night's show.

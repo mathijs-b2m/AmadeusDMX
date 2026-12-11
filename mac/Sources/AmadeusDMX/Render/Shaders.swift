@@ -370,6 +370,12 @@ float3 aces(float3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// a Show Cam dissolve: the old shot's last picture over the new one, fading away (alpha k)
+fragment float4 held_fragment(FSOut in [[stage_in]], texture2d<float> held [[texture(0)]], constant float &k [[buffer(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    return float4(held.sample(smp, in.uv).rgb, k);
+}
+
 fragment float4 composite_fragment(FSOut in [[stage_in]], texture2d<float> hdr [[texture(0)]],
                                    texture2d<float> bloomA [[texture(1)]], texture2d<float> bloomB [[texture(2)]],
                                    constant Uniforms &u [[buffer(1)]]) {

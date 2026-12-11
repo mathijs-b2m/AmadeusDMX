@@ -68,8 +68,15 @@ SECTION_JUMP = 0.12  # (at the start of a section named a drop, a smaller jump w
 LAND_GAP_BARS = 8  # landings at least this far apart
 BUILD_BARS = 4  # the bars before a landing build into it
 BUILD_STEPS = {4: 1.0, 3: 1.0, 2: 0.5, 1: 0.25}  # the chase's step (beats) by bars to the landing
-BIAS = {"drop": 0.08, "breakdown": -0.08, "intro": -0.05, "outro": -0.05, "chorus": 0.05, "verse": -0.03,
-        "bridge": -0.05}  # what the section's name adds
+BIAS = {
+    "drop": 0.08,
+    "breakdown": -0.08,
+    "intro": -0.05,
+    "outro": -0.05,
+    "chorus": 0.05,
+    "verse": -0.03,
+    "bridge": -0.05,
+}  # what the section's name adds
 BUILD_RISE = 0.15  # a section named a build rises through itself by this
 QUIET = 0.3  # below this energy: no chase
 LOUD = 0.6  # from this: the chase in eighths
