@@ -68,7 +68,8 @@ SECTION_JUMP = 0.12  # (at the start of a section named a drop, a smaller jump w
 LAND_GAP_BARS = 8  # landings at least this far apart
 BUILD_BARS = 4  # the bars before a landing build into it
 BUILD_STEPS = {4: 1.0, 3: 1.0, 2: 0.5, 1: 0.25}  # the chase's step (beats) by bars to the landing
-BIAS = {"drop": 0.08, "breakdown": -0.08, "intro": -0.05, "outro": -0.05}  # what the section's name adds
+BIAS = {"drop": 0.08, "breakdown": -0.08, "intro": -0.05, "outro": -0.05, "chorus": 0.05, "verse": -0.03,
+        "bridge": -0.05}  # what the section's name adds
 BUILD_RISE = 0.15  # a section named a build rises through itself by this
 QUIET = 0.3  # below this energy: no chase
 LOUD = 0.6  # from this: the chase in eighths
@@ -99,7 +100,8 @@ RISER_FEEL = 1 / 3  # a riser of eighths into a landing from this feel
 NAMES_FEEL = 2 / 3  # under this feel the sections' names (a drop, a build) don't nudge the energy: a song's parts
 # were named by a director that may have read it as a club track
 QUIET_LAND_GAP = 16  # under NAMES_FEEL landings at least this many bars apart (the big moments only)
-KINDS = ("intro", "groove", "buildup", "drop", "breakdown", "outro")
+KINDS = ("intro", "groove", "buildup", "drop", "breakdown", "outro", "verse", "chorus", "bridge")  # (the last: a
+# song's parts, amadeus/director/timecode.py)
 
 
 @dataclass

@@ -648,3 +648,17 @@ def test_a_song_is_heard_by_its_tempo():
     assert E(150, form="song")._tc_groove_feel() < choreo.NAMES_FEEL
     assert E(90, genre="house")._tc_groove_feel() == 1.0
     assert E(90, facts={"synth_led": 0.9})._tc_groove_feel() == 1.0
+
+
+def test_a_song_is_planned_by_its_parts_never_with_drops():
+    """A song (its form named verses and choruses) gets those as its sections: no drops, no buildups made up from
+    how loud it gets; a club track keeps the loudness names."""
+    a = tune()
+    club = [d.section for d in direct(a, TimecodeDirector(), verbose=False)]
+    assert "drop" in club
+    parts = ["intro", "verse", "chorus", "verse", "chorus", "bridge", "chorus", "chorus", "outro"]
+    for p, part in zip(a.phrases, parts * len(a.phrases)):
+        p.part, p.drop_score = part, 0.0
+    song = direct(a, TimecodeDirector(), verbose=False)
+    assert [d.section for d in song] == [p.part for p in a.phrases]
+    assert {choreo.kind_of(d.section) for d in song} <= set(choreo.KINDS)
