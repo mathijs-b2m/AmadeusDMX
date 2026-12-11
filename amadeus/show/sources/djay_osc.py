@@ -34,6 +34,7 @@ FRESH_S = 0.5  # djay sends time 50 times a second: this long without a message,
 KEEP_S = 0.5  # time messages kept to find the least late
 JUMP_S = 0.1  # a time this far from where the deck should be: the DJ moved the playhead (seek, loop, nudge)
 MOVED_S = 0.12  # the time stood still for this long (6 messages): the deck doesn't play
+SILENT_S = 1.0  # no time message at all for this long: the deck doesn't play either (else a late read isn't a stop)
 DUMP_EVERY_S = 1.0  # djay ignores dumpAll more often than this
 
 
@@ -130,12 +131,14 @@ class Clock:
         self.seen: deque[tuple[float, float]] = deque()  # (arrived, time then)
         self.last: float | None = None
         self.moved = -1e9  # when the time last changed
+        self.heard = -1e9  # when its last message arrived
         self.speed = 1.0
 
     def add(self, pos: float, t: float):
         if self.last is not None and abs(pos - self.last) > 1e-5:
             self.moved = t
         playing = t - self.moved < MOVED_S
+        self.heard = t
         if self.seen and abs(pos - self.at(t, playing)) > JUMP_S:
             self.seen.clear()  # the DJ moved the playhead, or it stopped / started: start over from here
         self.last = pos
@@ -190,10 +193,15 @@ class OscDeck:
         return (beats + ((t - at) * tempo / 60.0 if self.play(t) and tempo else 0.0)) % 4.0
 
     def play(self, t: float) -> bool:
-        """Playing: djay says so (or hasn't said) and its time moves (or just started)."""
+        """Playing: djay says so (or hasn't said) and its time moves (or just started). Stood still only when
+        djay's own messages say so: a busy computer that reads them late hasn't heard the deck stop, and must
+        not fade out a track that still plays."""
         if self.playing is False:
             return False
-        return t - max(self.clock.moved, self.started if self.playing else -1e9) < MOVED_S
+        since = max(self.clock.moved, self.started if self.playing else -1e9)
+        if t - since < MOVED_S:
+            return True
+        return self.clock.heard - since < MOVED_S and t - since < SILENT_S
 
     def pos(self, t: float) -> float:
         return self.clock.at(t, self.play(t))
