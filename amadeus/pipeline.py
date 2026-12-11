@@ -26,6 +26,7 @@ from amadeus.director.lightshow import LightshowDirector
 from amadeus.director.style import style_for
 from amadeus.director.themes import theme_of
 from amadeus.director.timecode import NAME as TIMECODE
+from amadeus.director.timecode import VERSION as TIMECODE_VERSION
 from amadeus.director.timecode import TimecodeDirector
 from amadeus.rig.groups import has_smoke, head_groups, laser_list, signature
 
@@ -62,6 +63,8 @@ def normalize_director(director: str) -> str:
 
 
 def _file_tag(director: str) -> str:
+    if director == TIMECODE:  # (its own version: a timecode plan names a song's parts since 2)
+        return f"{TIMECODE}{TIMECODE_VERSION}"
     return director.replace(":", "-").replace("/", "-")
 
 

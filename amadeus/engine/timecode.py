@@ -63,7 +63,7 @@ from amadeus.timecode import score as scorelib
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 18  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 19  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -145,7 +145,8 @@ CALM_LIFT_DEG = 9.0  # …and this far up and down…
 CALM_SWAY_S = 20.0  # …once per this many seconds
 MIRROR_TOL = choreo.MIRROR_TOL
 # the picture a kind of section holds (index into the pictures that fit the room)
-PICTURE_OF = {"intro": 0, "groove": 1, "buildup": 2, "drop": 3, "breakdown": 4, "outro": 0}
+PICTURE_OF = {"intro": 0, "groove": 1, "buildup": 2, "drop": 3, "breakdown": 4, "outro": 0, "verse": 1, "chorus": 3,
+              "bridge": 4}  # fmt: skip
 
 
 def _plain(v):
