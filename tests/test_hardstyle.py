@@ -80,6 +80,22 @@ def test_hardcore_is_searched_first():
     assert hard_tempo(_kicks(180.0), FPS, 180.0, 1.0, both) == (180.0, 1.0, False)
 
 
+def test_a_title_alone_never_outvotes_the_hardstyle_sound(monkeypatch):
+    """The Colors of Christmas: a hardstyle track with no tags, called pop (0.89) by the model from its title,
+    played by verses and choruses without its drops. With an artist the model still decides."""
+    a = synthetic_analysis(bpm=158.0)
+    monkeypatch.setattr(genre, "overrides", lambda: {})
+    monkeypatch.setattr(genre, "tags", lambda path: {})
+    measured = genre.facts
+    monkeypatch.setattr(genre, "facts", lambda a: {**measured(a), **DESTINY})
+    monkeypatch.setattr(genre, "artist_title", lambda a, meta: ("", "The Colors of Christmas"))
+    monkeypatch.setattr(genre, "from_model", lambda artist, title: ("pop", 0.89))
+    call = genre.detect(a)
+    assert (call.genre, call.source) == ("hardstyle", "sound")
+    monkeypatch.setattr(genre, "artist_title", lambda a, meta: ("Some Pop Singer", "The Colors of Christmas"))
+    assert genre.detect(a).genre == "pop"  # the model knows the artist
+
+
 def test_a_track_heard_as_hardstyle_keeps_its_style_in_a_set():
     s = SetGenre()
     assert s.genre_for("a", "hiphop", "audio") == "hiphop"
