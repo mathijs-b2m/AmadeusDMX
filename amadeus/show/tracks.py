@@ -323,6 +323,13 @@ class TrackShows:
 
     def _tonight(self, file: str, a, plan: list, director: str) -> list:
         """The plan with tonight's head movements (show/repertoire.py); a named show and the programs keep theirs."""
+        if director == SHOW_PIECE and self.named:  # the timecode show writes its own cues, in the named show's colours
+            import dataclasses
+
+            from amadeus.director.style import named_palette
+
+            return [dataclasses.replace(d, palette=named_palette(self.named, d.section, d.phrase) or d.palette)
+                    for d in plan]  # fmt: skip
         if self.named or director == SHOW_PIECE or _programmed(a):
             return plan
         return self.repertoire.apply(file, getattr(a, "style", "") or getattr(a, "genre", ""), plan, director)

@@ -49,6 +49,7 @@ from amadeus.audio import notes as notelib
 from amadeus.audio import stems as stemlib
 from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
 from amadeus.director.lightshow import ranks
+from amadeus.director.style import NAMED
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
@@ -97,6 +98,8 @@ CALM_JOIN = (0.55, 0.8, 0.93)  # from these shares of the song's bars (by energy
 CALM_LEVEL = (0.65, 1.0)  # how bright the lit groups glow (the quietest turn, the loudest)
 CALM_COLOUR_BARS = 8  # calm music: a new colour takes this many bars to fade in (the washes)
 CALM_BED = (0.2, 0.45)  # calm music: every hit light glows this much under the leading groups (quietest, loudest)
+# the colours of the named shows (director/style.py): a calm part in one of them takes its colours, not a calm mood
+NAMED_PALETTES = frozenset(p for s in NAMED.values() for p in s.palettes)
 CALM_MOODS = (  # calm music's moods, cold to warm (a section takes one by how big it is): the washes' colour, the hit
     # lights' one colour, and the gobo style the heads project (None: open shafts, for the big moments)
     ((0.0, 0.33, 0.72), (0.75, 0.9, 1.0), "curves"),  # sea: teal, cold white beams through waves
@@ -453,8 +456,12 @@ class TimecodeMixin(LightshowMixin):
         out: dict[float, list[tuple]] = {}
         cur = None
         for p in bars:
-            if self.tc_calm:  # (calm: the section's mood)
+            pal = self.decision_at(p.start + 1e-3)[1]
+            if self.tc_calm and getattr(pal, "palette", "") not in NAMED_PALETTES:  # (calm: the section's mood)
                 want = [tuple(map(float, c)) for c in CALM_MOODS[self._tc_mood_at(p.start + 1e-3)][:2]]
+            elif self.tc_calm:  # (calm in a named show: its colours, the base and the accent)
+                cs = self._colours(pal)
+                want = [tuple(float(x) for x in c) for c in (cs[0], cs[2 % len(cs)])]
             else:
                 want = [tuple(float(x) for x in c) for c in self._colours(self.decision_at(p.start + 1e-3)[1])]
             if self.tc_calm and cur is not None:
