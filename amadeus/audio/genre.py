@@ -94,7 +94,7 @@ DISCO, DISCO_LEAD = 0.35, 0.5  # a track that sounds like disco this much on ave
 # like funk or house for this share of it, is disco (measured: disco 0.39–0.76 leading ≥ 0.64, house ≤ 0.33
 # leading ≤ 0.18, afrobeat-funk 0.44 leading 0.14)
 CLEARLY_DISCO, CLEARLY_DISCO_LEAD = 0.55, 0.65  # this much: a funk or house call is disco after all
-HARDSTYLE_BPM = (135, 200)  # euphoric ~150, raw ~155, gabber up to 190
+HARDSTYLE_BPM = hardstyle.BPM
 HARD_CLUB = ("edm", "techno", "trance", "psytrance")  # what a hardstyle track gets called by a tag or the model
 DUB_CLUB = ("edm", "house", "techno", "dnb", "hiphop", "pop")  # and a dubstep track (Bangarang: house, Kill
 # Everybody: edm, Make It Bun Dem: hip-hop or pop for its toasting)
