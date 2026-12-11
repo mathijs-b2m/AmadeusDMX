@@ -45,7 +45,7 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis, Phrase
 from amadeus.audio.phrases import build_phrases
 from amadeus.audio.rolls import fine_envelopes, snare_rolls
 
-ANALYSIS_VERSION = 51
+ANALYSIS_VERSION = 52
 HARD_AGREE = 0.5  # a hard track takes the one-tempo grid when this share of the tracker's beats is on it
 
 
@@ -155,6 +155,18 @@ def twice_as_fast(low_rise: np.ndarray, fps: float, bpm: float, score: float, fa
     return not facts and kick_double(low_rise, fps, bpm, score)
 
 
+def hard_tempo(low_rise: np.ndarray, fps: float, bpm: float, score: float, facts: dict) -> tuple[float, float, bool]:
+    """The kick's tempo where the sound says hardcore or hardstyle and the count is below it (a kick on every beat
+    scores as well at half; a pumping bass can count it at two thirds): (bpm, score, searched). Of the cached
+    tracks that sound like hardstyle, every one counted under 135 was a 160 counted at half."""
+    for heard, (lo, hi) in ((hardcore.heard, hardcore.BPM), (hardstyle.heard, hardstyle.BPM)):  # hardcore first:
+        if heard(facts):  # hardstyle's family counts gabber's sound too
+            if bpm >= lo:
+                return bpm, score, False
+            return (*strongest_tempo(low_rise, fps, lo, hi), True)
+    return bpm, score, False
+
+
 def analyze(
     path: str | Path, cache_dir: str | Path = paths.CACHE, verbose: bool = True, tempo: str | None = None
 ) -> Analysis:
@@ -195,10 +207,7 @@ def analyze(
         bpm, score = whole_track_tempo(low_rise, fps, tracked)
         doubled = twice_as_fast(low_rise, fps, bpm, score, facts)
         bpm *= 2 if doubled else 1
-        # the kick's tempo where the sound says hardcore (a pumping bass can count it at a half, or two thirds)
-        fast = bpm < hardcore.BPM[0] and hardcore.heard(facts)
-        if fast:
-            bpm, score = strongest_tempo(low_rise, fps, *hardcore.BPM)
+        bpm, score, fast = hard_tempo(low_rise, fps, bpm, score, facts)
         if abs(bpm / tracked - 1) > 0.03 and (doubled or fast or comb_score(low_rise, fps, tracked) < 0.8 * score):
             log(f"  tempo: {tracked:.1f} BPM tracked, {bpm:.2f} BPM fits the whole track better: tracking again")
             beat_frames = track_beats(onset_env, np.full_like(bpm_curve, bpm), fps)

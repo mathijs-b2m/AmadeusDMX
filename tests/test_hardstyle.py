@@ -45,6 +45,41 @@ def test_a_club_call_on_a_hardstyle_sound_is_hardstyle():
     assert genre._kind_of("pop", _facts(DESTINY)) == "pop"  # (not a club word: the model knows better)
 
 
+CAN_CAN = {"hardstyle": 0.88, "hardstyle_lead": 0.7, "hardcore": 0.49, "hardcore_lead": 0.45}  # NLCK, measured
+FPS = 43.0
+
+
+def _kicks(bpm: float, seconds: float = 120.0) -> np.ndarray:
+    """A low end that rises on a kick on every beat."""
+    env = np.zeros(int(seconds * FPS))
+    for t in np.arange(0.5, seconds - 1, 60.0 / bpm):
+        env[int(t * FPS)] = 1.0
+    return env
+
+
+def test_a_kick_on_every_beat_at_160_that_sounds_like_hardstyle_is_not_80():
+    """NLCK's "Can Can" counted 80 (its kick scores as well at half), so it played as hip-hop, its climaxes as a
+    groove: the sound searches hardstyle's tempo, as hardcore's does."""
+    from amadeus.audio.analysis import hard_tempo
+
+    env = _kicks(160.0)
+    bpm, score, searched = hard_tempo(env, FPS, 80.0, 1.0, CAN_CAN)
+    assert searched and abs(bpm - 160.0) < 1.0
+    assert genre.is_hardstyle({**CAN_CAN, "bpm": bpm})
+    assert hard_tempo(env, FPS, 80.0, 1.0, NEAR_MISS) == (80.0, 1.0, False)  # not the sound: the count stands
+    assert hard_tempo(env, FPS, 80.0, 1.0, {}) == (80.0, 1.0, False)
+    assert hard_tempo(_kicks(150.0), FPS, 150.0, 1.0, DESTINY) == (150.0, 1.0, False)  # counted right already
+
+
+def test_hardcore_is_searched_first():
+    from amadeus.audio.analysis import hard_tempo
+
+    both = {**CAN_CAN, "hardcore": 1.0, "hardcore_lead": 0.9}  # gabber's sound is in hardstyle's family too
+    bpm, _, searched = hard_tempo(_kicks(180.0), FPS, 90.0, 1.0, both)
+    assert searched and abs(bpm - 180.0) < 1.0
+    assert hard_tempo(_kicks(180.0), FPS, 180.0, 1.0, both) == (180.0, 1.0, False)
+
+
 def test_a_track_heard_as_hardstyle_keeps_its_style_in_a_set():
     s = SetGenre()
     assert s.genre_for("a", "hiphop", "audio") == "hiphop"
