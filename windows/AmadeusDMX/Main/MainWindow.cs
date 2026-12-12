@@ -102,10 +102,11 @@ public sealed partial class MainWindow : Window
         cleanKey.Invoked += (_, e) => { e.Handled = true; ToggleCleanStage(); };
         root.KeyboardAccelerators.Add(cleanKey);
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
-        {
-            if (e.Key == VirtualKey.Escape && _model.CleanStage) { e.Handled = true; _model.CleanStage = false; }
-        }), false);
+        // Esc as an accelerator too: hiding the toolbar and the navigation can leave nothing focused, and then a plain
+        // KeyDown never reaches the root (accelerators still do)
+        var escKey = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        escKey.Invoked += (_, e) => { if (_model.CleanStage) { e.Handled = true; _model.CleanStage = false; } };
+        root.KeyboardAccelerators.Add(escKey);
         root.Bind(_model, nameof(AppModel.CleanStage), _ =>
         {
             var clean = _model.CleanStage;
