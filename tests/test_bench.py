@@ -146,3 +146,5 @@ def test_a_hazer_makes_smoke_only_when_asked():
     assert at(f, bench.values(f, {"look": {"dimmer": 1.0}})["values"], "fog") == 0
     assert at(f, bench.values(f, {"look": {"smoke": 1.0}})["values"], "fog") == 255
     assert at(f, bench.values(f, {"look": {"smoke": 1.0}, "on": False})["values"], "fog") == 0
+    by_hand = {"look": {}, "on": False, "hand": [[attrs(f).index("fog"), 200, 0]]}
+    assert at(f, bench.values(f, by_hand)["values"], "fog") == 0  # off is off, also set on its channel

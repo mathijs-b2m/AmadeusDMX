@@ -155,7 +155,7 @@ public sealed class BenchPage(AppModel model)
         void Set(double v) => _bench.SetLook(light, l => l with { Smoke = v });
         var fader = new Fader(light.Look.Smoke * 100, 0, 100, v => Set(v / 100));
         var note = L("Blackout and Only leave it on; it stops with the bench. It has to be warm first.")
-            + (s.Min > 0 ? " " + L("This one makes smoke from {0}% up.", (int)Math.Round(s.Min * 100)) : "");
+            + (s.Min > 0 ? " " + L("This one needs at least {0}% to make any.", (int)Math.Round(s.Min * 100)) : "");
         return UI.VStack(8,
             UI.HStack(8, UI.Text(s.Type == "haze" ? L("Haze") : L("Smoke"), Font.Callout).Frame(width: 62), fader.View.Grow())
                 .Bind(_bench, BenchModel.Values, _ => fader.Show(light.Look.Smoke * 100)),

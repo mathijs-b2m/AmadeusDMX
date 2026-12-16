@@ -81,7 +81,7 @@ def values(fx: dict, light: dict) -> dict:
             continue
         hand.append([ch, value, then])
         lit = chans[ch]["attr"] in fxlib.LIGHT_ATTRS
-        if on or not lit:
+        if on or not (lit or chans[ch]["attr"] == "fog"):
             out[ch] = min(max(int(value), 0), ceiling if lit else 255)
     return {"values": out, "played": played, "hand": hand}
 

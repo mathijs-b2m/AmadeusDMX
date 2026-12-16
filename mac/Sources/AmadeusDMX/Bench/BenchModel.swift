@@ -120,7 +120,7 @@ final class BenchModel {
 
     func start() { live = true; changed(); keepLit() }
     func stop() {
-        for i in lights.indices { lights[i].look.smoke = 0 }   // no smoke by surprise the next time
+        for i in lights.indices where lights[i].can.smoke != nil { lights[i].look.smoke = 0; lights[i].hand = [:] }   // no smoke by surprise the next time
         guard live else { return }
         live = false; keep?.cancel(); changed()
     }

@@ -184,7 +184,7 @@ private struct BenchCard: View {
             Button("Stop") { bench.edit(light.id) { $0.look.smoke = 0 } }.disabled(light.look.smoke == 0)
         }
         Text("Blackout and Only leave it on; it stops with the bench. It has to be warm first."
-             + (s.min > 0 ? " This one makes smoke from \(Int((s.min * 100).rounded()))% up." : ""))
+             + (s.min > 0 ? " This one needs at least \(Int((s.min * 100).rounded()))% to make any." : ""))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 

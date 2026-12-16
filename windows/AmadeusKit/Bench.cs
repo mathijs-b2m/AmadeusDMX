@@ -244,7 +244,7 @@ public sealed class BenchModel : Observable
     public void Start() { Live = true; Send(); _ = KeepLit(++_keep); }
     public void Stop()
     {
-        foreach (var l in _lights) l.Look = l.Look with { Smoke = 0 };  // no smoke by surprise the next time
+        foreach (var l in _lights.Where(l => l.Can.Smoke is not null)) { l.Look = l.Look with { Smoke = 0 }; l.Hand.Clear(); }  // no smoke by surprise the next time
         if (!Live) return;
         Live = false;
         _keep++;

@@ -1772,7 +1772,7 @@
   "Test Bench": "Banco de pruebas",
   "The controls above play every channel again": "Los controles de arriba manejan todos los canales otra vez",
   "This light on or off": "Esta luz encendida o apagada",
-  "This one makes smoke from {0}% up.": "Esta produce humo a partir del {0}%.",
+  "This one needs at least {0}% to make any.": "Esta necesita al menos {0}% para producir humo.",
   "This set only feeds the visualiser: give it a DMX output first": "Este set solo alimenta el visualizador: dale primero una salida DMX",
   "Tilt °": "Tilt °",
   "Try lights by hand: several next to each other, together or channel by channel": "Prueba luces a mano: varias una al lado de otra, juntas o canal por canal",
