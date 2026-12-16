@@ -12,6 +12,7 @@ final class BenchModel {
         var hand: [Int: BenchHand] = [:]   // channel (from 0) → set by hand
         var values: [Int] = []             // what goes out
         var played: [Int] = []             // what the look alone gives
+        var follows: BenchFollow?          // it plays what another light on the bench does
         var id: String { can.fixture }
         func value(_ ch: Int) -> Int { hand[ch]?.value ?? (values.indices.contains(ch) ? values[ch] : 0) }
     }
@@ -58,6 +59,7 @@ final class BenchModel {
                 new.can = can
                 return new
             }
+            for l in lights { if let lead = l.follows?.lead, !lights.contains(where: { $0.id == lead }) { letGo(l.id) } }
             error = nil
             changed()
         } catch { self.error = error.localizedDescription }
@@ -74,6 +76,7 @@ final class BenchModel {
     }
 
     func remove(_ id: String) {
+        for l in lights where l.follows?.lead == id { letGo(l.id) }
         lights.removeAll { $0.id == id }
         if only == id { only = nil }
         changed()
@@ -83,6 +86,32 @@ final class BenchModel {
         guard let i = lights.firstIndex(where: { $0.id == id }) else { return }
         change(&lights[i])
         changed()
+    }
+
+    /// The lights this one can follow: no hazer, and none that follows another itself.
+    func leads(for id: String) -> [Light] { lights.filter { $0.id != id && $0.can.smoke == nil && $0.follows == nil } }
+
+    /// Lets a light play what another one does, as its clone or its mirror; nil: on its own again, as it stands.
+    func follow(_ id: String, _ follow: BenchFollow?) {
+        guard let i = lights.firstIndex(where: { $0.id == id }), lights[i].follows != follow else { return }
+        if let follow {
+            guard leads(for: id).contains(where: { $0.id == follow.lead }) else { return }
+            lights[i].follows = follow
+            lights[i].hand = [:]
+            for k in lights.indices where lights[k].follows?.lead == id {    // those that followed it go along
+                lights[k].follows = BenchFollow(lead: follow.lead, mirror: lights[k].follows!.mirror != follow.mirror)
+            }
+        } else { letGo(id) }
+        changed()
+    }
+
+    private func letGo(_ id: String) {
+        guard let i = lights.firstIndex(where: { $0.id == id }), let f = lights[i].follows else { return }
+        if let lead = lights.first(where: { $0.id == f.lead }) {
+            lights[i].look = lead.look
+            if f.mirror { lights[i].look.pan = -lead.look.pan }
+        }
+        lights[i].follows = nil
     }
 
     /// One control for all: every light gets this value, its own others stay.
@@ -108,7 +137,10 @@ final class BenchModel {
     }
 
     /// The lamps on: a discharge lamp stays dark until it is told to.
-    func strike(_ ids: [String]) { strikes += ids; changed() }
+    func strike(_ ids: [String]) {
+        strikes += ids + lights.filter { l in l.can.lamp && !ids.contains(l.id) && ids.contains { $0 == l.follows?.lead } }.map(\.id)
+        changed()
+    }
 
     /// A puff of smoke: full for a few seconds, then nothing.
     func puff(_ id: String) {
@@ -155,7 +187,7 @@ final class BenchModel {
         guard let api else { return }
         let sent = lights, struck = live ? strikes : []
         if live { strikes = [] }
-        let orders = sent.map { BenchOrder(fixture: $0.id, look: $0.look, on: $0.on && ($0.can.smoke != nil || (!blackout && (only == nil || only == $0.id))), hand: $0.hand) }
+        let orders = sent.map { BenchOrder(fixture: $0.id, look: $0.look, on: $0.on && ($0.can.smoke != nil || (!blackout && (only == nil || only == $0.id))), hand: $0.hand, follows: $0.follows) }
         do {
             if lit && (!live || orders.isEmpty) {      // off
                 _ = try await api.bench(layout: layout, lights: [])

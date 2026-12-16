@@ -30,13 +30,17 @@ public sealed record BenchLook
 /// A channel set by hand: its value, and what the look played there then (when that changes, the look has it again).
 public readonly record struct BenchHand(int Value, int Then);
 
+/// A light that plays what another one does: as its clone, or with its pan the other way.
+public sealed record BenchFollow(string Lead, bool Mirror);
+
 /// What one light is told.
-public sealed record BenchOrder(string Fixture, BenchLook Look, bool On, IReadOnlyDictionary<int, BenchHand> Hand)
+public sealed record BenchOrder(string Fixture, BenchLook Look, bool On, IReadOnlyDictionary<int, BenchHand> Hand, BenchFollow? Follows = null)
 {
     internal object Body => new
     {
         fixture = Fixture, look = Look.Body, on = On,
         hand = Hand.OrderBy(h => h.Key).Select(h => new[] { h.Key, h.Value.Value, h.Value.Then }).ToArray(),
+        follows = Follows is { } f ? new { fixture = f.Lead, mirror = f.Mirror } : null,
     };
 }
 
@@ -68,6 +72,7 @@ public sealed record BenchFixture
     public SmokeMachine? Smoke { get; init; }
     public string Fixture { get; init; } = "";
     public string Name { get; init; } = "";
+    public string Mode { get; init; } = "";
     public int Universe { get; init; }
     public int? Address { get; init; }
     public string Refusal { get; init; } = "";
@@ -85,7 +90,7 @@ public sealed record BenchFixture
     public static BenchFixture From(JsonElement c) => new()
     {
         Smoke = J.Ref(c, "smoke", SmokeMachine.From),
-        Fixture = J.Req(c, "fixture", J.String), Name = J.Req(c, "name", J.String), Universe = J.Req(c, "universe", J.Int),
+        Fixture = J.Req(c, "fixture", J.String), Name = J.Req(c, "name", J.String), Mode = J.Req(c, "mode", J.String), Universe = J.Req(c, "universe", J.Int),
         Address = J.Val(c, "address", J.Int), Refusal = J.Req(c, "refusal", J.String), Moves = J.Req(c, "moves", J.Bool),
         PanDeg = J.Req(c, "pan_deg", J.Double), TiltDeg = J.Req(c, "tilt_deg", J.Double), Colour = J.Req(c, "colour", J.Bool),
         Zoom = J.Req(c, "zoom", J.Bool), Iris = J.Req(c, "iris", J.Bool), Beams = J.Req(c, "beams", J.ArrayOf(J.String)),
@@ -105,6 +110,8 @@ public sealed class BenchModel : Observable
         public Dictionary<int, BenchHand> Hand { get; internal set; } = [];
         public int[] Values { get; internal set; } = [];
         public int[] Played { get; internal set; } = [];
+        /// It plays what another light on the bench does.
+        public BenchFollow? Follows { get; internal set; }
         public string Id => Can.Fixture;
         public int Value(int ch) => Hand.TryGetValue(ch, out var h) ? h.Value : ch < Values.Length ? Values[ch] : 0;
     }
@@ -166,6 +173,7 @@ public sealed class BenchModel : Observable
             if (can.Name != l.Can.Name || can.Channels.Count != l.Can.Channels.Count) l.Hand.Clear();
             l.Can = can;
         }
+        foreach (var l in _lights) if (l.Follows is { } f && _lights.All(x => x.Id != f.Lead)) LetGo(l);
         Changed(nameof(Lights));
     }
 
@@ -181,10 +189,38 @@ public sealed class BenchModel : Observable
 
     public void Remove(string id)
     {
+        foreach (var l in _lights) if (l.Follows?.Lead == id) LetGo(l);
         _lights.RemoveAll(l => l.Id == id);
         if (Only == id) Only = null;
         Changed(nameof(Lights));
         Send();
+    }
+
+    /// The lights this one can follow: no hazer, and none that follows another itself.
+    public IReadOnlyList<Light> Leads(Light l) => [.. _lights.Where(x => x != l && x.Can.Smoke is null && x.Follows is null)];
+
+    /// Lets a light play what another one does, as its clone or its mirror; null: on its own again, as it stands.
+    public void Follow(Light l, BenchFollow? follow)
+    {
+        if (l.Follows == follow) return;
+        if (follow is null) LetGo(l);
+        else
+        {
+            if (Leads(l).All(x => x.Id != follow.Lead)) return;
+            l.Follows = follow;
+            l.Hand.Clear();
+            foreach (var x in _lights)  // those that followed it go along
+                if (x.Follows is { } f && f.Lead == l.Id) x.Follows = new(follow.Lead, f.Mirror != follow.Mirror);
+        }
+        Changed(nameof(Lights));
+        Send();
+    }
+
+    void LetGo(Light l)
+    {
+        if (l.Follows is not { } f) return;
+        if (_lights.FirstOrDefault(x => x.Id == f.Lead) is { } lead) l.Look = f.Mirror ? lead.Look with { Pan = -lead.Look.Pan } : lead.Look;
+        l.Follows = null;
     }
 
     public void SetOn(Light l, bool on) { l.On = on; Send(); }
@@ -226,7 +262,13 @@ public sealed class BenchModel : Observable
     }
 
     /// The lamps on: a discharge lamp stays dark until it is told to.
-    public void Strike(IEnumerable<string> ids) { _strikes.AddRange(ids); Send(); }
+    public void Strike(IEnumerable<string> ids)
+    {
+        var told = ids.ToList();
+        _strikes.AddRange(told);
+        _strikes.AddRange(_lights.Where(l => l.Can.Lamp && !told.Contains(l.Id) && l.Follows is { } f && told.Contains(f.Lead)).Select(l => l.Id));
+        Send();
+    }
 
     /// A puff of smoke: full for a few seconds, then nothing.
     public async void Puff(Light l)
@@ -264,7 +306,7 @@ public sealed class BenchModel : Observable
 
     /// What every light is told now.
     public IReadOnlyList<BenchOrder> Orders() =>
-        [.. _lights.Select(l => new BenchOrder(l.Id, l.Look, l.On && (l.Can.Smoke is not null || (!Blackout && (Only is null || Only == l.Id))), new Dictionary<int, BenchHand>(l.Hand)))];
+        [.. _lights.Select(l => new BenchOrder(l.Id, l.Look, l.On && (l.Can.Smoke is not null || (!Blackout && (Only is null || Only == l.Id))), new Dictionary<int, BenchHand>(l.Hand), l.Follows))];
 
     /// Sends the newest state, one call at a time: while one is under way the values in between are skipped.
     async void Send()

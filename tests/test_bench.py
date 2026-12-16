@@ -148,3 +148,61 @@ def test_a_hazer_makes_smoke_only_when_asked():
     assert at(f, bench.values(f, {"look": {"smoke": 1.0}, "on": False})["values"], "fog") == 0
     by_hand = {"look": {}, "on": False, "hand": [[attrs(f).index("fog"), 200, 0]]}
     assert at(f, bench.values(f, by_hand)["values"], "fog") == 0  # off is off, also set on its channel
+
+
+def follow(lead, mirror, **more):
+    return {"fixture": "b", "follows": {"fixture": lead, "mirror": mirror}} | more
+
+
+def test_a_clone_gets_the_other_lights_own_values():
+    lead, f = fx(AURA), fx(AURA) | {"id": "b", "address": 201, "pan_invert": True}
+    order = {"fixture": "a1", "look": {"dimmer": 1.0, "pan": 40, "tilt": 20}}
+    played = bench.values(lead, order)["played"]
+    n = attrs(lead).index("zoom")
+    order["hand"] = [[n, 77, played[n]]]
+    want = bench.values(lead, order)["values"]
+    assert want[n] == 77
+    got = bench.following(f, follow("a1", False), lead, order)
+    assert got["values"] == want and got["hand"] == []  # as if both had one address, whatever its own calibration
+    # the one it follows is dark for the moment ("Only" on the clone): the clone isn't
+    assert bench.following(f, follow("a1", False), lead, order | {"on": False})["values"] == want
+    dark = bench.following(f, follow("a1", False, on=False), lead, order)["values"]
+    assert at(f, dark, "dimmer") == 0 and at(f, dark, "pan") == at(f, want, "pan")
+
+
+def test_a_mirror_turns_its_pan_the_other_way_only():
+    lead, f = fx(POINTE), fx(POINTE) | {"id": "b", "address": 201}
+    order = {"fixture": "p1", "look": {"dimmer": 1.0, "pan": 33, "tilt": 20}}
+    a = bench.values(lead, order)["values"]
+    b = bench.following(f, follow("p1", True), lead, order)["values"]
+    names = attrs(f)
+    assert {names[i] for i in range(len(a)) if a[i] != b[i]} <= {"pan", "pan_fine"}
+
+    def pan(v):
+        return at(f, v, "pan") * 256 + at(f, v, "pan_fine")
+
+    assert pan(a) != pan(b) and pan(a) + pan(b) == 65535
+
+
+def test_another_model_follows_the_look():
+    lead, f = fx(POINTE), fx(AURA) | {"id": "b"}
+    order = {"fixture": "p1", "look": {"dimmer": 0.5, "rgb": [1, 0, 0], "pan": 30}, "hand": [[0, 9, 0]]}
+    for mirror, pan in ((False, 30), (True, -30)):
+        want = bench.values(f, {"look": order["look"] | {"pan": pan}})["values"]
+        assert bench.following(f, follow("p1", mirror), lead, order)["values"] == want
+
+
+def test_a_light_follows_one_that_is_on_the_bench_and_follows_none():
+    rig = {"stage": {"width_m": 6.0}, "trusses": [],
+           "fixtures": [fx(AURA) | {"x": 0.3}, fx(AURA) | {"id": "b", "address": 201, "x": 0.6}]}  # fmt: skip
+    lead = {"fixture": "a1", "look": {"dimmer": 1.0}}
+
+    def post(*lights):
+        return web_rig.bench_lights(Req({"rig": rig, "lights": list(lights), "preview": True}))
+
+    a, b = post(lead, follow("a1", False))["lights"]
+    assert a["values"] == b["values"]
+    assert post(follow("a1", False), lead)["lights"][0]["values"] == a["values"]  # whichever comes first
+    assert post(follow("a1", False))[1] == 400
+    assert post(follow("b", False))[1] == 400
+    assert post(lead | {"follows": {"fixture": "b"}}, follow("a1", False))[1] == 400
