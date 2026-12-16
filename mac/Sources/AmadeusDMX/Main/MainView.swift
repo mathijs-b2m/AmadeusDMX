@@ -75,7 +75,7 @@ struct MainView: View {
             let r = model.rigs.first { $0.name == model.editingRig }
             return r.map { $0.summary + (model.editingRigSet.isEmpty ? "" : " · \(model.editingRigSet) on it") } ?? ""
         case .dmx:
-            return "set “\(model.selectedSet)”"
+            return "set “\(model.dmxSetName)”"
         case .engine, .settings:
             return ""
         case .show:

@@ -1,5 +1,5 @@
 // The DMX Output page (sidebar, Show menu, Ctrl+Shift+D): your DMX devices (Art-Net and sACN nodes, USB interfaces), apart
-// from the sets, and where each universe of the selected set goes: which device, which of its outputs. Replace a
+// from the sets, and where each universe of a set goes (any set, not only the show's: AppModel.DmxSet): which device, which of its outputs. Replace a
 // node or play the set somewhere else: only the mapping changes (amadeus/dmx/devices.py). The model is the kit's
 // DMXModel (mac/Sources/AmadeusDMX/DMX/DMXWindow.swift).
 using Windows.System;
@@ -9,7 +9,7 @@ namespace AmadeusDMX;
 public sealed class DMXPage(AppModel model)
 {
     readonly AppModel _model = model;
-    readonly DMXModel _dmx = new();
+    readonly DMXModel _dmx = model.Dmx;
     readonly ContentControl _devices = Host(), _found = Host(), _editor = Host();
     readonly ListView _list = new() { SelectionMode = ListViewSelectionMode.Single };
     bool _listing;
@@ -42,7 +42,15 @@ public sealed class DMXPage(AppModel model)
                 b.Content = _dmx.Saving ? L("Saving…") : L("Save");
                 b.IsEnabled = _dmx.HasChanges && !_dmx.Saving;
             });
-        var bar = UI.HStack(8, UI.Spacer(), save).Padding(16, 10);
+        var unsaved = UI.Text(L("Not saved yet"), Font.Callout).Foreground(Tint.Orange)
+            .Bind(_dmx, nameof(DMXModel.HasChanges), t => t.Visible(_dmx.HasChanges));
+        var revert = UI.Button(L("Revert"), () => _ = Revert()).Tooltip(L("Drop what you haven't saved"))
+            .Bind(_dmx, [nameof(DMXModel.HasChanges), nameof(DMXModel.Saving)], b =>
+            {
+                b.Visible(_dmx.HasChanges);
+                b.IsEnabled = !_dmx.Saving;
+            });
+        var bar = UI.HStack(8, UI.Spacer(), unsaved, revert, save).Padding(16, 10);
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -54,8 +62,8 @@ public sealed class DMXPage(AppModel model)
         root.Children.Add(bar);
         root.Children.Add(line);
         root.Children.Add(grid);
-        // the selected set (on its rig): read again whenever it changes (SwiftUI's .task(id:))
-        root.Bind(_model, [nameof(AppModel.SelectedSet), nameof(AppModel.SelectedRig)], g => { _ = Load(); });
+        // the page's set: read again whenever it changes (SwiftUI's .task(id:))
+        root.Bind(_model, [nameof(AppModel.DmxSetName)], g => { _ = Load(); });
         return root;
     }
 
@@ -63,8 +71,16 @@ public sealed class DMXPage(AppModel model)
     {
         // a page: it may open before the setup service started
         if (!await _model.EnsureSetupService()) { _dmx.Message = SetupAPIException.NotRunningError().Message; return; }
-        await _dmx.Load(_model.Api, _model.SelectedSet, _model.SelectedRig, _model.CurrentSet?.OutputText);
+        if (_dmx.HasChanges && _dmx.SetName != _model.DmxSetName) _model.DmxSet = _dmx.SetName;  // what you haven't saved stays, on its set
+        var set = _model.DmxSetName;
+        await _dmx.Load(_model.Api, set, _model.SelectedRig, _model.Sets.FirstOrDefault(s => s.Name == set)?.OutputText);
         ShowEditor();
+    }
+
+    async Task Revert()
+    {
+        _dmx.Discard();
+        await Load();
     }
 
     async Task Save()
@@ -171,13 +187,24 @@ public sealed class DMXPage(AppModel model)
     {
         var live = UI.Live(_dmx, Universes, nameof(DMXModel.Universes), "Route", nameof(DMXModel.Devices), nameof(DMXModel.Legacy),
                            nameof(DMXModel.Problems), nameof(DMXModel.Message), nameof(DMXModel.Loading));
-        return UI.Scroll(live.Bind(_model, nameof(AppModel.SelectedSet), c => c.Content = Universes()));
+        return UI.Scroll(live.Bind(_model, nameof(AppModel.DmxSetName), c => c.Content = Universes())
+            .Bind(_dmx, nameof(DMXModel.HasChanges), c => c.Content = Universes()));
+    }
+
+    /// Any set, not only the show's. Not while something is unsaved: what you changed belongs to this set.
+    FrameworkElement SetPicker()
+    {
+        var names = _model.Sets.Select(s => s.Name).ToList();
+        var picker = UI.Picker(names, _model.DmxSetName, n => n, n => _model.DmxSet = n)
+            .Tooltip(_dmx.HasChanges ? L("Save or revert first: what you changed belongs to this set") : L("The set whose universes you see here; it needn't be the show's"));
+        picker.IsEnabled = !_dmx.HasChanges;
+        return picker;
     }
 
     UIElement Universes()
     {
         var rows = new List<UIElement?>();
-        var none = new DMXDevice("", L("Not sent"), "");
+        var none = new DMXDevice("", _dmx.Legacy is null ? L("Not sent") : L("The set’s own output"), "");
         foreach (var (universe, fixtures) in _dmx.Universes)
         {
             var r = _dmx.RouteOf(universe);
@@ -196,14 +223,14 @@ public sealed class DMXPage(AppModel model)
             rows.Add(UI.Text(L("This set has no fixtures yet.")).Secondary());
         return UI.VStack(12,
             UI.VStack(4,
-                UI.Text(L("Set “{0}”", _model.SelectedSet), Font.Headline),
+                Form.Row(L("Set"), SetPicker()),
                 UI.Text(L("Where each universe of the set goes. Change the devices or the venue: only this changes, the patch stays."), Font.Callout)
                     .Secondary().Wrap()),
+            UI.VStack(4, [.. _dmx.Problems.Select(p => (UIElement)Form.Note("exclamationmark.triangle.fill", p, Tint.Orange))]),
             _dmx.Legacy is { } legacy
-                ? Form.Note("info.circle", L("Now: {0} (the set’s own settings). Choose a device per universe to use your devices instead.", legacy))
+                ? Form.Note("info.circle", L("Now: {0} (the set’s own settings, not one of your devices). To change that address, choose a device per universe.", legacy))
                 : null,
             Form.Section(null, rows),
-            UI.VStack(4, [.. _dmx.Problems.Select(p => (UIElement)Form.Note("exclamationmark.triangle.fill", p, Tint.Orange))]),
             _dmx.Message is { } m ? UI.Text(m, Font.Callout).Secondary().Wrap() : null
         ).Padding(16);
     }

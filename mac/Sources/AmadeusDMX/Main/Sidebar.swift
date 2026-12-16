@@ -69,7 +69,7 @@ struct EngineFooter: View {
                 Text("An engine started outside the app is running; the app shows its lights.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if let set = model.currentSet {
-                Button { model.section = .dmx } label: {
+                Button { model.dmxSet = ""; model.section = .dmx } label: {  // the show's output: the show's set
                     Label(set.isVirtual || !model.sendArtNet ? "Visualiser only" : set.outputText, systemImage: "cable.connector")
                         .font(.caption).foregroundStyle(.secondary)
                 }

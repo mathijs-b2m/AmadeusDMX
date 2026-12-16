@@ -49,7 +49,7 @@ public sealed class AppModel : Observable
     }
 
     /// Everything computed from the sets, rigs and the selection.
-    void Derived() => Changed(nameof(ShowLabel), nameof(Combinations), nameof(CurrentSet), nameof(CurrentRig), nameof(Mounted));
+    void Derived() => Changed(nameof(ShowLabel), nameof(Combinations), nameof(CurrentSet), nameof(CurrentRig), nameof(Mounted), nameof(DmxSetName));
 
     /// The set on the rig, in words: "showcase on club".
     public string ShowLabel => SelectedSet.Length == 0 ? L("No Set") : L("{0} on {1}", SelectedSet, SelectedRig);
@@ -78,6 +78,12 @@ public sealed class AppModel : Observable
     /// The Sets page edits this set (it has nothing to do with the show's choice).
     string _editingSet = "";
     public string EditingSet { get => _editingSet; set => Set(ref _editingSet, value); }
+    /// The DMX Output page: it outlives the page, so what you haven't saved is still there when you come back.
+    public DMXModel Dmx { get; } = new();
+    /// The set the DMX Output page shows, when you chose one there or came from the Sets page ("": the show's set).
+    string _dmxSet = "";
+    public string DmxSet { get => _dmxSet; set { if (Set(ref _dmxSet, value)) Changed(nameof(DmxSetName)); } }
+    public string DmxSetName => Sets.Any(s => s.Name == _dmxSet) ? _dmxSet : SelectedSet;
     /// The Rigs page edits this rig, and the set placed on it whose placement is shown ("": the rig alone).
     /// Opening a rig shows a set on it (RigSetDefault), not the bare rig: that is what you came to see.
     string _editingRig = "", _editingRigSet = "";

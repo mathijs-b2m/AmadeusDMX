@@ -34,15 +34,19 @@ public sealed class DMXModel : Observable
     public bool HasChanges { get => _changed; private set => Set(ref _changed, value); }
 
     Dictionary<string, JSONValue> _layout = [];
-    string _set = "", _rig = "";
+    string _set = "";
 
-    /// The set (on the rig) whose universes are routed.
+    /// The set whose universes are routed.
     public string SetName => _set;
 
     /// Reads your devices and the set's universes. `legacyOutput`: the set's output in words (SetSummary.OutputText).
+    /// `rig`: only to read the patch through; the set needn't hang on it, and saving touches no rig. With changes
+    /// not saved nothing is read: they stay, on the set they were for (the page goes back to SetName).
     public async Task Load(SetupAPI api, string set, string rig, string? legacyOutput)
     {
-        _set = set; _rig = rig;
+        if (HasChanges) return;
+        _set = set;
+        _layout = []; Universes = []; _routes = []; Legacy = null;  // reading fails: nothing of the set before is left
         if (set.Length == 0) return;
         Loading = true;
         try
@@ -186,16 +190,23 @@ public sealed class DMXModel : Observable
         finally { Searching = false; }
     }
 
-    /// The set's "dmx" block: the routes to devices you have.
+    /// Forgets what isn't saved; Load then reads everything again.
+    public void Discard() => HasChanges = false;
+
+    /// The set's "dmx" block: the routes to devices you have. Not of a universe without fixtures: the page doesn't
+    /// show it, and its leftover route would keep an output taken, so that saving is refused.
     public Dictionary<string, JSONValue> DmxBlock()
     {
         var dmx = new Dictionary<string, JSONValue>();
         foreach (var (u, r) in _routes.OrderBy(p => p.Key))
-            if (r.Device is { } id && Device(id) is not null)
+            if (r.Device is { } id && Device(id) is not null && _universes.Any(x => x.Universe == u))
                 dmx[u.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
                     JSONValue.Of(new Dictionary<string, JSONValue> { ["device"] = id, ["output"] = r.Output });
         return dmx;
     }
+
+    /// A set on its own output keeps it until a universe goes to a device (an empty "dmx" would silence it).
+    public bool WritesMapping => DmxBlock().Count > 0 || Legacy is null;
 
     /// Saves your devices, then the set's mapping. True when both were saved (the sets should be read again).
     public async Task<bool> Save(SetupAPI api, bool showRunning)
@@ -210,19 +221,21 @@ public sealed class DMXModel : Observable
         try
         {
             Problems = await api.SaveDMXDevices(_devices);
-            if (Problems.Count > 0) return false;
-            _layout["dmx"] = JSONValue.Of(DmxBlock());
-            var result = await api.SaveRig(_layout, _rig.Length == 0 ? null : _rig, _set);
-            Problems = result.Problems ?? [];
-            if (Problems.Count > 0) return false;
-            Legacy = null;
+            if (Problems.Count > 0) { Message = null; return false; }
+            if (WritesMapping)
+            {
+                _layout["dmx"] = JSONValue.Of(DmxBlock());
+                await api.SaveSet(_layout, _set);
+                Legacy = null;
+            }
             HasChanges = false;
             Message = showRunning ? L("Saved. The show uses it from its next start.") : L("Saved.");
             return true;
         }
         catch (Exception e) when (IsApiError(e))
         {
-            Message = e.Message;
+            Problems = [L("Not saved: {0}", e.Message)];
+            Message = null;
             return false;
         }
         finally { Saving = false; }

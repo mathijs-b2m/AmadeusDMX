@@ -1,5 +1,6 @@
 // The DMX Output page (sidebar, Show menu, ⇧⌘D): your DMX devices (Art-Net and sACN nodes, USB interfaces), apart
-// from the sets, and where each universe of the selected set goes: which device, which of its outputs.
+// from the sets, and where each universe of a set goes: which device, which of its outputs. Any set, not only the
+// show's: the page has its own choice (AppModel.dmxSet).
 // Replace a node or play the set somewhere else: only the mapping changes (amadeus/dmx/devices.py).
 import AmadeusKit
 import SwiftUI
@@ -25,10 +26,14 @@ final class DMXModel {
 
     private var layout: [String: Any] = [:]
     private var set = ""
-    private var rig = ""
 
     func load(_ model: AppModel) async {
-        set = model.selectedSet; rig = model.selectedRig
+        if changed {  // back on the page, or the show changed: what you haven't saved stays, on the set it was for
+            if model.dmxSetName != set { model.dmxSet = set }
+            return
+        }
+        set = model.dmxSetName
+        layout = [:]; universes = []; routes = [:]; legacy = nil  // reading fails: nothing of the set before is left
         guard !set.isEmpty else { return }
         loading = true
         defer { loading = false }
@@ -37,7 +42,8 @@ final class DMXModel {
             let d = try await model.api.dmxDevices()
             devices = d.devices
             usb = d.usb
-            layout = try await model.api.rig(rig: rig.isEmpty ? nil : rig, set: set)
+            // only the patch counts here: the set needn't hang on this rig, and saving touches no rig
+            layout = try await model.api.rig(rig: model.selectedRig.isEmpty ? nil : model.selectedRig, set: set)
             var counts: [Int: Int] = [:]
             for f in layout["fixtures"] as? [[String: Any]] ?? [] {
                 counts[(f["universe"] as? NSNumber)?.intValue ?? 1, default: 0] += 1
@@ -51,7 +57,7 @@ final class DMXModel {
                     routes[u] = Route(device: m["device"] as? String, output: (m["output"] as? NSNumber)?.intValue ?? 1)
                 }
             } else {
-                legacy = model.currentSet?.outputText
+                legacy = model.sets.first { $0.name == set }?.outputText
             }
             if selection == nil { selection = devices.first?.id }
             changed = false
@@ -116,26 +122,38 @@ final class DMXModel {
         message = nodes.isEmpty && usb.isEmpty ? "Nothing answered: is the node on the same network (and switched on)?" : nil
     }
 
+    /// Drops what isn't saved.
+    func revert(_ model: AppModel) async {
+        changed = false
+        await load(model)
+    }
+
     func save(_ model: AppModel) async {
+        guard layout["fixtures"] != nil else {  // never read: saving would send a set without its fixtures
+            problems = ["The set isn't loaded yet: wait for the engine to start, then save again."]
+            return
+        }
         saving = true
         defer { saving = false }
+        message = nil
         do {
             problems = try await model.api.saveDMXDevices(devices)
             guard problems.isEmpty else { return }
             var dmx: [String: Any] = [:]
-            for (u, r) in routes {
+            // a universe without fixtures isn't on the page: its leftover route would keep an output taken
+            for (u, r) in routes where universes.contains(where: { $0.universe == u }) {
                 if let id = r.device, device(id) != nil { dmx[String(u)] = ["device": id, "output": r.output] }
             }
-            layout["dmx"] = dmx
-            let result = try await model.api.saveRig(layout, rigName: rig.isEmpty ? nil : rig, setName: set)
-            problems = result.problems ?? []
-            guard problems.isEmpty else { return }
+            if !dmx.isEmpty || legacy == nil {  // a set on its own output keeps it until a universe goes to a device
+                layout["dmx"] = dmx
+                try await model.api.saveSet(layout, set: set)
+                legacy = nil
+            }
             model.reloadSets()
-            legacy = nil
             changed = false
             message = model.engineRunning ? "Saved. The show uses it from its next start." : "Saved."
         } catch {
-            message = error.localizedDescription
+            problems = ["Not saved: \(error.localizedDescription)"]
         }
     }
 
@@ -148,27 +166,38 @@ final class DMXModel {
 
 struct DMXPage: View {
     @Environment(AppModel.self) private var model
-    @State private var dmx = DMXModel()
+    private var dmx: DMXModel { model.dmx }
 
     var body: some View {
-        HSplitView {
-            devicesPane.frame(minWidth: 300, idealWidth: 340)
-            universesPane.frame(minWidth: 380)
-        }
-        .task(id: model.selectedSet + "|" + model.selectedRig) { await dmx.load(model) }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+        VStack(spacing: 0) {
+            HStack {  // in the page: the window's toolbar is the app's
+                Spacer()
+                if dmx.changed { Text("Not saved yet").font(.callout).foregroundStyle(.orange) }
+                if dmx.changed {
+                    Button("Revert") { Task { await dmx.revert(model) } }
+                        .disabled(dmx.saving)
+                        .help("Drop what you haven't saved")
+                }
                 Button(dmx.saving ? "Saving…" : "Save") { Task { await dmx.save(model) } }
+                    .buttonStyle(.borderedProminent)
                     .disabled(!dmx.changed || dmx.saving)
                     .keyboardShortcut("s", modifiers: .command)
             }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            Divider()
+            HSplitView {
+                devicesPane.frame(minWidth: 300, idealWidth: 340)
+                universesPane.frame(minWidth: 380)
+            }
         }
+        .task(id: model.dmxSetName) { await dmx.load(model) }
     }
 
     // MARK: your devices
 
     private var devicesPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        @Bindable var dmx = dmx
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Your DMX Devices").font(.headline)
                 Spacer()
@@ -249,12 +278,21 @@ struct DMXPage: View {
     private var universesPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set “\(model.selectedSet)”").font(.headline)
+                Picker("Set", selection: Binding(get: { model.dmxSetName }, set: { model.dmxSet = $0 })) {
+                    ForEach(model.sets) { s in Text(s.name).tag(s.name) }
+                }
+                .font(.headline)
+                .fixedSize()
+                .disabled(dmx.changed)
+                .help(dmx.changed ? "Save or revert first: what you changed belongs to this set" : "The set whose universes you see here; it needn't be the show's")
                 Text("Where each universe of the set goes. Change the devices or the venue: only this changes, the patch stays.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            ForEach(dmx.problems, id: \.self) { p in  // above the list: a refused save must not go unseen
+                Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+            }
             if let legacy = dmx.legacy {
-                Label("Now: \(legacy) (the set’s own settings). Choose a device per universe to use your devices instead.",
+                Label("Now: \(legacy) (the set’s own settings, not one of your devices). To change that address, choose a device per universe.",
                       systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -266,7 +304,7 @@ struct DMXPage: View {
                             Picker("Device", selection: Binding(get: { r.device ?? "" }, set: { id in
                                 dmx.setRoute(u.universe, .init(device: id.isEmpty ? nil : id, output: r.output))
                             })) {
-                                Text("Not sent").tag("")
+                                Text(dmx.legacy == nil ? "Not sent" : "The set’s own output").tag("")
                                 ForEach(dmx.devices) { d in Text(d.name).tag(d.id) }
                             }
                             .labelsHidden()
@@ -293,9 +331,6 @@ struct DMXPage: View {
                 }
             }
             .formStyle(.grouped)
-            ForEach(dmx.problems, id: \.self) { p in
-                Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
-            }
             if let m = dmx.message { Text(m).font(.callout).foregroundStyle(.secondary) }
         }
         .padding(16)

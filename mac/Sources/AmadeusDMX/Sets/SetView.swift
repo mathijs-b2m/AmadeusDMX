@@ -433,7 +433,7 @@ private struct SetHeader: View {
                         .foregroundStyle(.orange)
                         .help("Fixtures without a start address play in the visualiser only: select one and give it the address set on the fixture")
                 }
-                Button { model.section = .dmx } label: {
+                Button { model.dmxSet = model.editingSet; model.section = .dmx } label: {
                     Metric(value: set?.isVirtual ?? true ? "Visualiser" : (set?.outputText ?? "–"), label: "DMX output ›")
                 }
                 .buttonStyle(.plain)

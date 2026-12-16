@@ -137,6 +137,34 @@ public class DMXModelTests
     }
 
     [Fact]
+    public void ASetOnItsOwnOutputKeepsItUntilAUniverseGoesToADevice()
+    {
+        var m = new DMXModel();
+        m.ReadLayout(Layout(), "Art-Net → 192.168.2.18");
+        m.Add(DMXModel.NewArtNet());
+        Assert.False(m.WritesMapping);  // a device changed, nothing routed: an empty "dmx" would silence the set
+        m.SetRoute(1, new DMXModel.Route("node", 1));
+        Assert.True(m.WritesMapping);
+
+        var mapped = new DMXModel();
+        mapped.ReadLayout(Layout("""{"1": {"device": "node", "output": 1}}"""), null);
+        mapped.Add(DMXModel.NewArtNet());
+        mapped.SetRoute(1, new DMXModel.Route(null, 1));
+        Assert.True(mapped.WritesMapping);  // a mapped set can be taken off every device
+    }
+
+    [Fact]
+    public void ARouteOfAUniverseWithoutFixturesIsNotSaved()
+    {
+        // universe 9 has no fixtures left, so the page doesn't show it: its route must not keep output 1 taken
+        var m = new DMXModel();
+        m.Add(DMXModel.NewArtNet());
+        m.ReadLayout(Layout("""{"9": {"device": "node", "output": 1}}"""), null);
+        m.SetRoute(1, new DMXModel.Route("node", 1));
+        Assert.Equal(["1"], m.DmxBlock().Keys);
+    }
+
+    [Fact]
     public async Task ASetNeverReadIsNotSaved()
     {
         // the engine wasn't answering when the page opened: Save must not send a set without its fixtures
@@ -172,7 +200,7 @@ public class DMXModelTests
         Assert.Null(m.Target(6));
 
         var block = m.DmxBlock();
-        Assert.Equal(["1", "3", "5"], block.Keys);  // a route to a device you don't have isn't saved
+        Assert.Equal(["1", "3"], block.Keys);  // a route to a device you don't have isn't saved
         Assert.Equal("node-2", block["1"]["device"]!.String);
         Assert.Equal(2, block["1"]["output"]!.Number);
 

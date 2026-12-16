@@ -91,7 +91,7 @@ public sealed class EngineFooter(AppModel model, MainWindow window)
                 Content = UI.Label("cable.connector", set.IsVirtual || !model.SendArtNet ? L("Visualiser only") : set.OutputText, Font.Caption).Secondary(),
                 Padding = new Thickness(0),
             }.Tooltip(L("DMX Output (Ctrl+Shift+D)"));
-            output.Click += (_, _) => window.OpenDMX();
+            output.Click += (_, _) => { model.DmxSet = ""; window.OpenDMX(); };  // the show's output: the show's set
             rows.Add(output);
         }
         return UI.VStack(6, [.. rows]);
