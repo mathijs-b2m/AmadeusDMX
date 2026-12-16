@@ -541,8 +541,8 @@ def bench_lights(req):
     "strike": [id, …]}: the test bench (rig/bench.py): these lights, all at once, each as it is set, every other light
     dark; none: the bench goes dark. "strike" gives those lights' lamps their lamp on for a few seconds. They go dark
     by themselves after "seconds" without another call (the app calls again while the page is open). Says what each
-    light gets. With "preview": true only that, nothing is lit; with "describe": true what every fixture
-    of the set can do on the bench."""
+    light gets. A light with "follows": {"fixture": id, "mirror": bool} plays what that one does. With "preview": true
+    only that, nothing is lit; with "describe": true what every fixture of the set can do on the bench."""
     from amadeus.dmx import lamps
     from amadeus.rig import bench
     from amadeus.rig.loader import load_rig_dict
@@ -555,13 +555,20 @@ def bench_lights(req):
     lights, out = list(body.get("lights") or []), []
     if len(lights) > bench.MAX_LIGHTS:
         return {"error": f"The bench holds {bench.MAX_LIGHTS} lights at most"}, 400
+    orders = {light.get("fixture"): light for light in lights}
     for light in lights:
         fx = fixtures.get(light.get("fixture"))
         if fx is None:
             return {"error": f"The set has no fixture called {light.get('fixture')}"}, 400
         if why := bench.refusal(fx):
             return {"error": why}, 400
-        out.append({"fixture": fx["id"], **bench.values(fx, light)})
+        if not light.get("follows"):
+            out.append({"fixture": fx["id"], **bench.values(fx, light)})
+            continue
+        lead = orders.get(light["follows"].get("fixture"))
+        if lead is None or lead is light or lead.get("follows") or lead["fixture"] not in fixtures:
+            return {"error": f"{fx['id']} can't follow {light['follows'].get('fixture')}"}, 400
+        out.append({"fixture": fx["id"], **bench.following(fx, light, fixtures[lead["fixture"]], lead)})
     if body.get("preview"):
         return {"lights": out, "seconds": 0}
     now = time.monotonic()

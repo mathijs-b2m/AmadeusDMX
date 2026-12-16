@@ -74,6 +74,27 @@ public class BenchModelTests
     }
 
     [Fact]
+    public void ALightFollowsAnotherAsCloneOrMirror()
+    {
+        var b = new BenchModel();
+        b.Read([Can("a") with { Lamp = true }, Can("b") with { Lamp = true }, Can("c"), Can("d")]);
+        foreach (var f in b.Fixtures) b.Add(f);
+        var (a, second, c, d) = (b.Lights[0], b.Lights[1], b.Lights[2], b.Lights[3]);
+        b.Follow(c, new("b", true));
+        Assert.Equal(["a", "d"], b.Leads(second).Select(l => l.Id));  // none that follows another itself
+        b.Follow(second, new("a", true));                             // what followed it goes along
+        Assert.Equal(new BenchFollow("a", false), c.Follows);
+        b.Follow(d, new("c", false));                                 // refused: it follows one itself
+        Assert.Null(d.Follows);
+        b.SetLook(a, l => l with { Pan = 30, Dimmer = 1 });
+        Assert.Equal(new BenchFollow("a", true), b.Orders()[1].Follows);
+        b.Remove("a");                                                // on its own again, as it stood
+        Assert.Null(second.Follows);
+        Assert.Equal((-30.0, 1.0), (second.Look.Pan, second.Look.Dimmer));
+        Assert.Equal(30.0, c.Look.Pan);
+    }
+
+    [Fact]
     public void ALightThatLeftTheSetLeavesTheBench()
     {
         var b = Bench();

@@ -5,6 +5,8 @@ Each light has a look in the words of any light (dimmer, colour, zoom, beam, pan
 its travel), which the engine plays on its channels as in a show: the same look on two models is the same order to both.
 On top of that any channel can be set by hand. A hand-set channel gives way as soon as the look itself changes what
 goes out on it: set the dimmer channel to 100, then move the dimmer, and the dimmer has it again.
+A light can follow another one, as its clone or its mirror: of the same model and mode it gets that light's own DMX
+values, as if both had one address (a mirror turns its pan the other way); another model gets the same look.
 A hazer stands on it too, with an output of its own that starts at nothing, so the beams can be seen."""
 
 from __future__ import annotations
@@ -84,6 +86,39 @@ def values(fx: dict, light: dict) -> dict:
         if on or not (lit or chans[ch]["attr"] == "fog"):
             out[ch] = min(max(int(value), 0), ceiling if lit else 255)
     return {"values": out, "played": played, "hand": hand}
+
+
+def _mirrored(chans: list[dict], values: list[int]) -> list[int]:
+    """The values with the pan turned the other way round the middle of its travel."""
+    out = values[:]
+    for n, c in enumerate(chans):
+        if c["attr"] != "pan" or "default" in c:
+            continue
+        fine = next(
+            (m for m, f in enumerate(chans) if f["attr"] == "pan_fine" and f.get("head") == c.get("head")), None
+        )
+        if fine is None:
+            out[n] = 255 - values[n]
+        else:
+            out[n], out[fine] = 255 - values[n], 255 - values[fine]  # 65535 - v, a byte each
+    return out
+
+
+def following(fx: dict, light: dict, lead_fx: dict, lead: dict) -> dict:
+    """What a light gets that follows another one ("follows": {"fixture": id, "mirror": bool}); `lead`: that light's own
+    order. Its own "on" says whether it is lit: the light it follows may be dark for the moment."""
+    mirror = bool(light["follows"].get("mirror"))
+    order = lead | {"on": bool(light.get("on", True))}
+    if (fx["fixture"], fx["mode"]) == (lead_fx["fixture"], lead_fx["mode"]):
+        out = values(lead_fx, order)["values"]
+        if mirror:
+            out = _mirrored(fxlib.channels(fxlib.get(fx["fixture"]), fx["mode"]), out)
+    else:  # its channels mean something else: the look, not the channels set by hand
+        look = dict(lead.get("look") or {})
+        if mirror:
+            look["pan"] = -_num(look, "pan", 0.0, -1e4, 1e4)
+        out = values(fx, {"look": look, "on": order["on"]})["values"]
+    return {"values": out, "played": out, "hand": []}
 
 
 def describe(fx: dict) -> dict:

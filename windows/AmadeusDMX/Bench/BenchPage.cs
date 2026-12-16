@@ -133,6 +133,10 @@ public sealed class BenchPage(AppModel model)
             light.Can.Smoke is null ? only : null,
             UI.Toggle("", light.On, on => _bench.SetOn(light, on)).Tooltip(L("This light on or off")),
             UI.IconButton("xmark", L("Take it off the bench"), () => _bench.Remove(light.Id)));
+        var plays = light.Can.Smoke is null && (light.Follows is not null || _bench.Leads(light).Count > 0) ? Plays(light) : null;
+        if (light.Follows is { } follow)
+            return UI.Card(new Grid { Width = 260, Children = { UI.VStack(10, head, plays, Following(light, follow)) } }, 14, 12)
+                .Align(VerticalAlignment.Stretch);
         var release = UI.Button(L("Release All"), () => _bench.Release(light))
             .Tooltip(L("The controls above play every channel again"))
             .Bind(_bench, BenchModel.Values, b => b.IsEnabled = light.Hand.Count > 0);
@@ -140,7 +144,7 @@ public sealed class BenchPage(AppModel model)
         var grid = new Grid { Width = 400 };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var top = UI.VStack(10, head, light.Can.Smoke is { } smoke ? Smoke(light, smoke) : Controls(() => light.Look, [light.Can], columns: 1, change => _bench.SetLook(light, change)), UI.Divider(),
+        var top = UI.VStack(10, head, plays, light.Can.Smoke is { } smoke ? Smoke(light, smoke) : Controls(() => light.Look, [light.Can], columns: 1, change => _bench.SetLook(light, change)), UI.Divider(),
             UI.HStack(8, UI.Text(L("DMX Channels"), Font.Subheadline).Bold(), UI.Spacer(),
                 light.Can.Lamp ? LampButton(L("Lamp On"), [light.Id]) : null, release)).Margin(0, 0, 0, 10);
         var scroll = UI.Scroll(channels.Margin(0, 0, 14, 0));
@@ -148,6 +152,25 @@ public sealed class BenchPage(AppModel model)
         grid.Children.Add(top);
         grid.Children.Add(scroll);
         return UI.Card(grid, 14, 12).Align(VerticalAlignment.Stretch);
+    }
+
+    /// On its own, or what another light on the bench does.
+    FrameworkElement Plays(BenchModel.Light light)
+    {
+        List<BenchFollow> all = [new("", false), .. _bench.Leads(light).SelectMany(l => new BenchFollow[] { new(l.Id, false), new(l.Id, true) })];
+        return UI.HStack(8, UI.Text(L("Plays"), Font.Callout).Frame(width: 62),
+            UI.Picker(all, light.Follows ?? all[0],
+                f => f.Lead.Length == 0 ? L("On its own") : f.Mirror ? L("Mirror of {0}", f.Lead) : L("Clone of {0}", f.Lead),
+                f => _bench.Follow(light, f.Lead.Length == 0 ? null : f))
+                .Tooltip(L("Clone: it does exactly what the other light does, as if both had the same address. Mirror: the same, turning the other way")));
+    }
+
+    FrameworkElement Following(BenchModel.Light light, BenchFollow f)
+    {
+        var same = _bench.Lights.FirstOrDefault(l => l.Id == f.Lead) is not { } lead || (lead.Can.Name == light.Can.Name && lead.Can.Mode == light.Can.Mode);
+        return UI.Text((same ? L("It gets the DMX values of {0}, also the channels you set by hand.", f.Lead)
+                : L("Another model than {0}: it gets the same dimmer, colour, beam and position, not the channels you set by hand.", f.Lead))
+            + (f.Mirror ? " " + L("Its pan turns the other way.") : ""), Font.Callout).Secondary().Wrap();
     }
 
     FrameworkElement Smoke(BenchModel.Light light, BenchFixture.SmokeMachine s)

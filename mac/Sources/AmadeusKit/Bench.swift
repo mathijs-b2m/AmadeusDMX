@@ -26,19 +26,29 @@ public struct BenchHand: Equatable, Sendable {
     public init(value: Int, then: Int) { self.value = value; self.then = then }
 }
 
+/// A light that plays what another one does: as its clone, or with its pan the other way.
+public struct BenchFollow: Hashable, Sendable {
+    public var lead: String
+    public var mirror: Bool
+    public init(lead: String, mirror: Bool) { self.lead = lead; self.mirror = mirror }
+}
+
 /// What one light is told.
 public struct BenchOrder: Sendable {
     public var fixture: String
     public var look: BenchLook
     public var on: Bool
     public var hand: [Int: BenchHand]
-    public init(fixture: String, look: BenchLook, on: Bool, hand: [Int: BenchHand]) {
-        self.fixture = fixture; self.look = look; self.on = on; self.hand = hand
+    public var follows: BenchFollow?
+    public init(fixture: String, look: BenchLook, on: Bool, hand: [Int: BenchHand], follows: BenchFollow? = nil) {
+        self.fixture = fixture; self.look = look; self.on = on; self.hand = hand; self.follows = follows
     }
 
     var body: [String: Any] {
-        ["fixture": fixture, "look": look.body, "on": on,
-         "hand": hand.sorted { $0.key < $1.key }.map { [$0.key, $0.value.value, $0.value.then] }]
+        var b: [String: Any] = ["fixture": fixture, "look": look.body, "on": on,
+                                "hand": hand.sorted { $0.key < $1.key }.map { [$0.key, $0.value.value, $0.value.then] }]
+        if let follows { b["follows"] = ["fixture": follows.lead, "mirror": follows.mirror] as [String: Any] }
+        return b
     }
 }
 

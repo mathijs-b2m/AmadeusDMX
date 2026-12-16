@@ -141,36 +141,63 @@ private struct BenchCard: View {
                 Button { bench.remove(light.id) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Take it off the bench")
             }
-            if let s = light.can.smoke {
-                smoke(s)
-            } else {
-                BenchControls(look: light.look, cans: [light.can], columns: 1) { change in
-                    bench.edit(light.id) { change.apply(to: &$0.look) }
-                }
-            }
-            Divider()
-            HStack {
-                Text("DMX Channels").font(.subheadline.weight(.semibold))
-                Spacer()
-                if light.can.lamp {
-                    Button("Lamp On") { bench.strike([light.id]) }.controlSize(.small).disabled(!bench.live)
-                }
-                Button("Release All") { bench.edit(light.id) { $0.hand = [:] } }
-                    .controlSize(.small).disabled(light.hand.isEmpty)
-                    .help("The controls above play every channel again")
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(light.can.channels) { channel($0) }
-                }
-                .padding(.trailing, 10)
-            }
+            if light.can.smoke == nil && (light.follows != nil || !bench.leads(for: light.id).isEmpty) { plays }
+            if let f = light.follows { following(f) } else { controls }
         }
         .padding(14)
-        .frame(width: 390)
+        .frame(width: light.follows == nil ? 390 : 250)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
         .opacity(light.on ? 1 : 0.6)
+    }
+
+    /// On its own, or what another light on the bench does.
+    private var plays: some View {
+        Picker("Plays", selection: Binding(get: { light.follows }, set: { bench.follow(light.id, $0) })) {
+            Text("On its own").tag(BenchFollow?.none)
+            ForEach(bench.leads(for: light.id)) { l in
+                Text("Clone of \(l.id)").tag(Optional(BenchFollow(lead: l.id, mirror: false)))
+                Text("Mirror of \(l.id)").tag(Optional(BenchFollow(lead: l.id, mirror: true)))
+            }
+        }
+        .fixedSize()
+        .help("Clone: it does exactly what the other light does, as if both had the same address. Mirror: the same, turning the other way")
+    }
+
+    @ViewBuilder private func following(_ f: BenchFollow) -> some View {
+        let lead = bench.lights.first { $0.id == f.lead }
+        let same = lead.map { $0.can.name == light.can.name && $0.can.mode == light.can.mode } ?? true
+        Text((same ? "It gets the DMX values of \(f.lead), also the channels you set by hand."
+              : "Another model than \(f.lead): it gets the same dimmer, colour, beam and position, not the channels you set by hand.")
+             + (f.mirror ? " Its pan turns the other way." : ""))
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var controls: some View {
+        if let s = light.can.smoke {
+            smoke(s)
+        } else {
+            BenchControls(look: light.look, cans: [light.can], columns: 1) { change in
+                bench.edit(light.id) { change.apply(to: &$0.look) }
+            }
+        }
+        Divider()
+        HStack {
+            Text("DMX Channels").font(.subheadline.weight(.semibold))
+            Spacer()
+            if light.can.lamp {
+                Button("Lamp On") { bench.strike([light.id]) }.controlSize(.small).disabled(!bench.live)
+            }
+            Button("Release All") { bench.edit(light.id) { $0.hand = [:] } }
+                .controlSize(.small).disabled(light.hand.isEmpty)
+                .help("The controls above play every channel again")
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(light.can.channels) { channel($0) }
+            }
+            .padding(.trailing, 10)
+        }
     }
 
     @ViewBuilder private func smoke(_ s: BenchFixture.Smoke) -> some View {
