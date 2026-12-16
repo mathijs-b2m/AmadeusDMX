@@ -32,15 +32,18 @@ public sealed class DMXModel : Observable
     public bool HasChanges { get => _changed; private set => Set(ref _changed, value); }
 
     Dictionary<string, JSONValue> _layout = [];
-    string _set = "", _rig = "";
+    string _set = "";
 
-    /// The set (on the rig) whose universes are routed.
+    /// The set whose universes are routed.
     public string SetName => _set;
 
     /// Reads your devices and the set's universes. `legacyOutput`: the set's output in words (SetSummary.OutputText).
+    /// `rig`: only to read the patch through; the set needn't hang on it, and saving touches no rig. With changes
+    /// not saved nothing is read: they stay, on the set they were for (the page goes back to SetName).
     public async Task Load(SetupAPI api, string set, string rig, string? legacyOutput)
     {
-        _set = set; _rig = rig;
+        if (HasChanges) return;
+        _set = set;
         if (set.Length == 0) return;
         Loading = true;
         try
@@ -195,6 +198,9 @@ public sealed class DMXModel : Observable
         return dmx;
     }
 
+    /// A set on its own output keeps it until a universe goes to a device (an empty "dmx" would silence it).
+    public bool WritesMapping => DmxBlock().Count > 0 || Legacy is null;
+
     /// Saves your devices, then the set's mapping. True when both were saved (the sets should be read again).
     public async Task<bool> Save(SetupAPI api, bool showRunning)
     {
@@ -203,11 +209,12 @@ public sealed class DMXModel : Observable
         {
             Problems = await api.SaveDMXDevices(_devices);
             if (Problems.Count > 0) return false;
-            _layout["dmx"] = JSONValue.Of(DmxBlock());
-            var result = await api.SaveRig(_layout, _rig.Length == 0 ? null : _rig, _set);
-            Problems = result.Problems ?? [];
-            if (Problems.Count > 0) return false;
-            Legacy = null;
+            if (WritesMapping)
+            {
+                _layout["dmx"] = JSONValue.Of(DmxBlock());
+                await api.SaveSet(_layout, _set);
+                Legacy = null;
+            }
             HasChanges = false;
             Message = showRunning ? "Saved. The show uses it from its next start." : "Saved.";
             return true;

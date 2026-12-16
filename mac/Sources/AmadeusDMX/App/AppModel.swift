@@ -31,6 +31,11 @@ final class AppModel {
     var rigs: [RigSummary] = []
     var selectedSet: String = "" { didSet { if selectedSet != oldValue { selectionChanged() } } }
     var selectedRig: String = "" { didSet { if selectedRig != oldValue { selectionChanged() } } }
+    /// The DMX Output page: it outlives the page, so what you haven't saved is still there when you come back.
+    let dmx = DMXModel()
+    /// The set the DMX Output page shows, when you chose one there or came from the Sets page ("": the show's set).
+    var dmxSet = ""
+    var dmxSetName: String { sets.contains { $0.name == dmxSet } ? dmxSet : selectedSet }
     /// The set on the rig, in words: "showcase on club".
     var showLabel: String { selectedSet.isEmpty ? "No Set" : "\(selectedSet) on \(selectedRig)" }
     /// Sheets: a new rig (from a template), and "mount the set on this rig?" when it isn't yet.

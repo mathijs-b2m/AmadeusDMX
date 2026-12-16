@@ -143,7 +143,7 @@ public sealed partial class MainWindow : Window
                 return m.Rigs.FirstOrDefault(r => r.Name == m.EditingRig) is { } r
                     ? r.Summary + (m.EditingRigSet.Length == 0 ? "" : $" · {m.EditingRigSet} on it") : "";
             case Section.Dmx:
-                return $"set “{m.SelectedSet}”";
+                return $"set “{m.DmxSetName}”";
             case Section.Engine or Section.Settings:
                 return "";
         }

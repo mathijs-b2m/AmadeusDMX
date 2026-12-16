@@ -137,6 +137,23 @@ public class DMXModelTests
     }
 
     [Fact]
+    public void ASetOnItsOwnOutputKeepsItUntilAUniverseGoesToADevice()
+    {
+        var m = new DMXModel();
+        m.ReadLayout(Layout(), "Art-Net → 192.168.2.18");
+        m.Add(DMXModel.NewArtNet());
+        Assert.False(m.WritesMapping);  // a device changed, nothing routed: an empty "dmx" would silence the set
+        m.SetRoute(1, new DMXModel.Route("node", 1));
+        Assert.True(m.WritesMapping);
+
+        var mapped = new DMXModel();
+        mapped.ReadLayout(Layout("""{"1": {"device": "node", "output": 1}}"""), null);
+        mapped.Add(DMXModel.NewArtNet());
+        mapped.SetRoute(1, new DMXModel.Route(null, 1));
+        Assert.True(mapped.WritesMapping);  // a mapped set can be taken off every device
+    }
+
+    [Fact]
     public void DevicesAreAddedWithIdsOfTheirOwnAndTargetsInTheirNumbering()
     {
         var m = new DMXModel();

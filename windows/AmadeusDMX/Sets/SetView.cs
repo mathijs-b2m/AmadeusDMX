@@ -551,7 +551,7 @@ public sealed class SetHeader(AppModel model, MainWindow window, RigDocument? do
             Content = Metric(set?.IsVirtual ?? true ? "Visualiser" : set?.OutputText ?? "–", "DMX output ›"),
             Background = Tint.Brush(Tint.Black, 0), BorderThickness = new Thickness(0), Padding = new Thickness(0),
         }.Tooltip("Where the set's universes go: the DMX Output page (Ctrl+Shift+D)");
-        output.Click += (_, _) => window.OpenDMX();
+        output.Click += (_, _) => { model.DmxSet = model.EditingSet; window.OpenDMX(); };
         var fixtures = doc?.Fixtures ?? [];
         return UI.VStack(12,
             UI.HStack(8, name, UI.Text(example ? "example" : "your fixtures").Secondary(), UI.Spacer(), identifyButton, add),
