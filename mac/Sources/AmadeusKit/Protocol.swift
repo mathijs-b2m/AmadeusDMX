@@ -446,6 +446,8 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
         case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters, prefs, replan
     }
 
+    /// The operator's Ambience is on: slow light, whatever the intensity level.
+    public var ambience: Bool { prefs?.contains(where: \.isAmbienceOn) == true }
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }
     /// The named show that plays, if any.
     public var namedShow: NamedShow? { namedShows?.first { $0.key == named } }
@@ -466,13 +468,17 @@ public struct Replan: Decodable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey { case state, inSeconds = "in" }
 }
 
-/// One of the operator's show preferences (amadeus/show/prefs.py): its steps ("auto": the show's own way) and where
+/// One of the operator's show preferences (amadeus/show/prefs.py): its steps (the first: the show's own way) and where
 /// it stands, for the whole night.
 public struct ShowPref: Decodable, Sendable, Equatable, Identifiable {
     public var name: String
     public var steps: [String]
     public var value: String
     public var id: String { name }
+    /// At its first step: the show's own way.
+    public var isDefault: Bool { value == steps.first }
+    /// The operator's Ambience (amadeus/engine/ambience.py), switched on: slow light, the other preferences rest.
+    public var isAmbienceOn: Bool { name == "ambience" && value == "on" }
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.

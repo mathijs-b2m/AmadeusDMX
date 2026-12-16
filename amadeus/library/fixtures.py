@@ -891,6 +891,25 @@ def beam_effect(defn: dict, chans: list[dict], fx: str) -> str:
     return "open"
 
 
+def _turning(val: dict, s, back: bool) -> int:
+    """A rotation channel's value for a state's speed, the one way or the other (where the fixture has both)."""
+    lo, hi = val["reverse"] if back and "reverse" in val else val["range"]
+    return round(lo + (hi - lo) * min(max(getattr(s, "fx_speed", 0.5), 0.0), 1.0))
+
+
+def _layers(defn: dict, chans: list[dict], shown: str, layer: str) -> list[tuple]:
+    """The (channel, value) pairs that lay `layer` (State.layer) over the effect `shown`: only what this mode has, on
+    channels the effect doesn't use itself (a prism on the gobo wheel's channel can't join a gobo)."""
+    table = defn.get("beam_fx", {})
+    used, out = set(table.get(shown, {})), []
+    for name in layer.split("+"):
+        entry = table.get(beam_effect(defn, chans, name), {})
+        if entry and not used & set(entry):
+            used |= set(entry)
+            out += entry.items()
+    return out
+
+
 def zoom_of(s) -> float:
     """How wide the zoom opens for a state: 0 tightest .. 1 widest (a frost wash always wide)."""
     return 1.0 if getattr(s, "fx", "open") == "frost" else min(max(getattr(s, "zoom", 0.0), 0.0), 1.0)
@@ -1094,16 +1113,19 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
         if isinstance(val, list):  # one value per gobo
             overrides[attr] = val[getattr(first, "gobo", 0) % len(val)]
         elif isinstance(val, dict):  # rotation: [slow, fast] range, optionally the other direction
-            lo, hi = val["reverse"] if getattr(first, "fx_reverse", False) and "reverse" in val else val["range"]
-            overrides[attr] = round(lo + (hi - lo) * min(max(getattr(first, "fx_speed", 0.5), 0.0), 1.0))
+            overrides[attr] = _turning(val, first, getattr(first, "fx_reverse", False))
         else:
             overrides[attr] = val
-    layer = getattr(first, "layer", "")  # a texture from another wheel over the effect (State.layer)
+    layer = getattr(first, "layer", "")  # over the effect, from wheels of their own (State.layer)
     if layer and shown != "open":
-        entry = defn.get("beam_fx", {}).get(layer, {})
-        if isinstance(entry, dict) and set(entry) <= {c["attr"] for c in chans}:
-            for attr, val in entry.items():
-                overrides[attr] = val[getattr(first, "gobo", 0) % len(val)] if isinstance(val, list) else val
+        second = getattr(first, "layer_gobo", -1)
+        for attr, val in _layers(defn, chans, shown, layer):
+            if isinstance(val, list):
+                overrides[attr] = val[(second if second >= 0 else getattr(first, "gobo", 0)) % len(val)]
+            elif isinstance(val, dict):  # turning, against the gobo under it
+                overrides[attr] = _turning(val, first, not getattr(first, "fx_reverse", False))
+            else:
+                overrides[attr] = val
 
     for off, op, c, a, head, lens in ops:
         addr = base + off

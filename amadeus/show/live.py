@@ -22,10 +22,12 @@ from pathlib import Path
 from amadeus import aikey, paths
 from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
+from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.realism import Realism
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import group_settings
 from amadeus.show import feed as feedlib
+from amadeus.show import prefs
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
 from amadeus.show.looklog import LookLog
@@ -46,6 +48,7 @@ HANDOVER_S = 1.5  # a deck's stand-in groove crossfades into its own show this l
 # (the next one then); the DJ jumping back this far past where it waited from: the new plan at once.
 SWITCH_AHEAD_S = 0.5
 SWITCH_SEEK_S = 1.0
+AMBIENCE_HANDOVER_S = 6.0  # in or out of the ambience program: the light melts over too
 DJ_LOOKUP_TRIES = 5  # × 3 s: how long to look for a DJ laptop by name before giving up
 
 
@@ -222,6 +225,12 @@ def next_phrase(plan: list, t: float) -> float:
     return next((d.start for d in plan if d.start >= t + SWITCH_AHEAD_S), math.inf)
 
 
+def handover_s(old: tuple | None, new: tuple) -> float:
+    """How long a deck's new show takes over from the old one: gently when either is the ambience program's."""
+    slow = old is not None and AMBIENCE in (old[2].program, new[2].program)
+    return AMBIENCE_HANDOVER_S if slow else HANDOVER_S
+
+
 def replan_status(shows: TrackShows, waiting: dict, deck: int | None, t: float) -> dict:
     """For the night card: tracks being planned again ("planning"), or the playing track's new plan waiting for the
     next phrase ("waiting", `in` seconds of the track; None: in the last phrase)."""
@@ -264,7 +273,12 @@ async def run(
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
     shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig))
     follower = DirectorFollower(show, shows, follow_set)
-    standins = StandIns(rig, shows.real_output, lambda: shows.named or shows.set_genre.current or "")
+    standins = StandIns(
+        rig,
+        shows.real_output,
+        lambda: shows.named or shows.set_genre.current or "",
+        lambda: not arc.lightshow and prefs.ambient(arc.prefs),
+    )
     handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
     waiting: dict[int, tuple] = {}  # per deck: (its new plan's show, the track time it takes over, from when)
     own: dict[int, tuple] = {}  # per deck: (file, its own show last played)
@@ -408,13 +422,16 @@ async def run(
                                 print(f"  ♪ deck {deck.deck}: its new plan took over as the phrase began ({t:.1f}s)")
                     i, states = engine.render(t)
                     since, old, groove, *aim_only = handover.get(deck.deck, (0.0, None, False))
-                    if old is not None and now - since < HANDOVER_S:  # still fading out of the show before
-                        x = (now - since) / HANDOVER_S
+                    fade = handover_s(old, show)
+                    if old is not None and now - since < fade:  # still fading out of the show before
+                        x = (now - since) / fade
                         k = x * x * (3 - 2 * x)  # eased: no step as the fade starts or ends
                         end = old[0].duration - 0.05
                         was_t = standins.position(old, pos + lead, bar_beat) if groove else min(t, end)
                         _, was = old[2].render(was_t)
-                        if aim_only and aim_only[0]:  # a new plan at the phrase: its light at once, the heads glide
+                        if (
+                            aim_only and aim_only[0] and fade == HANDOVER_S
+                        ):  # a new plan at the phrase: its light at once, the heads glide
                             for eid, s in states.items():
                                 if eid in was:
                                     b = was[eid].blend(s, k)
@@ -450,13 +467,17 @@ async def run(
                         (deck.deck, deck.file, id(plan), i),
                         lambda deck=deck: feedlib.track_title(deck.file, deck.deck),
                         used,
-                        plan[i] if used != STANDIN and 0 <= i < len(plan) else None,
+                        plan[i] if used != STANDIN and 0 <= i < len(plan) and engine.program != AMBIENCE else None,
                     )
                     key = (deck.deck, deck.file, used, id(plan))
                     if key != showing:
                         showing = key
                         title = feedlib.track_title(deck.file, deck.deck)
-                        cd = None if used == STANDIN else arc.countdown(deck.file, a, plan, time.time())
+                        cd = (
+                            None
+                            if used == STANDIN or engine.program == AMBIENCE
+                            else arc.countdown(deck.file, a, plan, time.time())
+                        )
                         engine.surprise = cd  # the night's surprise: the wall uplighters lean in (engine/uplights.py)
                         feed.set_hello(feedlib.hello(a, plan, rig, real, title=title, director=used, countdown=cd))
                         name = Path(deck.file).name or f"{deck.artist} – {deck.title}".strip(" –")

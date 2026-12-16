@@ -13,6 +13,7 @@ import numpy as np
 
 from amadeus import paths, system
 from amadeus.director import Decision
+from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.looks import PREDROP_BEATS, XFADE
 from amadeus.engine.rings import RING_FORMATIONS
 from amadeus.engine.timing import _ease
@@ -730,7 +731,7 @@ class MotionMixin:
                     self.rig.get("trusses", []),  # a ring's shape and a truss's aim
                     self.dj_head.tolist(),  # (it also follows the LED wall)
                     self.program,  # a program's head pictures depend on its hits
-                    [len(self.cine_hits), float(self.cine_hits.t.sum()), self.CINE_VERSION] if self.program else None,
+                    self._program_key(),
                     [(p.pickup_kind, round(p.pickup_start, 3)) for p in self.a.phrases if p.pickup_beats],
                     IK_VERSION,
                     [(g["g"], g["k"], g["m"], g["kind"], round(g["gside"], 3)) for g in self.hgroup],  # the sections
@@ -766,6 +767,12 @@ class MotionMixin:
         except OSError:
             pass
         return traj
+
+    def _program_key(self) -> list | None:
+        """What a program's head paths come from, besides the plan."""
+        if self.program == AMBIENCE:  # the music's atmosphere
+            return [self.amb_moods, float(self.amb_full.sum())]
+        return [len(self.cine_hits), float(self.cine_hits.t.sum()), self.CINE_VERSION] if self.program else None
 
     def _path_var(self, d: Decision, movement: str) -> int:
         """Which drawing of its path phrase `d` plays (path_variants)."""
@@ -1064,6 +1071,8 @@ class MotionMixin:
 
     def _head_dirs_v(self, ts: np.ndarray, j: int) -> np.ndarray:
         """A head's target directions over time: per phrase, with the crossfade and the move-in-black before drops."""
+        if self.program == AMBIENCE:
+            return self._ambience_head_dirs(ts, j)
         if self.program:  # cinematic, lightshow
             return self._cinematic_head_dirs(ts, j)
         out = np.empty((len(ts), 3))

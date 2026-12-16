@@ -64,6 +64,19 @@ public class ProtocolTests
 
     // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
     [Fact]
+    public void AmbienceIsRead()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        static string Prefs(string v) => head + """, "prefs": [{"name": "sequencing", "steps": ["auto", "boost"], "value": "boost"}, {"name": "ambience", "steps": ["off", "on"], "value": """ + $"\"{v}\"}}]}}";
+        Assert.True(Arc(Prefs("on")).Ambience);
+        Assert.False(Arc(Prefs("off")).Ambience);
+        Assert.Equal([false, true], Arc(Prefs("off")).Prefs!.Select(p => p.IsDefault));
+        Assert.False(Arc(head + "}").Ambience);
+    }
+
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
     public void AReplanDecodes()
     {
         const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";

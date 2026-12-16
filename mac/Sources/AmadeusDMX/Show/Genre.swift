@@ -67,6 +67,9 @@ struct ProgramBanner: View {
         case "timecode":
             ("metronome", "TIMECODE SHOW", "Written for this song on this rig, every hit and swell in time",
              "A show written for this song on this set and rig ahead of time, and saved: every part you hear (kick, snare, riff, voice, bass) has lights of its own for the whole song, a melody climbs across its lights by pitch, and it plays the same to the frame every time.")
+        case "ambience":
+            ("moon.haze", "AMBIENCE", "Slow light in the music’s atmosphere, nothing on the beat",
+             "You switched Ambience on: the heads glide and gobos, prisms and colours mix gently. The music only sets how full the light is and its colours.")
         case "cinematic":
             ("film.stack", "CINEMATIC PROGRAM", "Every hit played by its own fixtures, exactly on time",
              "A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")

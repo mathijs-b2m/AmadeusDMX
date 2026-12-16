@@ -203,6 +203,7 @@ public static class Night
     public static string PrefTitle(string name) => name switch
     {
         "sequencing" => L("Sequencing"),
+        "ambience" => L("Ambience"),
         _ => Formatting.Capitalized(name),
     };
 
@@ -210,20 +211,26 @@ public static class Night
     {
         "auto" => L("Auto"),
         "boost" => L("Boost"),
+        "off" => L("Off"),
+        "on" => L("On"),
         _ => Formatting.Capitalized(step),
     };
 
-    public static string PrefStatus(ShowPref pref, bool lightshow) => lightshow ? L("Not in the Lightshow: it plays its own show")
+    public static string PrefStatus(ShowPref pref, bool lightshow, bool ambience) => lightshow ? L("Not in the Lightshow: it plays its own show")
+        : ambience && pref.Name != "ambience" ? L("Rests while Ambience is on")
         : (pref.Name, pref.Value) switch
         {
             ("sequencing", "auto") => L("Now and then neighbouring lights take turns"),
             ("sequencing", "boost") => L("Lots of lights taking turns, in smaller groups, faster"),
+            ("ambience", "off") => L("The show plays the music's beat"),
+            ("ambience", "on") => L("Slow light: gobos, prisms and colours melt into each other"),
             _ => "",
         };
 
     public static string PrefHelp(string name) => name switch
     {
         "sequencing" => L("How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds"),
+        "ambience" => L("Slow, gentle light in place of the show on the beat: the heads glide, gobos, prisms and colours mix softly, and groups of lights take turns fading in and out. The music only sets the atmosphere, how full the light is and its colours: no hits, no drops, no strobes. The intensity level and the sequencing rest meanwhile. Best with a little haze. Re-plans the tracks in a few seconds"),
         _ => "",
     };
 

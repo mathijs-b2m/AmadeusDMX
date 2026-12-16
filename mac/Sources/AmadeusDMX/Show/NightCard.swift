@@ -57,7 +57,8 @@ struct NightCard: View {
             // what is reached for most, there without opening the card: the stage and the intensity
             if arc.on { StageRow(arc: arc, open: open, send: send) }
             if let level = arc.level {
-                IntensityLevelRow(level: level, levels: arc.levels ?? 5, open: open, send: send)
+                IntensityLevelRow(level: level, levels: arc.levels ?? 5, open: open,
+                                  ambience: arc.ambience && arc.lightshow != true, send: send)
             }
             if let replan = arc.replan { ReplanLine(replan: replan) }
             if open {
@@ -302,10 +303,12 @@ private struct IntensityLevelRow: View {
     var level: Int
     var levels: Int
     var open: Bool
+    var ambience: Bool
     var send: ([String: Any]) -> Void
 
     private var status: String {
-        switch level {
+        if ambience { return "Rests while Ambience is on" }
+        return switch level {
         case 1: "Gentler: no strobing heads, calmer paths"
         case 2: "The show as designed"
         case 3: "Harder: the heads hit the kick, drops flash"
@@ -365,27 +368,38 @@ private struct PrefsRows: View {
     var lightshow: Bool
     var send: ([String: Any]) -> Void
 
-    private static let titles = ["sequencing": "Sequencing"]
-    private static let icons = ["sequencing": "square.grid.3x3"]
+    private static let titles = ["sequencing": "Sequencing", "ambience": "Ambience"]
+    private static let icons = ["sequencing": "square.grid.3x3", "ambience": "moon.haze"]
     private static let notes = [
         "sequencing": [
             "auto": "Now and then neighbouring lights take turns",
             "boost": "Lots of lights taking turns, in smaller groups, faster",
         ],
+        "ambience": [
+            "off": "The show plays the music's beat",
+            "on": "Slow light: gobos, prisms and colours melt into each other",
+        ],
     ]
     private static let help = [
         "sequencing": "How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds",
+        "ambience": "Slow, gentle light in place of the show on the beat: the heads glide, gobos, prisms and colours mix softly, and groups of lights take turns fading in and out. The music only sets the atmosphere, how full the light is and its colours: no hits, no drops, no strobes. The intensity level and the sequencing rest meanwhile. Best with a little haze. Re-plans the tracks in a few seconds",
     ]
+
+    private func note(_ p: ShowPref) -> String {
+        if lightshow { return "Not in the Lightshow: it plays its own show" }
+        if p.name != "ambience", prefs.contains(where: \.isAmbienceOn) { return "Rests while Ambience is on" }
+        return Self.notes[p.name]?[p.value] ?? ""
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("PREFERENCES").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                if prefs.contains(where: { $0.value != "auto" }) {
+                if prefs.contains(where: { !$0.isDefault }) {
                     Circle().fill(Color.accentColor).frame(width: 5, height: 5)
                     Spacer()
                     Button("Back to Auto") {
-                        send(["prefs": Dictionary(uniqueKeysWithValues: prefs.map { ($0.name, "auto") })])
+                        send(["prefs": Dictionary(uniqueKeysWithValues: prefs.map { ($0.name, $0.steps.first ?? "auto") })])
                     }
                     .buttonStyle(.link).font(.caption)
                 }
@@ -395,7 +409,7 @@ private struct PrefsRows: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Image(systemName: Self.icons[p.name] ?? "slider.horizontal.3").frame(width: 18)
-                            .foregroundStyle(p.value == "auto" ? Color.secondary : Color.accentColor)
+                            .foregroundStyle(p.isDefault ? Color.secondary : Color.accentColor)
                         Text(Self.titles[p.name] ?? p.name.capitalized).font(.callout.weight(.semibold))
                             .frame(width: 86, alignment: .leading)
                         Picker(Self.titles[p.name] ?? p.name, selection: Binding(
@@ -405,7 +419,7 @@ private struct PrefsRows: View {
                         }
                         .pickerStyle(.segmented).labelsHidden()
                     }
-                    Text(lightshow ? "Not in the Lightshow: it plays its own show" : Self.notes[p.name]?[p.value] ?? "")
+                    Text(note(p))
                         .font(.caption).foregroundStyle(.secondary).padding(.leading, 26)
                 }
                 .help(Self.help[p.name] ?? "")

@@ -1,7 +1,7 @@
 """The operator's show preferences: their taste for the whole night, whatever the stage.
 
 The show arc (show/arc.py) says where the night is, the intensity level how hard it plays; the preferences say what
-the operator likes and doesn't. Each is a few steps with "auto" the show as it plays without them, and each reshapes
+the operator likes and doesn't. Each is a few steps, the first the show as it plays without it, and each reshapes
 the director's plan (`shape`: after the intensity level's push, before the arc's calming knobs, so a preference
 holds at every level and the arc still turns the night within it). They're remembered night after night.
 
@@ -14,6 +14,9 @@ preference from the feed (`snapshot`), in this order.
   section (each section's next in turn, so the drops don't all look alike): more steps, smaller groups, faster
   clocks, on more lines. (No "less": 2026-12-10 the user found a Low step made no sense; the show's own amount is
   the least.)
+- **Ambience** (engine/ambience.py), off or on: in place of the show of looks, slow light. The heads glide, gobos,
+  prisms and colours mix gently, nothing plays a beat or a drop: the music only sets the atmosphere. The intensity
+  level, the sequencing and the arc's knobs have nothing to do in it (show/arc.py, `plan_shape` and `apply`).
 """
 
 from __future__ import annotations
@@ -81,23 +84,45 @@ def sequencing(plan: list, step: str, level: int | None = None) -> list:
     return out
 
 
+AMBIENCE = "ambience"
+
+
+def ambience(plan: list, step: str, level: int | None = None) -> list:
+    """The plan handed to the ambience program: it keeps the director's colours and parts, the rest says what is
+    played (the apps show it). A steady haze, so the beams and their gobos are seen."""
+    if step != "on":
+        return plan
+    return [
+        replace(d, ambience=True, sequence="", par_base="fade", par_accent="none", head_light="steady",
+                movement="sweep", formation="mirror", grouping="unison", layer_split="none", dynamics="steady",
+                beam_fx="gobo_rotate", laser_look="off", special="off", fog="medium", pace=1.0,
+                screen="off" if d.screen == "off" else "ambient")
+        for d in plan
+    ]  # fmt: skip
+
+
+def ambient(prefs) -> bool:
+    """Is the operator's Ambience on? (`prefs`: a dict, or `key`'s tuple)"""
+    return clean(dict(prefs))[AMBIENCE] == "on"
+
+
 @dataclass(frozen=True)
 class Pref:
     name: str
-    steps: tuple[str, ...]
+    steps: tuple[str, ...]  # the first one: the show's own way
     plan: Callable[[list, str, int | None], list]
 
 
-PREFS = (Pref("sequencing", (AUTO, "boost"), sequencing),)
+PREFS = (Pref("sequencing", (AUTO, "boost"), sequencing), Pref(AMBIENCE, ("off", "on"), ambience))
 RENAMED = {"sequencing": {"high": "boost"}}  # (steps saved under an earlier name)
 BY_NAME = {p.name: p for p in PREFS}
-DEFAULT = {p.name: AUTO for p in PREFS}
+DEFAULT = {p.name: p.steps[0] for p in PREFS}
 
 
 def clean(d: dict | None) -> dict[str, str]:
-    """Known preferences at known steps, the rest at auto."""
+    """Known preferences at known steps, the rest at the show's own (auto, off)."""
     d = {k: RENAMED.get(k, {}).get(v, v) for k, v in (d or {}).items()}
-    return {p.name: d[p.name] if d.get(p.name) in p.steps else AUTO for p in PREFS}
+    return {p.name: d[p.name] if d.get(p.name) in p.steps else p.steps[0] for p in PREFS}
 
 
 def key(prefs: dict[str, str]) -> tuple[tuple[str, str], ...]:

@@ -194,8 +194,15 @@ class Realism:
             round(frac, 3),
             round(-turn if s.fx_reverse else turn, 3),
             round(shake, 2),
-            1 if fx in h["prism"] else 0,
+            1 if fx in h["prism"] or self._prism_over(h, fx, s.layer) else 0,
         ]
+
+    @staticmethod
+    def _prism_over(h: dict, fx: str, layer: str) -> bool:
+        """Is a prism laid over the gobo (State.layer), on a fixture that can?"""
+        if "prism" not in layer or fx == "open":
+            return False
+        return any("prism" in attr for attr, _ in fxlib._layers(h["defn"], h["chans"], fx, layer))
 
     def _wheel(self, eid: str, slots: list, target: int, step: float):
         n = len(slots)

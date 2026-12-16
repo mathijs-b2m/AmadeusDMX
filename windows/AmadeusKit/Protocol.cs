@@ -626,6 +626,9 @@ public sealed record ArcStatus
     /// (null: nothing on its way).
     public Replan? Replan { get; init; }
 
+    /// The operator's Ambience (amadeus/engine/ambience.py) is on: slow light, whatever the intensity level.
+    public bool Ambience => (Prefs ?? []).Any(p => p.Name == "ambience" && p.Value == "on");
+
     public string StageName => Stages.FirstOrDefault(s => s.Count > 0 && s[0] == Stage) is { Count: > 0 } s ? s[^1] : Stage;
     public double? Remaining => Elapsed is { } e ? Length - e : null;
     /// The night waits for the operator: the stage stays where it is until Start Night.
@@ -687,13 +690,16 @@ public sealed record Replan
     public static Replan From(JsonElement c) => new() { State = J.Req(c, "state", J.String), In = J.Val(c, "in", J.Double) };
 }
 
-/// One of the operator's show preferences (amadeus/show/prefs.py): its steps ("auto": the show's own way) and where
+/// One of the operator's show preferences (amadeus/show/prefs.py): its steps (the first: the show's own way) and where
 /// it stands, for the whole night.
 public sealed record ShowPref
 {
     public string Name { get; init; } = "";
     public IReadOnlyList<string> Steps { get; init; } = [];
     public string Value { get; init; } = "auto";
+    /// The show's own way: its first step.
+    public string Default => Steps.Count > 0 ? Steps[0] : "auto";
+    public bool IsDefault => Value == Default;
 
     public static ShowPref From(JsonElement c) => new()
     {

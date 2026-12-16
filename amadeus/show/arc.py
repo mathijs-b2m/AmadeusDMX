@@ -46,6 +46,7 @@ import numpy as np
 from amadeus import paths, system
 from amadeus.director.arc import song_arc
 from amadeus.director.style import NAMED, named_shows
+from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.fog import DEFAULT_CLEAR_S, MIN_GAP_S, OUTDOOR_CLEAR_S, machine
 from amadeus.engine.looks import envelope_release
 from amadeus.engine.state import State
@@ -888,6 +889,8 @@ class ShowArc:
         preferences (not in the lightshow: it plays the plan as its director made it)."""
         if self.lightshow:  # the program plays the plan as its director made it
             return 2, 1, True, False, PLAIN_LEVEL
+        if show_prefs.ambient(self.prefs):  # slow light all night: no knob or level has the tracks planned again
+            return 2, 1, True, False, PLAIN_LEVEL, show_prefs.key(self.prefs)
         move = self.movement_level()
         drops = self._level("drops", (DROPS_OWN_LOOK,)) == 1 if self.enabled else True
         return move, self.hold(), drops, self.ambient(), self.level, show_prefs.key(self.prefs)
@@ -937,6 +940,10 @@ class ShowArc:
     def apply(self, states: dict, engine, t: float, dt: float):
         """Shape the mixed frame (in place): responsiveness, the groups that play, specials, intensity, flashes
         and smoke. `engine`: the dominant deck's (its bars and drops), `t` its position."""
+        if getattr(engine, "program", "") == AMBIENCE:  # slow light: as it plays (no waves, no hits to follow)
+            if self.enabled:
+                self._as_programmed(states)
+            return
         if not self.enabled:
             self._waves(states, engine, t)
             return
@@ -977,8 +984,8 @@ class ShowArc:
         self._smoke(states)
 
     def _as_programmed(self, states: dict):
-        """The lightshow plays the frame as it is: every group and the specials; only the intensity and the
-        flashes the operator holds dim it."""
+        """The lightshow (and the ambience program) plays the frame as it is: every group and the
+        specials; only the intensity and the flashes the operator holds dim it."""
         level, flashes = self.manual.get("intensity", 1.0), self.manual.get("flashes", 1.0)
         self.special_gain = 1.0
         for eid in self.lights:

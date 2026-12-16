@@ -282,7 +282,7 @@ public sealed class NightCard(AppModel model)
         {
             var level = a.Level ?? 2;
             foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is int t && t == level;
-            status.Text = Night.LevelStatus(level);
+            status.Text = a.Ambience && a.Lightshow != true ? L("Rests while Ambience is on") : Night.LevelStatus(level);
             var tint = level > 2 ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             status.Foreground(tint);
             icon.Foreground(tint);
@@ -321,19 +321,19 @@ public sealed class NightCard(AppModel model)
     UIElement PrefsRows(IReadOnlyList<ShowPref> prefs)
     {
         var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 5, Height = 5, Fill = Theme.Brush("AccentFillColorDefaultBrush") };
-        var back = UI.Link(L("Back to Auto"), () => Send(ArcMessage.Prefs((Arc?.Prefs ?? prefs).ToDictionary(p => p.Name, _ => "auto"))));
+        var back = UI.Link(L("Back to Auto"), () => Send(ArcMessage.Prefs((Arc?.Prefs ?? prefs).ToDictionary(p => p.Name, p => p.Default))));
         var header = UI.HStack(6, UI.Text(L("PREFERENCES"), Font.Caption2).Bold().Secondary(), dot, UI.Spacer(), back).Margin(0, 2, 0, 0);
         var stack = UI.VStack(6, header);
         _updates.Add(a =>
         {
-            var changed = (a.Prefs ?? []).Any(p => p.Value != "auto");
+            var changed = (a.Prefs ?? []).Any(p => !p.IsDefault);
             dot.Visible(changed);
             back.Visible(changed);
         });
         foreach (var pref in prefs)
         {
             var name = pref.Name;
-            var icon = UI.Icon(name == "sequencing" ? "square.grid.3x3" : "slider.horizontal.3").Frame(width: 18);
+            var icon = UI.Icon(name switch { "sequencing" => "square.grid.3x3", "ambience" => "moon.haze", _ => "slider.horizontal.3" }).Frame(width: 18);
             var status = UI.Text("", Font.Caption).Secondary();
             var picker = UI.Segmented(pref.Steps, pref.Value, Night.PrefStep,
                 v => Send(ArcMessage.Prefs(new Dictionary<string, string> { [name] = v })));
@@ -341,8 +341,8 @@ public sealed class NightCard(AppModel model)
             {
                 if (a.Prefs?.FirstOrDefault(p => p.Name == name) is not { } now) return;
                 foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is string t && t == now.Value;
-                status.Text = Night.PrefStatus(now, a.Lightshow == true);
-                icon.Foreground(now.Value == "auto" ? Theme.Brush("TextFillColorSecondaryBrush") : Theme.Brush("AccentFillColorDefaultBrush"));
+                status.Text = Night.PrefStatus(now, a.Lightshow == true, a.Ambience);
+                icon.Foreground(now.IsDefault ? Theme.Brush("TextFillColorSecondaryBrush") : Theme.Brush("AccentFillColorDefaultBrush"));
             });
             var title = UI.Text(Night.PrefTitle(name), Font.Callout).Bold().Frame(width: 86);
             var row = UI.HStack(8, icon, title, picker.Grow());
