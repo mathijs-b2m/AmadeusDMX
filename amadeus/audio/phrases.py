@@ -76,7 +76,7 @@ def drop_score(p: Phrase, prev: Phrase | None) -> float:
     return round(score, 2)
 
 
-def _drop_bar(feats, fps, db_times, kicks, k0: int) -> int:
+def _drop_bar(feats, fps, db_times, kicks, k0: int, full_kick: bool = False) -> int:
     """The bar a drop really lands on, searched around a 4-bar-grid boundary k0.
 
     That's the bar where the kick is running and the low end jumps compared with the two
@@ -99,6 +99,8 @@ def _drop_bar(feats, fps, db_times, kicks, k0: int) -> int:
         k_next = count(db_times[k + 1], db_times[k + 2]) if k + 2 < len(db_times) else 0
         if k_after < 3 and not (k_after >= 2 and k_next >= 3):
             continue  # a drop has a running kick in its first bar (the first kick can hide under the bass)
+        if full_kick and k_after < 4:
+            continue
         # the low end coming in decides; the kicks only a little (capped): the detector often misses the first
         # kicks of a drop under the returning bass, and counting them in full picks the bar after the drop
         jump = low_mean(db_times[k], db_times[k + 1]) - low_mean(db_times[k - 2], db_times[k])
@@ -222,20 +224,17 @@ BUILD_MIN_R = 0.6  # a build: the tension rises at least this steadily (correlat
 
 SLAM_LOW_JUMP = 0.25  # the low end (0..1 over the track) of the two bars from here against the two before
 SLAM_SEARCH_BARS = 6  # a phrase boundary this close to a slam moves onto it; farther away the phrase is split
+SLAM_MIN_BARS = 4  # what slams in runs this long at least
+SLAM_END_FALL = 0.15  # the low end (0..1 over the track) of the two bars from here under the two before: it has ended
 
 
-def _slams(feats, fps, beat_times, db_times, kicks) -> list[int]:
-    """The bars where a drop lands, wherever the phrase grid is: the kick starts RUNNING (on most beats of this
-    bar and the next, after bars with at most half) and the low end jumps in with it.
-
-    Songs don't keep a 4-bar grid from their first bar (a pop song's piano intro, a bar of silence before the
-    drop), so the grid can put a boundary bars away from the drop, and a long phrase that only gets its beat
-    halfway would count as a drop from its first, beatless bar."""
+def _bar_levels(feats, fps, beat_times, db_times, kicks) -> tuple[np.ndarray, np.ndarray]:
+    """Per bar: the share of its beats with a kick, and its low end (0..1 over the track)."""
     low = np.maximum(feats["sub"], feats["bass"]).astype(float)
     lo, hi = np.percentile(low, [5, 95])
     low = np.clip((low - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
     n = len(db_times) - 1
-    on = np.zeros(n)  # per bar: the share of its beats with a kick
+    on = np.zeros(n)
     lv = np.zeros(n)
     for k in range(n):
         t0, t1 = db_times[k], db_times[k + 1]
@@ -243,8 +242,18 @@ def _slams(feats, fps, beat_times, db_times, kicks) -> list[int]:
         if len(beats) and len(kicks):
             on[k] = np.mean([np.any(np.abs(kicks - b) < 0.08) for b in beats])
         lv[k] = low[int(t0 * fps) : max(int(t1 * fps), int(t0 * fps) + 1)].mean()
+    return on, lv
+
+
+def _slams(on: np.ndarray, lv: np.ndarray) -> list[int]:
+    """The bars where a drop lands, wherever the phrase grid is: the kick starts RUNNING (on most beats of this
+    bar and the next, after bars with at most half) and the low end jumps in with it.
+
+    Songs don't keep a 4-bar grid from their first bar (a pop song's piano intro, a bar of silence before the
+    drop), so the grid can put a boundary bars away from the drop, and a long phrase that only gets its beat
+    halfway would count as a drop from its first, beatless bar."""
     found: list[tuple[float, int]] = []
-    for k in range(2, n - 1):
+    for k in range(2, len(on) - 1):
         running = on[k] >= 0.75 and on[k + 1] >= 0.75
         before = on[k - 2 : k].mean() <= 0.5
         jump = lv[k : k + 2].mean() - lv[k - 2 : k].mean()
@@ -275,14 +284,36 @@ def _land_on_slams(segments: list[tuple[int, int]], slams: list[int]) -> list[tu
     return list(zip(cuts[:-1], cuts[1:]))
 
 
-def build_phrases(feats, fps, beat_times, downbeat_idx, onsets):
+def _slam_end(b0: int, b1: int, on, lv) -> int | None:
+    """The bar in phrase b0..b1, which starts on a slam, where the kick stops running and the low end falls away."""
+    for k in range(b0 + SLAM_MIN_BARS, b1 - 1):
+        fell = lv[k - 2 : k].mean() - lv[k : k + 2].mean()
+        if on[k - 2 : k].mean() >= 0.75 and on[k : k + 2].mean() <= 0.5 and fell >= SLAM_END_FALL:
+            return k
+    return None
+
+
+def build_phrases(feats, fps, beat_times, downbeat_idx, onsets, full_kick: bool = False):
     db_times = beat_times[downbeat_idx]
     if len(db_times) < 3:
         db_times = beat_times[::4]
     bars = _bar_features(feats, fps, beat_times, db_times)
     segments = _segment_bars(bars)
-    segments = _land_on_slams(segments, _slams(feats, fps, beat_times, db_times, onsets["kick"][0]))
+    on, lv = _bar_levels(feats, fps, beat_times, db_times, onsets["kick"][0])
+    slams = _slams(on, lv)
+    segments = _land_on_slams(segments, slams)
     phrases = _phrases_from(feats, fps, beat_times, db_times, bars, onsets, segments)
+
+    # A slam whose phrase runs on past it: the bars after the kick stopped are the way out, and averaged in they make
+    # the drop sound like a groove. It ends there when that shows it was a drop.
+    for i in range(len(segments) - 1, 0, -1):
+        b0, b1 = segments[i]
+        k = _slam_end(b0, b1, on, lv) if b0 in slams and phrases[i].drop_score < DROP_THRESHOLD else None
+        if k is not None:
+            cut = [*segments[:i], (b0, k), (k, b1), *segments[i + 1 :]]
+            got = _phrases_from(feats, fps, beat_times, db_times, bars, onsets, cut)
+            if got[i].drop_score >= DROP_THRESHOLD:
+                segments, phrases = cut, got
 
     # Drops: move each drop's boundary onto the bar it really lands on, then recompute the features
     # so the drop phrase and the buildup before it describe the right bars.
@@ -290,7 +321,7 @@ def build_phrases(feats, fps, beat_times, downbeat_idx, onsets):
     for i in range(1, len(segments)):
         if phrases[i].drop_score < DROP_THRESHOLD:
             continue
-        k = _drop_bar(feats, fps, db_times, onsets["kick"][0], segments[i][0])
+        k = _drop_bar(feats, fps, db_times, onsets["kick"][0], segments[i][0], full_kick)
         if k != segments[i][0] and segments[i - 1][0] + 1 < k < segments[i][1] - 1:
             segments[i - 1] = (segments[i - 1][0], k)
             segments[i] = (k, segments[i][1])
@@ -316,6 +347,8 @@ def build_phrases(feats, fps, beat_times, downbeat_idx, onsets):
         if phrases[i].drop_score < DROP_THRESHOLD:
             continue
         t = _drop_beat(feats, fps, beat_times, phrases[i].start)
+        if full_kick:  # a hard track: where its bass comes in, a beat or three off the bar line
+            t = _bass_entry(feats, fps, beat_times, t)
         if t != phrases[i].start and phrases[i - 1].start < t < phrases[i].end:
             phrases[i - 1].end = t
             phrases[i].start = t
@@ -400,14 +433,19 @@ def _pickups(feats, fps, beat_times, phrases, onsets) -> None:
 
 VOCAL_ON = 0.5  # the vocal (0..1 between its quiet and loud levels) sings in a beat above this…
 VOCAL_OFF = 0.3  # …and pauses below this
+VOCAL_REST_BEATS = 8  # a line after a rest this long can move a section boundary; shorter is a breath between lines
 
 
 def vocal_pickups(phrases, beat_times, downbeat_times, env: np.ndarray, env_fps: float) -> None:
     """Vocal lead-ins, from the separated vocals. A vocal line that comes in after a pause one to three beats
-    before a downbeat ("'Cause you're a sky…") marks where a section really starts: a section boundary within two
-    bars of that downbeat moves onto it (drops keep theirs: the beat decides those), and the line becomes the
-    section's "early" pickup. A vocal over the same band barely changes the mix's sound, so the full mix can't
-    see these."""
+    before a downbeat ("'Cause you're a sky…") marks where a section really starts.
+
+    A boundary that already has a line coming in on it (into its downbeat, or on the downbeat itself) stays where
+    it is; a line into its downbeat becomes its "early" pickup. Only a boundary without one moves, onto the nearest
+    line within two bars, and only a line after a real rest (VOCAL_REST_BEATS): a singer breathes between the lines
+    of a verse, and those lines say nothing about where the chorus starts ("Driving Home for Christmas" lost every
+    chorus two bars early to the verse's last line). Drops keep theirs: the beat decides those. A vocal over the
+    same band barely changes the mix's sound, so the full mix can't see these."""
     if env is None or not len(env) or len(phrases) < 2 or len(downbeat_times) < 2:
         return
     lo, hi = np.percentile(env, [10, 90])
@@ -418,26 +456,73 @@ def vocal_pickups(phrases, beat_times, downbeat_times, env: np.ndarray, env_fps:
         a, b = int(beat_times[k] * env_fps), int(beat_times[k + 1] * env_fps)
         level[k] = norm[a : max(b, a + 1)].mean()
     bar = float(np.median(np.diff(downbeat_times)))
+    lines = []  # (beat the line comes in on, the downbeat it leads to, beats before it, beats of rest before it)
     for k in range(2, n - 4):
         if not (level[k] > VOCAL_ON and level[k - 1] < VOCAL_OFF and level[k - 2] < VOCAL_OFF):
             continue  # not a line coming in after a pause
         if (level[k : k + 4] > VOCAL_ON).sum() < 2:
             continue  # a blip, not a line
-        nxt = downbeat_times[downbeat_times > beat_times[k] + 0.05]
+        nxt = downbeat_times[downbeat_times > beat_times[k] - 0.05]
         if not len(nxt):
             continue
         down = float(nxt[0])
         m = int(round((down - beat_times[k]) / max(beat_times[k + 1] - beat_times[k], 1e-6)))
-        if not 1 <= m <= 3:
-            continue  # on the downbeat itself: no anacrusis
-        i = min(range(1, len(phrases)), key=lambda j: abs(phrases[j].start - down))
+        if m > 3:
+            continue  # comes in on the last beats of a bar, not leading into the next one
+        rest = 0
+        while k - 1 - rest >= 0 and level[k - 1 - rest] < VOCAL_OFF:
+            rest += 1
+        lines.append((k, down, m, rest))
+    for i in range(1, len(phrases)):
         p, prev = phrases[i], phrases[i - 1]
-        if abs(p.start - down) > 2 * bar + 0.05 or p.drop_score >= DROP_THRESHOLD or p.pickup_beats:
+        if p.drop_score >= DROP_THRESHOLD or p.pickup_beats:
             continue
-        if not (prev.start + 2 * bar - 0.05 <= down <= p.end - 2 * bar + 0.05):
-            continue  # both sections keep two bars at least
-        prev.end = p.start = down
-        p.pickup_beats, p.pickup_kind, p.pickup_start = m, "early", float(beat_times[k])
+        on = [ln for ln in lines if abs(ln[1] - p.start) <= 0.05]
+        if on:  # a line comes in on this boundary already: it stays
+            k, _, m, _ = max(on, key=lambda ln: ln[2])
+            if m:
+                p.pickup_beats, p.pickup_kind, p.pickup_start = m, "early", float(beat_times[k])
+            continue
+        near = [
+            ln
+            for ln in lines
+            if ln[2] >= 1
+            and ln[3] >= VOCAL_REST_BEATS
+            and abs(ln[1] - p.start) <= 2 * bar + 0.05
+            and prev.start + 2 * bar - 0.05 <= ln[1] <= p.end - 2 * bar + 0.05  # both sections keep two bars
+        ]
+        if near:
+            k, down, m, _ = min(near, key=lambda ln: abs(ln[1] - p.start))
+            prev.end = p.start = down
+            p.pickup_beats, p.pickup_kind, p.pickup_start = m, "early", float(beat_times[k])
+
+
+ENTRY_BEATS = 3  # a hard drop's bass comes in at most this many beats off its bar line
+ENTRY_FULL_DB, ENTRY_FROM_DB = 6.0, 12.0  # in: within this of the drop's sub, from this far under it the beat before
+
+
+def _bass_entry(feats, fps, beat_times, t_bar: float) -> float:
+    """Where a hard track's drop comes in: the beat its sub goes from far under the drop's level to full and stays
+    there (a stuttering bass before it is no entry), within ENTRY_BEATS of the bar line: its bass is a wall,
+    unmistakable. The usual rule moves a drop only half a bar, a beat before a drop being mostly risers; in
+    hardcore the bass slams in on a beat of its own, often a beat before the bar line the bar phase found ("Kind
+    van de Duivel", Dune) or after it ("Hardcore Feelings")."""
+    sub = feats["sub"]
+    k0 = int(np.argmin(np.abs(beat_times - t_bar)))
+    period = float(np.median(np.diff(beat_times)))
+
+    def body(k):  # the sub over beat k, without its first and last frames
+        a = int(beat_times[k] * fps)
+        return float(np.median(sub[a + 3 : max(a + int(period * fps) - 2, a + 4)]))
+
+    if k0 + 8 >= len(beat_times) or k0 - ENTRY_BEATS < 1:
+        return t_bar
+    level = float(np.median([body(k) for k in range(k0 + 1, k0 + 8)]))
+    for k in range(k0 - ENTRY_BEATS, k0 + ENTRY_BEATS + 1):
+        full = body(k) >= level - ENTRY_FULL_DB and body(k + 1) >= level - ENTRY_FULL_DB  # (not a stutter)
+        if full and body(k - 1) < level - ENTRY_FROM_DB:
+            return float(beat_times[k])
+    return t_bar
 
 
 def _drop_beat(feats, fps, beat_times, t_bar: float) -> float:

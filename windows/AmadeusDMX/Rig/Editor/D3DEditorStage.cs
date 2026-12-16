@@ -8,7 +8,7 @@ namespace AmadeusDMX;
 
 public sealed class D3DEditorStage : IEditorStage
 {
-    readonly StageController _controller = new();
+    readonly StageController _controller = new() { FollowsRoom = true };
     readonly StageView _view;
     IStageEditing? _editor;
 
@@ -71,5 +71,8 @@ public sealed class D3DEditorStage : IEditorStage
         public bool Drop(string payload, Vector3 origin, Vector3 dir) => editor.Drop(payload, origin, dir);
         public void DropEnded() => editor.DropEnded();
         public void Hover(Vector3 origin, Vector3 dir) => editor.Hover(origin, dir);
+        public void Band(Func<Vector3, bool> inside, bool extend) => editor.Band(inside, extend);
+        public void BandEnded() => editor.BandEnded();
+        public bool BandStarts(Vector3 origin, Vector3 dir) => editor.BandStarts(origin, dir);
     }
 }

@@ -63,7 +63,11 @@ final class RigEditorModel: StageEditing {
     // The window's undo manager doesn't keep its targets alive: a step left behind for an editor that's gone
     // (another rig or set picked, the page left) would crash on undo, so they go with the editor.
     @ObservationIgnored var undoManager: UndoManager? {
-        didSet { if oldValue !== undoManager { oldValue?.removeAllActions(withTarget: self) } }
+        didSet {
+            if oldValue !== undoManager { oldValue?.removeAllActions(withTarget: self) }
+            // every step holds a copy of the whole set on its rig: the oldest go after 200 (unless the window has a limit)
+            if let u = undoManager, u.levelsOfUndo == 0 { u.levelsOfUndo = 200 }
+        }
     }
     @ObservationIgnored private var defs: [String: FixtureDefinition] = [:]
     @ObservationIgnored private let workspace: Workspace
@@ -74,6 +78,8 @@ final class RigEditorModel: StageEditing {
     static let sideOut = 0.4      // a fixture on the front/back face: its centre out from the truss centre
     static let tubeDrop = 0.28    // the same on a light stand's tube (40 mm, not 30 cm)
     static let tubeOut = 0.27
+    static let decoDrop = 0.36    // the same on a light stand's deco truss (a triangle about 22 cm across)
+    static let decoOut = 0.36
     static let sides = ["under", "top", "front", "back"]
     static let towerSides = ["front", "back", "left", "right", "top"]
     static let towerOut = 0.32    // a fixture on a tower's face: its centre out from the tower's centre
@@ -143,8 +149,8 @@ final class RigEditorModel: StageEditing {
         selected += group.map { "fixture:\($0)" }
         if let t = dropTarget { selected.append("truss:\(t)") }
         if let h = hovered, !selected.contains(h) { selected.append("hover:" + h) }
-        return StageInput(key: "edit:\(doc.label):\(version)", fixtures: els, stage: doc.stage, screen: doc.hasScreen, hello: nil,
-                          trusses: doc.trusses, selected: Set(selected), keepCamera: true,
+        return StageInput(key: "edit:\(doc.label):\(version)", fixtures: els, stage: doc.stage, screen: doc.hasScreen,
+                          screenAspect: doc.screenAspect, hello: nil, trusses: doc.trusses, selected: Set(selected), keepCamera: true,
                           zones: doc.zones.filter { z in showZones || selection == .zone(z.id) },
                           drawings: floorDrawings())
     }
@@ -156,8 +162,24 @@ final class RigEditorModel: StageEditing {
         body(&doc)
         guard doc != before else { return }
         version += 1
+        if gesturing, gestureStep == name, undoManager?.undoActionName == name {
+            reaimTests()  // the same slider still dragged: its first step undoes the whole drag
+            return
+        }
         registerUndo(name, before)
+        if gesturing { gestureStep = name }
         reaimTests()
+    }
+
+    /// While a slider is pressed: its changes are one undo step (each tick is an event of its own, so groupsByEvent
+    /// would make a step per tick).
+    @ObservationIgnored private var gesturing = false
+    @ObservationIgnored private var gestureStep: String?
+
+    /// A slider pressed (true) or let go (false).
+    func gesture(_ on: Bool) {
+        gesturing = on
+        gestureStep = nil
     }
 
     private func registerUndo(_ name: String, _ before: RigDocument) {
@@ -173,6 +195,12 @@ final class RigEditorModel: StageEditing {
     private func refresh() { version += 1 }
 
     // MARK: - the venue
+
+    /// How far behind the stage's front edge the room's back wall stands: where the rig puts it, else where it follows the rig.
+    var roomBack: Double {
+        doc.stage.roomBackM ?? Double(-Room(stage: doc.stage, fixtures: RigElements.elements(doc) { [unowned self] in definition($0) },
+                                            trusses: doc.trusses).back)
+    }
 
     func updateStage(_ name: String = "Change Stage", _ body: (inout Stage) -> Void) {
         change(name) { d in
@@ -210,6 +238,24 @@ final class RigEditorModel: StageEditing {
         }
     }
 
+    /// The LED wall's pixels (its shape, and what its processor maps), nil: not given (16:9).
+    func setScreenPixels(_ px: (w: Int, h: Int)?, panel: Int? = nil) {
+        change("Change LED Wall") { d in
+            guard case .object(var o)? = d.raw["screen"] else {
+                guard let px else { return }
+                d.raw["screen"] = .object(["width_m": .number(min(10, d.width * 0.55).rounded()),
+                                           "pixels": .array([.number(Double(px.w)), .number(Double(px.h))])])
+                return
+            }
+            o["pixels"] = px.map { .array([.number(Double($0.w)), .number(Double($0.h))]) }
+            if let panel { o["panel_px"] = .number(Double(panel)) }
+            d.raw["screen"] = .object(o)
+        }
+    }
+
+    /// One LED panel's pixels (the hang sheet), nil when not given.
+    var screenPanelPx: Int? { doc.raw["screen"]?.object?["panel_px"]?.number.map { Int($0) } }
+
     // MARK: - trusses
 
     func addTruss(length: Double, vertical: Bool = false) {
@@ -232,6 +278,18 @@ final class RigEditorModel: StageEditing {
                       zM: min(p.maxHeightM, doc.stage.ceilingM - 0.5))
         t.type = p.type; t.maxKg = p.maxKg; t.maxHeightM = p.maxHeightM; t.minHeightM = p.minHeightM
         change(p.type == "tbar" ? "Add T-Bar Stand" : "Add Light Bridge") { $0.trusses.append(t) }
+        selection = .truss(t.id)
+    }
+
+    /// A flight case on the stage floor, as a riser for one or two heads: in pairs left and right of the booth, each
+    /// next pair further out.
+    func addCase(length: Double, depth: Double, height: Double) {
+        let W = doc.width, n = doc.trusses.filter(\.isCase).count
+        let x = n % 2 == 0 ? W * (0.3 - 0.12 * Double(n / 2)) : W * (0.7 + 0.12 * Double(n / 2))
+        var t = Truss.flightCase(id: newTrussID("case"), length: length, depth: depth, height: height,
+                                 xM: max(length / 2, min(W - length / 2, x)), yM: -0.6)
+        t.zM += doc.stage.ground(x: t.xM / W, yM: t.yM)  // on a raised stage: on its deck
+        change("Add Flight Case") { $0.trusses.append(t) }
         selection = .truss(t.id)
     }
 
@@ -297,6 +355,14 @@ final class RigEditorModel: StageEditing {
             return
         }
         f.trussLift = nil
+        if t.isCase {  // standing on its lid, never off its ends
+            let u = max(-t.lengthM / 2 + 0.1, min(t.lengthM / 2 - 0.1, u)), p = t.point(u)
+            f.truss = t.id; f.trussPos = u; f.waiting = false
+            f.side = "top"; f.mount = "stand"; f.mountRoll = nil
+            f.rotDeg = t.rotDeg
+            f.x = p.x / width; f.yM = p.y; f.zM = p.z + Truss.caseTop
+            return
+        }
         var u = u
         if t.isClosed { u = t.wrapped(u) }  // round the loop: past one end is the other
         if t.isCarre { u = t.carreClear(u) }  // not on a corner
@@ -342,7 +408,7 @@ final class RigEditorModel: StageEditing {
             let p = t.point(u), r = t.directionDeg(u) * .pi / 180, n = SIMD2(-sin(r), cos(r))
             var q = SIMD2(p.x, p.y), z = p.z
             // under = 0°, front = 90°, on top = 180°, back = 270°: the fixture rolled about the truss
-            let drop = t.isTube ? tubeDrop : hangDrop, out = t.isTube ? tubeOut : sideOut
+            let drop = t.isDeco ? decoDrop : t.isTube ? tubeDrop : hangDrop, out = t.isDeco ? decoOut : t.isTube ? tubeOut : sideOut
             switch side {
             case "top": z += drop
             case "front": q += n * out
@@ -404,8 +470,146 @@ final class RigEditorModel: StageEditing {
         change(name.isEmpty ? "Group Automatically" : "Group as \(name)") { d in d.setGroup(ids, name) }
     }
 
+    // MARK: - main character
+
+    /// What the show is built around on this rig (amadeus/rig/group_settings.py: one model, or one hand-made group;
+    /// "" nobody), and what it could be. Kept by the engine in the rig, not in this document: a choice is saved at
+    /// once, and the show plays it from the next track.
+    var mainCurrent = ""
+    var mainChoices: [MainChoice] = []
+
+    func loadMain(_ model: AppModel) async {
+        guard !doc.set.isEmpty, await model.ensureSetupService(),
+              let r = try? await model.api.mainCharacter(rig: doc.rig, set: doc.set) else { return }
+        mainCurrent = r.current
+        mainChoices = r.choices
+    }
+
+    func setMain(_ model: AppModel, _ choice: String) async {
+        guard !doc.set.isEmpty, choice != mainCurrent else { return }
+        do {
+            try await model.api.setMainCharacter(rig: doc.rig, set: doc.set, choice: choice)
+            let label = mainChoices.first { $0.id == choice }?.label
+            message = label.map { "The show is built around \($0) from the next track" } ?? "The show is built around nobody"
+        } catch {
+            message = error.localizedDescription
+        }
+        await loadMain(model)
+        if let c = mainChoices.first(where: { $0.id == mainCurrent }) { select(fixtures: c.ids) }
+    }
+
+    // MARK: - the group table (GroupTable.swift)
+
+    /// The groups of lights on the layout as it is now, saved or not (amadeus/rig/group_settings.py light_groups).
+    var lightGroups: [LightGroup] = []
+    var groupsProblem: String?
+
+    func loadGroups(_ model: AppModel) async {
+        guard !setName.isEmpty else { lightGroups = []; return }
+        do {
+            guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
+            let asked = doc
+            let fresh = try await model.api.layoutGroups(layout: try layoutDict())
+            guard doc == asked else { return }  // changed again meanwhile: the next load answers that
+            lightGroups = Self.keepPlaces(fresh, after: lightGroups)
+            groupsProblem = nil
+        } catch {
+            groupsProblem = error.localizedDescription
+        }
+    }
+
+    /// The engine sorts groups by kind and place, and numbers automatic names in that order: after a move the table
+    /// would jump. Each group keeps the place of the one it shares most fixtures with (by name when even); a group
+    /// made new goes last.
+    static func keepPlaces(_ fresh: [LightGroup], after old: [LightGroup]) -> [LightGroup] {
+        guard !old.isEmpty else { return fresh }
+        func place(_ g: LightGroup) -> Int {
+            let ids = Set(g.ids)
+            var best: (Int, Int)?  // (shared, index)
+            for (i, o) in old.enumerated() {
+                let shared = ids.intersection(o.ids).count * 2 + (o.name == g.name ? 1 : 0)
+                if shared > 0, shared > (best?.0 ?? 0) { best = (shared, i) }
+            }
+            return best?.1 ?? old.count
+        }
+        return fresh.enumerated()
+            .sorted { a, b in (place(a.element), a.offset) < (place(b.element), b.offset) }
+            .map(\.element)
+    }
+
+    /// A move shown in the table at once, before the engine has answered: the fixtures out of their groups, into
+    /// `name` (a group that isn't there yet goes last); a group left empty goes.
+    private func showMove(_ ids: Set<String>, to name: String?, heads: Bool) {
+        var groups = lightGroups.map { g in var g = g; g.ids.removeAll { ids.contains($0) }; return g }
+        if let name {
+            if let i = groups.firstIndex(where: { $0.name == name }) {
+                groups[i].ids += ids.sorted()
+            } else {
+                groups.append(LightGroup(name: name, heads: heads, ids: ids.sorted(), auto: false, how: "Grouped by hand"))
+            }
+        }
+        lightGroups = groups.filter { !$0.ids.isEmpty }
+    }
+
+    /// Fixtures dragged onto a group in the table. Into a group made by hand they take its name; into an automatic
+    /// one the whole group becomes one by hand under its name (else the engine would sort them back where they
+    /// stand). Heads and the other lights play in groups of their own kind.
+    func regroup(_ ids: Set<String>, into g: LightGroup) {
+        let moving = ids.subtracting(g.ids)
+        guard !moving.isEmpty else { return }
+        let heads = Dictionary(lightGroups.flatMap { grp in grp.ids.map { ($0, grp.heads) } }, uniquingKeysWith: { a, _ in a })
+        guard moving.allSatisfy({ heads[$0] == g.heads }) else {
+            message = g.heads ? "Only moving heads go in a group of heads" : "Moving heads play in head groups, not with these lights"
+            return
+        }
+        change("Move to \(g.name)") { d in d.setGroup(g.auto ? Set(g.ids).union(moving) : moving, g.name) }
+        showMove(moving, to: g.name, heads: g.heads)
+    }
+
+    /// Fixtures dropped on New Group: a group by hand of their own.
+    func newGroup(_ ids: Set<String>) {
+        let taken = Set(lightGroups.map(\.name)).union(doc.groupNames)
+        let name = (1...).lazy.map { "group \($0)" }.first { !taken.contains($0) }!
+        change("New Group") { d in d.setGroup(ids, name) }
+        let heads = lightGroups.first { !Set($0.ids).isDisjoint(with: ids) }?.heads ?? true
+        showMove(ids, to: name, heads: heads)
+    }
+
+    /// A group under another name (an automatic one becomes a group by hand: the name is kept on its fixtures).
+    func renameGroup(_ g: LightGroup, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, name != g.name || g.auto else { return }
+        change("Rename Group") { d in d.setGroup(Set(g.ids), name) }
+        if let i = lightGroups.firstIndex(where: { $0.name == g.name }) { lightGroups[i].name = name; lightGroups[i].auto = false }
+    }
+
+    /// Fixtures back to being grouped by where they stand (the table's Automatic).
+    func ungroup(_ ids: Set<String>) {
+        let hand = ids.filter { doc.group($0) != nil }
+        guard !hand.isEmpty else { message = "These are grouped automatically already"; return }
+        setGroup(hand, nil)
+    }
+
+    /// The fixture the pointer is over in the table, lit a little on the stage.
+    func hover(fixture id: String?) {
+        let key = id.map { "fixture:\($0)" }
+        guard key != hovered else { return }
+        hovered = key
+        refresh()
+    }
+
+    /// Where the row of these tilting bars points (nil or blank: by where it stands).
+    func setBarAim(_ ids: Set<String>, _ aim: String?) {
+        change("Change Where the Row Points") { d in d.setBarAim(ids, aim) }
+    }
+
     func attach(_ id: String, to trussID: String?) {
         let stage = doc.stage
+        if let t = doc.trusses.first(where: { $0.id == trussID }), t.isCase,
+           Self.onCaseNow(doc, t, except: [id]).count >= Truss.caseMax {
+            message = "\(t.id) carries two fixtures already"
+            return
+        }
         updateFixture(id, trussID == nil ? "Take Off Truss" : "Put on Truss") { f in
             if let trussID {
                 f.truss = trussID
@@ -446,8 +650,10 @@ final class RigEditorModel: StageEditing {
 
     /// Fixtures in a row along a truss, centred as near `u` as there is room (or one above the other on a tower),
     /// `spacing` apart, clear of the fixtures already on that side of the truss.
+    @discardableResult
     private static func arrange(_ d: inout RigDocument, _ ids: [String], on t: Truss, at u: Double, side: String?,
-                                width: (PlacedFixture) -> Double) {
+                                width: (PlacedFixture) -> Double) -> [String] {
+        if t.isCase { return onCase(&d, ids, t, at: u) }
         let n = Double(ids.count)
         let own = ids.compactMap { id in d.fixtures.first { $0.id == id } }.map(width).max() ?? 0.4
         let gap = t.isStand ? standGap : 0.15
@@ -479,6 +685,27 @@ final class RigEditorModel: StageEditing {
             }
             place(&d.fixtures[i], on: t, at: start + step * Double(k), width: d.width)
         }
+        return []
+    }
+
+    /// Where the fixtures already on a flight case (not `except`) stand on its lid.
+    static func onCaseNow(_ d: RigDocument, _ t: Truss, except: Set<String> = []) -> [Double] {
+        d.fixtures.filter { $0.truss == t.id && !except.contains($0.id) }.map { $0.trussPos ?? 0 }
+    }
+
+    /// Fixtures onto a flight case: as many as it has room for (two at most), one in the middle, two side by side.
+    /// Returns the ones it had no room for (they stay where they were).
+    @discardableResult
+    private static func onCase(_ d: inout RigDocument, _ ids: [String], _ t: Truss, at u: Double) -> [String] {
+        let others = onCaseNow(d, t, except: Set(ids))
+        let take = Array(ids.prefix(max(0, Truss.caseMax - others.count)))
+        let spots: [Double] = take.count == 2 ? [-t.lengthM / 4, t.lengthM / 4]
+            : take.count == 1 ? [t.caseSpot(u, others: others)] : []
+        for (id, spot) in zip(take, spots) {
+            guard let i = d.fixtures.firstIndex(where: { $0.id == id }) else { continue }
+            place(&d.fixtures[i], on: t, at: spot, width: d.width)
+        }
+        return Array(ids.dropFirst(take.count))
     }
 
     /// Fixtures in a row on the floor around a point, left to right.
@@ -511,7 +738,7 @@ final class RigEditorModel: StageEditing {
                 var f = PlacedFixture(id: id, key: key, mode: mode, universe: 1, address: nil, mount: "floor",
                                       x: (Double(k) + 1) / Double(count + 1), yM: -0.6, zM: 0.25 + d.stage.deckM, rotDeg: 0, aim: nil,
                                       truss: nil, trussPos: nil)
-                if let t = truss {
+                if let t = truss, !t.isCase {
                     let span = t.vertical ? t.lengthM : t.lengthM * 0.9
                     let pos = t.vertical ? span * (Double(k) + 1) / Double(count + 1)
                         : -span / 2 + span * (Double(k) + 0.5) / Double(count)
@@ -520,6 +747,7 @@ final class RigEditorModel: StageEditing {
                 }
                 d.fixtures.append(f)
             }
+            if let t = truss, t.isCase { Self.onCase(&d, newIDs, t, at: 0) }  // as many as it has room for
         }
     }
 
@@ -596,9 +824,9 @@ final class RigEditorModel: StageEditing {
     func testFrame() -> Frame? {
         guard !lit.isEmpty else { return nil }
         let els = RigElements.elements(doc) { [unowned self] in definition($0) }
-        let on = els.map { e in lit.contains(e.fixture ?? e.id) }
+        let on = els.map { e in lit.contains(e.partOf ?? e.fixture ?? e.id) }
         return Frame(fx: on.map { $0 ? [1, 1, 1, 1, 0, 0.5, 0.5] : [0, 0, 0, 0, 0, 0.5, 0.5] },
-                     dirs: zip(els, on).map { e, on in on ? testDirs[e.fixture ?? e.id] : nil })
+                     dirs: zip(els, on).map { e, on in on ? testDirs[e.partOf ?? e.fixture ?? e.id] : nil })
     }
 
     /// The fixture moved or turned while lit: its head aimed again from the new placing (the real one moves, the
@@ -1160,21 +1388,29 @@ final class RigEditorModel: StageEditing {
         return (simd_length((o + d * sc) - (a + u * tc)), sc)
     }
 
-    /// The truss a ray passes closest to (within `radius`), and where along it.
-    private func truss(near o: SIMD3<Double>, _ d: SIMD3<Double>, radius: Double) -> (Truss, Double, Double)? {
-        var best: (Truss, Double, Double, Double)?
-        for t in doc.trusses {
+    /// The truss under the pointer as seen from the camera (not where the pointer meets the floor): the one the
+    /// ray passes closest to, within about 3° of view (at least 35 cm), and where along it. `point`: the ray's
+    /// point nearest the truss (its height: on a scaffold, the ledger).
+    private func truss(under o: SIMD3<Double>, _ d: SIMD3<Double>, scaffolds: Bool = true)
+        -> (t: Truss, u: Double, point: SIMD3<Double>)? {
+        var best: (t: Truss, u: Double, point: SIMD3<Double>, score: Double)?
+        for t in doc.trusses where scaffolds || !t.isScaffold {
             let pieces = t.vertical ? [(SIMD3(t.xM, t.yM, 0), SIMD3(t.xM, t.yM, t.zM + t.lengthM / 2))] : t.pieces()
             for (a, b) in pieces {
                 let (dist, along) = Self.rayToSegment(o, d, a, b)
-                guard dist < radius, best == nil || dist < best!.2 else { continue }  // (the hit's height: on a scaffold, its ledger)
+                guard along > 0, dist < max(Self.trussReach, along * Self.dropAngle) else { continue }
+                let score = dist / max(along, 0.5)   // how far off the pointer is, as an angle on screen
+                guard best == nil || score < best!.score else { continue }
                 let hit = o + d * along
                 let u = t.vertical ? hit.z - (t.zM - t.lengthM / 2) : t.project(SIMD2(hit.x, hit.y)).u
-                best = (t, u, dist, hit.z)
+                best = (t, u, hit, score)
             }
         }
-        return best.map { ($0.0, $0.1, $0.3) }
+        return best.map { ($0.t, $0.u, $0.point) }
     }
+
+    static let dropAngle = 0.05      // ~3° of view: a fixture dragged this close to a truss on screen goes onto it
+    static let trussReach = 0.35     // and at least this close (m), for a truss right in front of the camera
 
     /// Where a ray goes through the front of a scaffold, within its reach: which one, how far along, which ledger, and
     /// how far along the ray.
@@ -1366,7 +1602,7 @@ final class RigEditorModel: StageEditing {
             // overlapping zones: the smallest wins (a big keep-in box would otherwise grab every click;
             // it stays selectable from the list)
             var pickZone: (z: Zone, t: Double, size: Double)?
-            for z in doc.zones {
+            for z in doc.zones where showZones || selection == .zone(z.id) {   // hidden ones can't be picked
                 guard let t = z.hit(o, d) else { continue }
                 let size = z.shape == "box" ? pow(z.size.reduce(1, *), 2.0 / 3.0) : z.size.prefix(2).reduce(1, *)
                 if pickZone == nil || size < pickZone!.size { pickZone = (z, t, size) }
@@ -1422,14 +1658,14 @@ final class RigEditorModel: StageEditing {
         guard let g = drag else { return }
         let o = s(origin), d = s(dir)
         if case .fixture(let id) = g.sel, !free, dragOnWall(id, g, o, d) { return }
-        // move in the horizontal plane at the height where it was grabbed
-        guard abs(d.z) > 1e-4 else { return }
-        let t = (g.grab.z - o.z) / d.z
-        guard t > 0 else { return }
-        let hit = o + d * t
-        var target = g.start + (hit - g.grab)
+        // move in the horizontal plane at the height where it was grabbed (a fixture also onto a truss the pointer
+        // is over, when the pointer is above the horizon)
+        let t = abs(d.z) > 1e-4 ? (g.grab.z - o.z) / d.z : -1
+        let onPlane = t > 0
+        var target = onPlane ? g.start + (o + d * t - g.grab) : g.start
         let grid = Self.grid
         let snapOn = snap && !free
+        guard onPlane || g.sel.isFixture else { return }
         switch g.sel {
         case .zone(let id):
             if snapOn { target.x = (target.x / grid).rounded() * grid; target.y = (target.y / grid).rounded() * grid }
@@ -1447,12 +1683,35 @@ final class RigEditorModel: StageEditing {
             guard let i = doc.fixtures.firstIndex(where: { $0.id == id }) else { return }
             var f = doc.fixtures[i]
             f.waiting = false
-            let p2 = SIMD2(target.x, target.y)
-            // snap onto the nearest truss within reach (towers by their footprint)
-            let near = doc.trusses.filter { !$0.isScaffold }.map { ($0, $0.project(p2)) }.filter { $0.1.distance < 0.9 }.min { $0.1.distance < $1.1.distance }
-            if let (tr, pr) = near, snap || !free {
-                var u = tr.vertical ? (f.truss == tr.id ? (f.trussPos ?? 1) : min(tr.lengthM - 0.3, 1.0)) : pr.u
+            var p2 = SIMD2(target.x, target.y)
+            // onto the truss the pointer is over on screen, at whatever height it hangs; else one at the height it
+            // was grabbed at, within reach of where the pointer meets that height (towers by their footprint)
+            var near: (Truss, Double)?
+            var towerU: Double?   // on a tower: the height the pointer is at
+            if let r = truss(under: o, d, scaffolds: false) {
+                near = (r.t, r.u)
+                if r.t.vertical { towerU = min(max(r.u, 0.3), r.t.lengthM - 0.3) }
+                // which face: where the pointer crosses the truss's own height, if the camera sees that plane
+                // close by; else beside the truss as seen from the camera
+                let z = r.t.vertical ? r.point.z : r.t.zM
+                if let q = Self.plane(o, d, z: z), simd_length(q - SIMD2(r.point.x, r.point.y)) < 1.5 { p2 = q }
+                else { p2 = SIMD2(r.point.x, r.point.y) }
+            } else if onPlane {
+                near = doc.trusses.filter { t in
+                    !t.isScaffold && (t.vertical ? g.grab.z <= t.zM + t.lengthM / 2 + 0.5 : abs(t.zM - g.grab.z) < 0.6)
+                }.map { ($0, $0.project(p2)) }.filter { $0.1.distance < 0.9 }.min { $0.1.distance < $1.1.distance }.map { ($0.0, $0.1.u) }
+            }
+            // a full flight case takes no more (one already on it may move about on it)
+            if let c = near?.0, c.isCase, f.truss != c.id,
+               Self.onCaseNow(doc, c, except: Set([id] + group)).count + 1 + group.count > Truss.caseMax { near = nil }
+            let target0 = dropTarget
+            dropTarget = snap || !free ? near?.0.id : nil
+            if dropTarget != target0 { refresh() }
+            if let (tr, nu) = near, snap || !free {
+                var u = tr.vertical ? (towerU ?? (f.truss == tr.id ? (f.trussPos ?? 1) : min(tr.lengthM - 0.3, 1.0))) : nu
+                if tr.vertical && snapOn { u = (u / grid).rounded() * grid }
                 if snapOn && !tr.vertical { u = (u / grid).rounded() * grid }
+                if tr.isCase { u = tr.caseSpot(u, others: Self.onCaseNow(doc, tr, except: Set([id] + group))) }
                 if f.truss != tr.id && f.mount == "floor" { f.mount = "hang"; f.side = nil }
                 if tr.vertical {  // dragged off one side of the tower: onto that face (on top stays on top)
                     let off = p2 - SIMD2(tr.xM, tr.yM)
@@ -1461,7 +1720,7 @@ final class RigEditorModel: StageEditing {
                     } else if f.truss != tr.id { f.side = "front" }
                 } else {  // dragged across the truss: onto its front or back face (centre: under / on top)
                     let r = tr.rotDeg * .pi / 180, n = SIMD2(-sin(r), cos(r))
-                    let across = simd_dot(p2 - SIMD2(tr.point(pr.u).x, tr.point(pr.u).y), n)
+                    let across = simd_dot(p2 - SIMD2(tr.point(nu).x, tr.point(nu).y), n)
                     if across > 0.2 { f.side = "front" }
                     else if across < -0.2 { f.side = "back" }
                     else if f.side == "front" || f.side == "back" || f.truss != tr.id { f.side = f.mount == "stand" ? "top" : "under" }
@@ -1473,6 +1732,8 @@ final class RigEditorModel: StageEditing {
                     Self.arrange(&doc, ids, on: tr, at: groupCentre(ids, lead: id, leadU: u), side: f.side, width: housingWidth)
                 }
             } else {
+                // grabbed up high (off a truss): onto the floor where the pointer meets it, as seen from the camera
+                if g.grab.z > 1, let h = floorHit(o, d) { target = SIMD3(h.x, h.y, 0) } else if !onPlane { return }
                 if snapOn { target.x = (target.x / grid).rounded() * grid; target.y = (target.y / grid).rounded() * grid }
                 let delta = SIMD2(target.x - g.start.x, target.y - g.start.y)
                 let under = doc.stage.ground(x: f.x, yM: f.yM)
@@ -1534,10 +1795,43 @@ final class RigEditorModel: StageEditing {
         }
         guard let g = drag else { return }
         drag = nil
+        dropEnded()
         if doc != g.before {
             registerUndo(g.sel.isFixture ? (group.isEmpty ? "Move Fixture" : "Move Fixtures") : g.sel.isZone ? "Move Zone" : "Move Truss",
                          g.before)
         }
+    }
+
+    // MARK: - selecting with a rectangle
+
+    /// What was selected when a ⇧-rectangle started: it adds to that.
+    @ObservationIgnored private var bandBase: [String]?
+
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool) {
+        if bandBase == nil {
+            var base = selectedFixtures.sorted()
+            if case .fixture(let id) = selection { base = [id] + base.filter { $0 != id } }
+            bandBase = extend ? base : []
+        }
+        let base = bandBase ?? []
+        let inBand = doc.fixtures.filter { f in
+            let p = f.position(width: doc.width)
+            return inside(SIMD3(Float(p.x), Float(p.y), Float(p.z)))
+        }.sorted { $0.x < $1.x }.map(\.id)   // left to right: the leftmost leads
+        let ids = base + inBand.filter { !base.contains($0) }
+        let lead: String? = if case .fixture(let id) = selection { id } else { nil }
+        if Set(ids) != selectedFixtures || ids.first != lead { select(fixtures: ids) }
+    }
+
+    func bandEnded() { bandBase = nil }
+
+    /// Whether a press here may start a selection rectangle: nothing under it, or only a zone that isn't selected
+    /// (zones are big and see-through; a click without a drag still selects one).
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool {
+        guard tool == .select else { return false }
+        guard let b = hit(s(origin), s(dir)) else { return true }
+        if case .zone = b.sel { return b.sel != selection }
+        return false
     }
 
     func clickedEmpty() {
@@ -1555,7 +1849,7 @@ final class RigEditorModel: StageEditing {
     }
 
     func dropHover(origin: SIMD3<Float>, dir: SIMD3<Float>) {
-        let t = truss(near: s(origin), s(dir), radius: 0.8)?.0.id
+        let t = truss(under: s(origin), s(dir))?.t.id
         if t != dropTarget { dropTarget = t; refresh() }
     }
 
@@ -1563,25 +1857,35 @@ final class RigEditorModel: StageEditing {
         if dropTarget != nil { dropTarget = nil; refresh() }
     }
 
+    /// Where a ray meets the floor: a raised stage's deck where it is over the stage, else the hall floor.
+    private func floorHit(_ o: SIMD3<Double>, _ d: SIMD3<Double>) -> SIMD3<Double>? {
+        guard d.z < -1e-4 else { return nil }
+        let hit = o + d * (-o.z / d.z)
+        let deck = doc.stage.deckM, on = o + d * ((deck - o.z) / d.z)
+        if deck > 0, o.z > deck, Stage.onStage(x: on.x / doc.width, yM: on.y) { return on }
+        return hit
+    }
+
     /// Fixtures dropped on the stage: in a row on the truss under the pointer, else on the floor there.
     func drop(_ payload: String, origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool {
         defer { dropEnded() }
         guard let ids = Self.ids(from: payload)?.filter({ id in doc.fixtures.contains { $0.id == id } }), !ids.isEmpty else { return false }
         let o = s(origin), d = s(dir)
-        if let (t, u, z) = truss(near: o, d, radius: 0.8) {
+        if let (t, u, hit) = truss(under: o, d) {
+            let z = hit.z
             change(ids.count == 1 ? "Mount Fixture" : "Mount \(ids.count) Fixtures") { doc in
                 if t.isScaffold {  // onto the ledger it was dropped on
                     for k in doc.fixtures.indices where ids.contains(doc.fixtures[k].id) { doc.fixtures[k].trussLift = t.nearestLift(z) }
                 }
-                Self.arrange(&doc, ids, on: t, at: u, side: nil, width: housingWidth)
+                let left = Self.arrange(&doc, ids, on: t, at: u, side: nil, width: housingWidth)
+                if !left.isEmpty {  // a full flight case: the rest on the floor in front of it
+                    let n = t.normal * (t.caseDepth / 2 + 0.4)
+                    Self.lineUp(&doc, left, at: SIMD2(t.xM + n.x, t.yM + n.y))
+                }
                 Self.lineUpWaiting(&doc)
             }
         } else {
-            guard d.z < -1e-4 else { return false }
-            var hit = o + d * (-o.z / d.z)
-            // a raised stage: the pointer on its deck where it is over the stage
-            let deck = doc.stage.deckM, on = o + d * ((deck - o.z) / d.z)
-            if deck > 0, o.z > deck, Stage.onStage(x: on.x / doc.width, yM: on.y) { hit = on }
+            guard let hit = floorHit(o, d) else { return false }
             change(ids.count == 1 ? "Place Fixture" : "Place \(ids.count) Fixtures") { doc in
                 Self.lineUp(&doc, ids, at: SIMD2(hit.x, hit.y))
                 Self.lineUpWaiting(&doc)

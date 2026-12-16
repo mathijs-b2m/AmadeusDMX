@@ -85,6 +85,54 @@ public static partial class EditorSelfTest
         var f = Fx("sharpy1");
         Check("attach to back truss", f.Truss == "back" && f.Mount == "hang" && Math.Abs(f.ZM - (back.ZM - 0.42)) < 0.01,
               $"truss {f.Truss ?? "-"} z {F(f.ZM)}");
+        // 7b. seen from front of house: a fixture on the floor dragged up to where the front truss shows on screen
+        //     (the pointer is above the horizon, far from where the truss stands on the floor) hangs on it there
+        var onBack = Fx("sharpy1").Position(W);   // back down onto the floor first
+        e.Pick(Above(onBack.X, onBack.Y), down, false);
+        e.Drag(Above(s1.X + 4.5, s1.Y + 4), down, false);
+        e.EndDrag();
+        var foh = new Vector3((float)(W / 2), 14, 1.7f);
+        static Vector3 V(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+        Vector3 Look(Vec3 q) => Vector3.Normalize(V(q) - foh);
+        var onFloor = Fx("sharpy1").Position(W);
+        var aim = Tr("front").Point(1.0);
+        Check("picked from FOH", e.Pick(foh, Look(onFloor), false) && e.Selection == EditorSelection.Fixture("sharpy1"));
+        e.Drag(foh, Look(aim + new Vec3(0, 0, 0.15)), false);
+        Check("lit truss while dragging over it", e.StageInput().Selected.Contains("truss:front"));
+        e.EndDrag();
+        Check("FOH drag onto a truss overhead", Fx("sharpy1").Truss == "front" && Math.Abs((Fx("sharpy1").TrussPos ?? 0) - 1.0) < 0.13,
+              $"truss {Fx("sharpy1").Truss ?? "-"} pos {F(Fx("sharpy1").TrussPos ?? double.NaN)}");
+        Check("no truss lit after the drop", !e.StageInput().Selected.Contains("truss:front"));
+        //     dragged down off it to the floor in front of the stage: it lands where the pointer meets the floor
+        e.Pick(foh, Look(Fx("sharpy1").Position(W)), false);
+        var floorSpot = new Vec3(aim.X + 3, aim.Y + 5, 0);
+        e.Drag(foh, Look(floorSpot), false);
+        e.EndDrag();
+        var landed = Fx("sharpy1").Position(W);
+        Check("FOH drag off it: on the floor under the pointer", Fx("sharpy1").Truss is null && Fx("sharpy1").Mount == "floor"
+              && (landed.XY - floorSpot.XY).Length < 0.2,
+              $"truss {Fx("sharpy1").Truss ?? "-"} at {F(landed.X, "0.00")}, {F(landed.Y, "0.00")}");
+        // 7c. rectangle selection: what is inside (the test stands in for the screen), ⇧ adds to it
+        e.Selection = null;
+        var onFront = e.Doc.Fixtures.Where(x => x.Truss == "front").Select(x => x.Id).ToHashSet();
+        var frontAt = onFront.Select(id => V(Fx(id).Position(W))).ToList();
+        e.Band(q => frontAt.Any(a => Vector3.Distance(a, q) < 0.01f), extend: false);
+        e.BandEnded();
+        Check("rectangle selects what is in it", onFront.Count > 0 && e.SelectedFixtures.SetEquals(onFront),
+              string.Join(",", e.SelectedFixtures.Order(StringComparer.Ordinal)));
+        e.Band(q => Math.Abs(q.X - (float)Fx("sharpy1").Position(W).X) < 0.05f && q.Z < 1, extend: true);
+        Check("⇧-rectangle adds", e.SelectedFixtures.SetEquals(onFront.Append("sharpy1")));
+        e.Band(_ => false, extend: true);
+        Check("⇧-rectangle shrunk back keeps what was selected", e.SelectedFixtures.SetEquals(onFront));
+        e.BandEnded();
+        e.Band(_ => false, extend: false);
+        e.BandEnded();
+        Check("an empty rectangle selects nothing", e.Selection is null && e.SelectedFixtures.Count == 0);
+        // back onto the back truss, where the rest of the test expects it
+        var bk = Tr("back");
+        e.Pick(Above(Fx("sharpy1").Position(W).X, Fx("sharpy1").YM), down, false);
+        e.Drag(Above(bk.XM + 0.6, bk.YM + 0.2), down, false);
+        e.EndDrag();
         // 8. a new truss with two Katanas on it
         e.AddTruss(3);
         if (e.Selection?.TrussId is not { } newID) { Check("add truss", false); return out_; }
@@ -210,6 +258,15 @@ public static partial class EditorSelfTest
         e.EndDrag();
         Check("raise the tower by its top", raised && Math.Abs(Tr(tower.Id).LengthM - 5.5) < 0.01 && Math.Abs(Tr(tower.Id).ZM - 2.75) < 0.01,
               $"{F(Tr(tower.Id).LengthM)} m");
+        // 13c. a fixture dragged onto the tower from the audience: at the height the pointer is at
+        var tw = Tr(tower.Id);
+        var twEye = new Vector3((float)tw.XM, 12, 1.7f);
+        var s4 = Fx("sharpy4").Position(W);
+        e.Pick(twEye, Vector3.Normalize(V(s4) - twEye), false);
+        e.Drag(twEye, Vector3.Normalize(new Vector3((float)tw.XM, (float)tw.YM + 0.3f, 3.0f) - twEye), false);
+        e.EndDrag();
+        Check("onto a tower at the pointer's height", Fx("sharpy4").Truss == tower.Id && Math.Abs(Fx("sharpy4").ZM - 3.0) < 0.2
+              && Fx("sharpy4").Side == "front", $"truss {Fx("sharpy4").Truss ?? "-"} z {F(Fx("sharpy4").ZM)} side {Fx("sharpy4").Side ?? "-"}");
         // 14. save (through the engine: the rig and the set files) and read back; a waiting fixture stays unmounted
         e.Unmount(new HashSet<string> { "sharpy4" });
         try

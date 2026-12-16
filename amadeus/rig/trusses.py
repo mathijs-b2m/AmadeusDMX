@@ -23,7 +23,14 @@ A light stand (`"type": "bridge"` or `"tbar"`) is the cheaper kind: a ~40 mm tub
 standing on tripods. A light bridge has a stand under each end of its bar, a T-bar one under its middle; `z_m` is
 the bar's height (the stands go down to the floor). Fixtures clamp to the tube like to a box truss's sides, only
 closer. It may say what it takes (`max_kg`) and how high it goes (`min_height_m`, `max_height_m`), as the maker
-gives them.
+gives them. Its bar may be a triangle of deco truss instead of the tube (`"bar": "deco"`, about 22 cm across):
+fixtures then sit a little further from its centre.
+
+A flight case (`"type": "case"`) is a road case standing on the floor, used as a riser for up to two fixtures
+(CASE_MAX) standing on its lid, as mobile DJs and small stages do: `length_m` across (before `rot_deg` turns it),
+`depth_m` front to back, `x_m`/`y_m` its centre and `z_m` the height of its lid. A fixture on it always stands on
+top (`truss_side` "top"): alone in the middle, two side by side at a quarter of its length from each end
+(`case_spot`). Its heads play like the ones on the floor (no automatic aim down, even in front of the stage).
 
 A scaffold (`"type": "scaffold"`) is the wall of tube a festival stage is built against: standards every `bay_m`,
 ledgers every `lift_m`, braced, two frames `depth_m` apart, standing on the floor. It is a straight truss in every
@@ -48,6 +55,8 @@ HANG_DROP = 0.42  # a fixture under (or on top of) a truss: its centre this far 
 SIDE_OUT = 0.4  # a fixture on the front/back face: its centre this far out from the truss centre
 TUBE_DROP = 0.28  # the same on a light stand's tube (40 mm, not 30 cm)
 TUBE_OUT = 0.27
+DECO_DROP = 0.36  # the same on a light stand's deco truss (a triangle about 22 cm across)
+DECO_OUT = 0.36
 TOWER_OUT = 0.32  # a fixture on a tower's face: its centre this far out from the tower's centre
 TOWER_TOP = 0.3  # a fixture on top of a tower: its centre this far above the top
 SIDES = ("under", "top", "front", "back")
@@ -65,6 +74,9 @@ SCAFFOLD_SIZES_M = ((8.0, 5.0), (12.0, 7.0), (16.0, 9.0), (20.0, 11.0))  # width
 BAY_M = 2.5  # a scaffold's standards: about this far apart
 LIFT_M = 1.0  # its ledgers: about this far above each other
 SCAFFOLD_DEPTH_M = 1.0  # its two frames: this far apart
+CASE_MAX = 2  # a flight case carries one or two fixtures on its lid
+CASE_TOP = 0.3  # a fixture on a flight case: its centre this far above the lid (as on the floor)
+CASE_SIZES = ((1.0, 0.6, 0.7), (1.2, 0.6, 0.9), (0.6, 0.6, 1.0))  # length × depth × height: as they are sold
 AIMS = ("audience", "down")  # where a truss's heads play (`aim`); none: automatic
 OVER_CROWD_M = 1.0  # a truss this far in front of the stage edge hangs over the crowd: automatic is down
 
@@ -172,6 +184,11 @@ def is_stand(t: dict) -> bool:
     return t.get("type") in STANDS and not t.get("vertical") and not is_loop(t)
 
 
+def is_deco(t: dict) -> bool:
+    """A light stand whose bar is a triangle of deco truss, not a tube."""
+    return is_stand(t) and t.get("bar") == "deco"
+
+
 def stand_feet(t: dict) -> list[tuple[float, float]]:
     """Where a light stand's tripods stand (x, y): under both ends of a bridge, under the middle of a T-bar."""
     if not is_stand(t):
@@ -199,6 +216,35 @@ def stand(
         t["max_kg"] = max_kg
     if max_height:
         t["max_height_m"] = max_height
+    return t
+
+
+def is_case(t: dict) -> bool:
+    """A flight case on the floor, carrying up to two fixtures on its lid."""
+    return t.get("type") == "case" and not t.get("vertical") and not is_loop(t)
+
+
+def case_depth(t: dict) -> float:
+    return float(t.get("depth_m", 0.6))
+
+
+def case_spot(t: dict, u: float, others: list[float] | None = None) -> float:
+    """Where on a flight case's lid a fixture dropped at `u` stands: in the middle when it is alone, at a quarter of
+    the case from an end when it shares it (`others`: where the ones already on it stand; the free side then)."""
+    q = t["length_m"] / 4
+    if not others:
+        return 0.0 if abs(u) < q / 2 else math.copysign(q, u)
+    return -math.copysign(q, others[0]) if abs(others[0]) > 1e-3 else math.copysign(q, u or 1.0)
+
+
+def case(
+    tid: str, x: float, y: float, length: float = 1.0, depth: float = 0.6, height: float = 0.7, rot: float = 0.0
+) -> dict:
+    """A flight case `length` × `depth`, its lid `height` above the floor, its centre at `x`, `y`."""
+    t = {"id": tid, "type": "case", "length_m": round(length, 2), "depth_m": round(depth, 2), "x_m": round(x, 2),
+         "y_m": round(y, 2), "z_m": round(height, 2)}  # fmt: skip
+    if rot:
+        t["rot_deg"] = round(rot, 1)
     return t
 
 
@@ -277,6 +323,41 @@ def screen_wall(trusses: list[dict]) -> dict | None:
     return max(walls, key=lambda t: t["length_m"], default=None)
 
 
+SCREEN_ASPECT = 16 / 9  # an LED wall without its pixels: the picture's own shape
+ASPECT_RANGE = (0.25, 6.0)  # from a tall pillar to a long ribbon
+
+
+def screen_pixels(rig: dict) -> tuple[int, int] | None:
+    """The LED wall's pixels (`screen.pixels`: [width, height], what its processor maps), None when not given."""
+    s = rig.get("screen")
+    px = s.get("pixels") if isinstance(s, dict) else None
+    if isinstance(px, (list, tuple)) and len(px) == 2:
+        try:
+            w, h = int(px[0]), int(px[1])
+        except (TypeError, ValueError):
+            return None
+        if w > 0 and h > 0:
+            return w, h
+    return None
+
+
+def screen_aspect(rig: dict) -> float:
+    """The LED wall's shape, width over height: from its pixels, else 16:9."""
+    px = screen_pixels(rig)
+    return min(ASPECT_RANGE[1], max(ASPECT_RANGE[0], px[0] / px[1])) if px else SCREEN_ASPECT
+
+
+def screen_size(width: float, aspect: float, bottom: float, ceiling: float | None) -> tuple[float, float]:
+    """The wall's width and height (m) for its shape, as every app draws it: as wide as the rule gives, its height
+    from the aspect. One taller than 16:9 stays under the ceiling (narrower then); 16:9 and wider walls as always."""
+    h = width / aspect
+    if aspect < SCREEN_ASPECT and ceiling:
+        room = max(1.0, ceiling - bottom - 0.3)
+        if h > room:
+            h, width = room, room * aspect
+    return width, h
+
+
 def screen_rect(rig: dict, big: bool = True) -> tuple[float, float, float] | None:
     """The LED wall on the rig's scaffold, as the apps draw it, centred on the stage: (half its width, its bottom,
     its top) in metres, or None when it has no scaffold to hang on. `big`: a big rig's wall (Scenery)."""
@@ -285,7 +366,8 @@ def screen_rect(rig: dict, big: bool = True) -> tuple[float, float, float] | Non
     st = rig.get("stage", {})
     sw = min(10.0, float(st.get("width_m", 6.0)) * 0.55) if big else 2.6
     bottom = (1.4 if big else 1.15) + float(st.get("deck_m", 0.0) or 0.0)
-    return sw / 2, bottom, bottom + sw * 9 / 16
+    sw, sh = screen_size(sw, screen_aspect(rig), bottom, None if st.get("outdoor") else st.get("ceiling_m"))
+    return sw / 2, bottom, bottom + sh
 
 
 def ring_arc(t: dict) -> float:
@@ -302,6 +384,8 @@ def light_aim(t: dict) -> str | None:
         return t["aim"]
     if is_scaffold(t):  # a wall: nothing to play behind it
         return "audience"
+    if is_case(t):  # on the floor: plays like the floor heads
+        return None
     if not t.get("vertical") and float(t.get("y_m", 0.0)) >= OVER_CROWD_M:
         return "down"
     return None
@@ -417,6 +501,16 @@ def place(f: dict, t: dict, u: float, width: float, side: str | None = None) -> 
         if not f["rot_deg"]:
             f.pop("rot_deg")
         return f
+    if is_case(t):  # standing on its lid, never off its ends
+        u = max(-L / 2 + 0.1, min(L / 2 - 0.1, u))
+        x, y, z = point(t, u)
+        rot = round(t.get("rot_deg", 0.0), 1)
+        f.update(truss_pos_m=round(u, 3), truss_side="top", mount="stand", x=round(x / width, 4), y_m=round(y, 3),
+                 z_m=round(z + CASE_TOP, 3), rot_deg=rot)  # fmt: skip
+        f.pop("mount_roll_deg", None)
+        if not f["rot_deg"]:
+            f.pop("rot_deg")
+        return f
     if is_loop(t):
         L = normalise(t)["length_m"]
         if is_closed(t):  # round the loop: past one end is the other
@@ -430,7 +524,7 @@ def place(f: dict, t: dict, u: float, width: float, side: str | None = None) -> 
     rot = direction(t, u)
     r = math.radians(rot)
     nx, ny = -math.sin(r), math.cos(r)  # the face towards the audience (on a ring: out of the circle)
-    drop, out = (TUBE_DROP, TUBE_OUT) if is_tube(t) else (HANG_DROP, SIDE_OUT)
+    drop, out = (DECO_DROP, DECO_OUT) if is_deco(t) else (TUBE_DROP, TUBE_OUT) if is_tube(t) else (HANG_DROP, SIDE_OUT)
     if side == "top":
         z += drop
     elif side == "front":

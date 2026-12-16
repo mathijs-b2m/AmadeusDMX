@@ -10,7 +10,9 @@ POST /api/autopatch          assign non-overlapping addresses + stage layout to 
 POST /api/discover           ArtPoll on the network; returns the nodes found
 POST /api/identify           {"fixture": id, "rig": {...}}: light that fixture white for 2 s
 POST /api/test-light         {"fixture": id, "rig": {...}, "on": bool}: keep that fixture lit (≤ 60 s) or stop;
-                             "raw": [v, …] sends those values to its channels instead (the DMX mapper)
+                             "raw": [v, …] sends those values to its channels instead (the DMX mapper);
+                             "point": true / "front" aims a head (check after hanging, calibration); "cells": true
+                             lights a bar's cells red, green, blue, white along it ("order" says which end is red)
 GET  /api/fixture/map?key=…&mode=…   a mode channel by channel, with the library's names and ranges (DMX mapper)
 POST /api/fixture/map        {"key", "mode", "kind", "channels": [{"role", "cell", "value"}]}: save a hand mapping
                              ("wheel": colour wheel slots, "ring": a ring colour channel's, "checked": true from
@@ -19,7 +21,11 @@ GET  /api/fixture/templates?type=spot&channels=9   common layouts to make a fixt
 POST /api/fixture/new        {"manufacturer", "model", "template", "channels", …}: make it in your library
 POST /api/fixture/lens       {"key", "beam_deg", "beam_deg_max"?, "lumens"?}: its lens and light, as the manual says
 POST /api/fixture/gdtf       {"name", "data": base64 .gdtf}: convert a GDTF file into your library (key, mode)
+POST /api/fixture/manual     {"name", "data": base64 PDF or picture, "key", "mode"}: the mode's mapping filled from
+                             the manual's DMX chart, read with AI (your own OpenAI key); nothing saved. Without "key":
+                             a new fixture made from it
 GET  /api/directors          decision models available right now (rules, OpenAI, local Ollama decision models)
+GET  /api/ai-key             {"problem"}: the warning when OpenAI refuses the key, else null
 POST /api/director           {"director": "..."}: switch the decision model (saved in the rig file on its own)
 GET  /api/catalog?q=fuze     search our library + the QLC+, Open Fixture and DMXControl DDF libraries
 GET  /api/catalog/details?key=...   modes and channels of one catalogue entry
@@ -34,12 +40,21 @@ POST /api/scan               raw PLY body (e.g. a Scaniverse export): find the l
 POST /api/scan/redo          {"scan", "flip", "moves"}: again with the audience on the other side / markers moved
 GET  /api/sets               the sets (rigs side by side) and which one is active
 POST /api/sets               {"active": "name"}: edit / default to that set · {"copy": "from", "name": "new"}
+GET  /api/links?set=…       a set's linked lights (the same light in other sets) and their overlaps there
+POST /api/links             {"set","unlink":id} · {"set","from","ids","linked"} · {"join":id|[ids],"sets","truth"}
+GET  /api/links/duplicates  lights copied between sets by hand (same name and model, not linked)
+POST /api/sets/combine      {"base","others","same"?,"preview":true} · {"name",…,"moves"?}: one set of several
 POST /api/rig/add            {"key", "mode", "addresses", "universe"}: add fixtures to the saved rig
 GET  /api/outputs            DMX outputs: the set's, in words, and the USB DMX interfaces plugged in
 GET  /api/devices            your DMX devices (config/devices.json) and the USB DMX interfaces plugged in
 POST /api/devices            {"devices": [...]}: save them (a set maps its universes onto them: "dmx")
 GET  /api/limiter            the brightness limiter: {"level": 0.05..1} (1: off)
 POST /api/limiter            {"level": 0.7}: limit every light to that, in every running engine
+GET  /api/groups             the rig's groups of lights: {"rig", "groups": [{name, heads, cls, ids, lead, max}]}
+POST /api/groups             {"name", "lead"?, "max"?}: one group as the main character, or its ceiling (in the rig)
+GET  /api/main-character     what the show can be built around: {"rig", "current", "choices": [{id, label, kind, ids}]}
+POST /api/main-character     {"choice": "model:<key>" | "group:<name>" | ""}: the rig's one main character
+POST /api/groups/layout      {"rig": <combined dict>}: an editor layout's groups (saved or not), how each formed
 POST /api/import             {"name", "files": [{"name", "data"}]}: build a set and rig from documents (a job)
 GET  /api/import?job=…       how that import is going; its report when done
 GET  /api/underlays?rig=…    the drawings under a rig; /api/underlay/page?file=… one's page (PDF)

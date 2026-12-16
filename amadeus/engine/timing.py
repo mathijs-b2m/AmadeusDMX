@@ -19,8 +19,11 @@ def _decay(times: np.ndarray, strengths: np.ndarray, t: float, tau: float) -> fl
     return best
 
 
+STRIKE = 1.0  # a light asked to shine strikes full, every hit: how hard the music hits picks which lights play and
+# how often, never a dimmer strike (headroom lives in the glow between hits; a group's ceiling is the rig's `max`)
 FLASH_SNAP_S = 0.1  # a big accent this close to a kick flashes with it (further off: no flash)
 MIN_GAP_S = 0.3  # hits closer together than this are held through: a light never flickers faster
+SHORT_HOLD_S, SHORT_RELEASE_S = 0.06, 0.12  # a hard style's hits: short shots, not notes held to the next kick
 NO_KICK_S = 2.0  # no kick for this long (a breakdown): kick-led light holds a steady middle level
 STAB_GAP_S = 0.35  # accent lights: stabs at least this far apart (no flicker)
 STAB_STANDOUT = 1.4  # a stab: a synth note this much stronger than the notes around it…
@@ -31,6 +34,37 @@ RING_HOLD_S, RING_MIN_S = 0.08, 0.15  # a ringing drum (the snare and its reverb
 # its ring (at least this long), and let go before the next hit
 BREAK_MAX_BARS = 8  # a kick break builds over at most this many bars (the ones before the kick returns)
 BREAK_FROM, BREAK_TO = 0.35, 0.85  # kick break: kick-led light holds, building from this level to that
+GRID_SNAP = 0.2  # on the grid (disco, pop): a hit this close to a beat (a share of the beat) plays on it exactly,
+# one further off (a syncopated guitar, a sixteenth of the synth) not at all
+TAK_SECTIONS = ("chorus", "drop")  # where the accent lights always hit the snare; a groove or a verse every other one
+
+
+def on_beats(times: np.ndarray, strengths: np.ndarray, beats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The hits that land on a beat (within GRID_SNAP of it), moved onto it exactly, one per beat (the strongest);
+    the others dropped."""
+    times, strengths = np.asarray(times, float), np.asarray(strengths, np.float32)
+    if len(beats) < 2 or not len(times):
+        return np.zeros(0), np.zeros(0, np.float32)
+    k = np.clip(np.searchsorted(beats, times), 1, len(beats) - 1)
+    near = np.where(times - beats[k - 1] < beats[k] - times, k - 1, k)
+    period = np.diff(beats)[np.clip(near, 0, len(beats) - 2)]
+    ok = np.abs(times - beats[near]) <= GRID_SNAP * period
+    best: dict[int, float] = {}
+    for j, s in zip(near[ok].tolist(), strengths[ok].tolist()):
+        best[j] = max(best.get(j, 0.0), s)
+    idx = np.array(sorted(best), int)
+    return beats[idx].astype(float), np.array([best[j] for j in idx], np.float32)
+
+
+GLOW_CURVE = 4  # how quickly the dimming fades out towards a strike (higher: the glow follows the master further up)
+
+
+def strike_scale(level: float, master: float) -> float:
+    """A light's level under a dimming master (the phrase's intensity, the night's Brightness) that keeps every strike
+    full: the glow between hits and the low layers follow the master, a light at full stays full, and the release
+    from a strike down to the glow is smooth (no step: no blip). master 1: the level as it is."""
+    x = min(max(level, 0.0), 1.0)
+    return master * x + (1.0 - master) * x**GLOW_CURVE
 
 
 def _release(dt: float, level: float, hold: float, release: float) -> float:
@@ -42,41 +76,44 @@ def _release(dt: float, level: float, hold: float, release: float) -> float:
     return 0.0
 
 
-def note_env(times: np.ndarray, strengths: np.ndarray, t: float) -> tuple[float, int]:
-    """A light played like a note on each hit: on at once (to a clear, quantised level), held, then released
-    gently before the next hit. Hits closer than MIN_GAP_S are held through instead of flickering.
+def note_env(
+    times: np.ndarray, strengths: np.ndarray, t: float, hold: float = 0.6, release: float = 0.8
+) -> tuple[float, int]:
+    """A light played like a note on each hit: on at once (full: STRIKE), held, then released
+    gently before the next hit. Hits closer than MIN_GAP_S are held through instead of flickering. `hold` and
+    `release`: at most this long (a hard style's short shots: SHORT_HOLD_S, SHORT_RELEASE_S).
     Returns (level 0..1, index of the hit it plays: -1 before the first)."""
     i = bisect.bisect_right(times, t)
     if i == 0:
         return 0.0, -1
     last = float(times[i - 1])
     gap = float(times[i]) - last if i < len(times) else 0.5
-    level = round((0.6 + 0.4 * min(1.0, float(strengths[i - 1]))) * 5) / 5
+    level = STRIKE
     if gap < MIN_GAP_S:
         return level, i - 1
-    return _release(t - last, level, min(0.4 * gap, 0.6), min(0.5 * gap, 0.8)), i - 1
+    return _release(t - last, level, min(0.4 * gap, hold), min(0.5 * gap, release)), i - 1
 
 
 def stab_env(
     times: np.ndarray, strengths: np.ndarray, t: float, hold: float = STAB_HOLD_S, release: float = STAB_RELEASE_S
 ) -> float:
-    """A stab played on a key: full at once (two levels), held a moment, let go quickly but softly."""
+    """A stab played on a key: full at once, held a moment, let go quickly but softly."""
     i = bisect.bisect_right(times, t)
     if i == 0:
         return 0.0
-    level = 1.0 if float(strengths[i - 1]) >= 0.5 else 0.7
+    level = STRIKE
     return _release(t - float(times[i - 1]), level, hold, release)
 
 
 def ring_env(times: np.ndarray, strengths: np.ndarray, rings: np.ndarray, t: float) -> tuple[float, int]:
-    """A drum that rings (the snare in its reverb), played as a note: on at once to a quantised level, held a
+    """A drum that rings (the snare in its reverb), played as a note: on at once (full), held a
     moment, then released over as long as it rings, let go before the next hit. (level, index of the hit)"""
     i = bisect.bisect_right(times, t)
     if i == 0:
         return 0.0, -1
     last = float(times[i - 1])
     gap = float(times[i]) - last if i < len(times) else 2.0
-    level = round((0.6 + 0.4 * min(1.0, float(strengths[i - 1]))) * 5) / 5
+    level = STRIKE
     if gap < MIN_GAP_S:
         return level, i - 1
     release = min(max(float(rings[i - 1]), RING_MIN_S), 0.85 * gap - RING_HOLD_S)
@@ -189,6 +226,32 @@ class TimingMixin:
             self.accent_family[i] = names[best]
         if out_t:
             self.stab_t, self.stab_s = np.concatenate(out_t), np.concatenate(out_s)
+
+    def _init_on_grid(self, analysis) -> None:
+        """Simple four-on-the-floor music (a style `on_grid`: disco, pop): every hit a light plays lands on a beat.
+        The snare, the accents, the hats and the melody's notes are moved onto the beat they land on (the ones in
+        between are dropped), the snare only on the backbeat (2 and 4): boom-tak. The accent lights hit that snare
+        instead of the guitar's or the synth's notes, now and then: in every chorus and drop, every other groove or
+        verse; elsewhere they keep the kick with the rest."""
+        b = np.asarray(self.beats, float)
+        if len(b) < 2:
+            return
+        t, s = on_beats(self.snare_t, self.snare_s, b)
+        k = np.searchsorted(b, t)
+        downs = np.asarray(analysis.downbeats, int)
+        bar_pos = k - downs[np.clip(np.searchsorted(downs, k, "right") - 1, 0, None)] if len(downs) else k
+        tak = bar_pos % 2 == 1
+        self.snare_t, self.snare_s = t[tak], s[tak]
+        self.acc_t, self.acc_s = on_beats(self.acc_t, self.acc_s, b)
+        self.hat_t, self.hat_s = on_beats(self.hat_t, self.hat_s, b)
+        self.lead_t, self.lead_s = on_beats(self.lead_t, self.lead_s, b)
+        self.synth_t, self.synth_s = on_beats(self.synth_t, self.synth_s, b)
+        keep = np.zeros(len(self.snare_t), bool)
+        for i, d in enumerate(self.plan):
+            if d.section in TAK_SECTIONS or i % 2 == 1:
+                keep |= (self.snare_t >= d.start) & (self.snare_t < d.end)
+            self.accent_family[i] = "snare"
+        self.stab_t, self.stab_s = self.snare_t[keep], self.snare_s[keep]
 
     def _kick_breaks(self) -> list[tuple[float, float, bool]]:
         """Where the kick drops out inside the music: (start, end, kick_returns) on bar lines. After a running

@@ -71,6 +71,7 @@ struct EditorInspector: View {
                 Text("Drag a group or a fixture onto a truss in the stage: a group hangs in a row. Click a group to select it all.")
             }
         }
+        MainCharacterSection(editor: editor)
         SwiftUI.Section("Fixtures by Model") {
             if fixtures.isEmpty {
                 Text("The set has no fixtures yet.").foregroundStyle(.secondary)
@@ -86,12 +87,17 @@ struct EditorInspector: View {
             Toggle("Outdoor", isOn: Binding(get: { editor.doc.stage.outdoor }, set: { v in editor.updateStage { $0.outdoor = v } }))
                 .help("An open-air stage: no ceiling, so the director uses the sky far more (beams up into the night). Indoors the ceiling is kept clear.")
             if !editor.doc.stage.outdoor {
-                ValueSlider(title: "Ceiling", value: stageBinding(\.ceilingM), range: 2.5...20, step: 0.5)
+                ValueSlider(title: "Ceiling", value: stageBinding(\.ceilingM), range: 2.5...20, step: 0.1)
             }
-            ValueSlider(title: "Room depth", value: stageBinding(\.roomDepthM), range: 3...60, step: 1)
+            ValueSlider(title: "Room depth", value: stageBinding(\.roomDepthM), range: 3...60, step: 0.1)
+                .help("From the stage's front edge to the far wall")
+            ValueSlider(title: "Behind the stage", value: Binding(get: { editor.roomBack }, set: { v in
+                editor.updateStage("Change Back Wall") { $0.roomBackM = v }
+            }), range: 2...40, step: 0.1)
+            .help("From the stage's front edge back to the room's back wall. The room's whole length is this plus the room depth. Left alone, the wall stands 1.5 m behind the rig")
             ValueSlider(title: "Room width", value: Binding(get: { editor.doc.stage.roomWidth }, set: { v in
                 editor.updateStage("Change Room Width") { $0.roomWidthM = v }
-            }), range: editor.doc.width...max(80, editor.doc.width), step: 1)
+            }), range: editor.doc.width...max(80, editor.doc.width), step: 0.1)
             .help("The hall's width, wall to wall: beams end on its side walls and the haze fills it. The stage stands in its middle")
             ValueSlider(title: "Stage height", value: Binding(get: { editor.doc.stage.deckM }, set: { editor.setStageHeight($0) }),
                         range: 0...3, step: 0.1)
@@ -101,7 +107,36 @@ struct EditorInspector: View {
                                                           set: { v in editor.updateStage("Change Stage") { $0.deckScaffold = v } }))
                     .help("Open tube under the stage instead of a solid front")
             }
+            Toggle("DJ on the floor", isOn: Binding(get: { editor.doc.stage.djFloor },
+                                                    set: { v in editor.updateStage("Change DJ Booth") { $0.djFloor = v } }))
+                .help("The DJ stands on the floor at a lower console, no riser (on a raised stage: on the stage). Only how it is drawn")
+            ValueSlider(title: "DJ from the stage front", value: Binding(get: { -(editor.doc.stage.djYM ?? -1.3) }, set: { v in
+                editor.updateStage("Move DJ Booth") { $0.djYM = -v }
+            }), range: 0...8, step: 0.1)
+                .help("How far behind the stage's front edge the front of the DJ's booth stands. Left alone, it follows the stage and the rig")
+            Toggle("Beams towards a camera", isOn: Binding(get: { editor.doc.stage.cameraXM != nil }, set: { on in
+                editor.updateStage("Change Camera") { s in
+                    s.cameraXM = on ? s.widthM / 2 : nil; s.cameraYM = on ? s.roomDepthM * 0.7 : nil
+                    s.cameraZM = on ? 1.6 : nil; s.cameraShare = nil
+                }
+            }))
+                .help("For filming: most heads play towards the camera, wherever the show aims the rest")
+            if editor.doc.stage.cameraXM != nil {
+                ValueSlider(title: "Camera across", value: Binding(get: { editor.doc.stage.cameraXM ?? 0 }, set: { v in
+                    editor.updateStage("Move Camera") { $0.cameraXM = v }
+                }), range: -10...(editor.doc.stage.widthM + 10), step: 0.1)
+                ValueSlider(title: "Camera from the stage front", value: Binding(get: { editor.doc.stage.cameraYM ?? 0 }, set: { v in
+                    editor.updateStage("Move Camera") { $0.cameraYM = v }
+                }), range: 0...max(3, editor.doc.stage.roomDepthM), step: 0.1)
+                ValueSlider(title: "Camera height", value: Binding(get: { editor.doc.stage.cameraZM ?? 1.6 }, set: { v in
+                    editor.updateStage("Move Camera") { $0.cameraZM = v }
+                }), range: 0.2...max(3, editor.doc.stage.ceilingM), step: 0.1)
+                ValueSlider(title: "Heads on the camera", value: Binding(get: { (editor.doc.stage.cameraShare ?? 0.7) * 100 }, set: { v in
+                    editor.updateStage("Change Camera") { $0.cameraShare = v / 100 }
+                }), range: 10...100, step: 5, unit: "%")
+            }
             Toggle("LED wall behind the DJ", isOn: Binding(get: { editor.doc.hasScreen }, set: { editor.setScreen($0) }))
+            if editor.doc.hasScreen { ScreenPixelsRow(editor: editor) }
             if !editor.doc.stage.outdoor {
                 Toggle("Beams stay off the ceiling", isOn: Binding(get: { editor.doc.stage.ceilingGuard },
                                                                    set: { v in editor.updateStage { $0.ceilingGuard = v } }))
@@ -118,10 +153,10 @@ struct EditorInspector: View {
             ForEach(editor.doc.trusses) { t in
                 Button { editor.selection = .truss(t.id) } label: {
                     HStack {
-                        Image(systemName: t.vertical ? "building.columns" : t.isRing ? "circle" : t.isCarre ? "square" : t.isScaffold ? "squareshape.split.3x3" : "square.split.bottomrightquarter")
+                        Image(systemName: t.vertical ? "building.columns" : t.isRing ? "circle" : t.isCarre ? "square" : t.isScaffold ? "squareshape.split.3x3" : t.isCase ? "shippingbox" : "square.split.bottomrightquarter")
                         Text(t.id)
                         Spacer()
-                        Text("\(t.isRing ? ringName(t) : t.isCarre ? carreName(t) : t.isScaffold ? scaffoldName(t) : "\(t.lengthM.formatted()) m") · \(fixtures.filter { $0.truss == t.id }.count) fixtures")
+                        Text("\(t.isRing ? ringName(t) : t.isCarre ? carreName(t) : t.isScaffold ? scaffoldName(t) : t.isCase ? caseName(t) : "\(t.lengthM.formatted()) m") · \(fixtures.filter { $0.truss == t.id }.count) fixtures")
                             .foregroundStyle(.secondary).font(.caption)
                     }
                 }
@@ -188,7 +223,7 @@ private struct ModelGroupRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: FixtureIcon.symbol(def?.kind)).foregroundStyle(.tint).frame(width: 20)
+                Image(systemName: FixtureIcon.symbol(def?.iconLook)).foregroundStyle(.tint).frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(fixtures.count)× \(def?.name ?? key)").lineLimit(1)
                     Text(waiting.isEmpty ? "all mounted" : "\(waiting.count) waiting")
@@ -201,7 +236,7 @@ private struct ModelGroupRow: View {
             .contentShape(.rect)
             .onTapGesture { editor.select(fixtures: fixtures.map(\.id)) }
             .draggable(RigEditorModel.payload(dragIDs)) {
-                Label("\(dragIDs.count)× \(def?.model ?? key)", systemImage: FixtureIcon.symbol(def?.kind))
+                Label("\(dragIDs.count)× \(def?.model ?? key)", systemImage: FixtureIcon.symbol(def?.iconLook))
                     .padding(8).background(.regularMaterial, in: .capsule)
             }
         }
@@ -256,6 +291,10 @@ private struct MultiFixtureInspector: View {
         if !heads.isEmpty {
             HeadGroupSection(editor: editor, ids: Set(heads.map(\.id)))
         }
+        let bars = fixtures.filter { !$0.waiting && editor.definition($0.key)?.kind == "moving_bar" }
+        if !bars.isEmpty {
+            BarRowSection(editor: editor, ids: Set(bars.map(\.id)))
+        }
         SwiftUI.Section {
             Button("Auto-Mount These", systemImage: "wand.and.stars") { Task { await editor.autoMount(model, ids: Array(ids)) } }
             Button("Rotate 90°", systemImage: "rotate.right") { editor.rotateSelection(by: 90) }
@@ -270,17 +309,39 @@ struct HeadGroupSection: View {
     let editor: RigEditorModel
     let ids: Set<String>
     @State private var draft = ""
+    @State private var draftFor: Set<String> = []  // the heads the name being typed is for
+    @FocusState private var typing: Bool
+
+    /// The group these heads share ("" automatic), nil when they differ.
+    private func shared(_ ids: Set<String>) -> String? {
+        let names = Set(ids.map { editor.doc.group($0) ?? "" })
+        return names.count == 1 ? names.first! : nil
+    }
+
+    /// What was typed, into the heads it was typed for: on Return, and also when the field is left or another
+    /// fixture is picked (a name typed without Return was lost before). A blank over mixed groups changes nothing.
+    private func commit() {
+        let typed = draft.trimmingCharacters(in: .whitespaces)
+        let now = shared(draftFor)
+        guard !draftFor.isEmpty, typed != (now ?? ""), !(now == nil && typed.isEmpty) else { return }
+        editor.setGroup(draftFor, typed)
+    }
+
+    private func load() {
+        draftFor = ids
+        draft = shared(ids) ?? ""
+    }
 
     var body: some View {
-        let names = Set(ids.map { editor.doc.group($0) ?? "" })
-        let current = names.count == 1 ? names.first! : nil
+        let current = shared(ids)
         SwiftUI.Section {
             LabeledContent("Group") {
                 HStack(spacing: 4) {
                     TextField("Group", text: $draft, prompt: Text(current == nil ? "Mixed" : "Automatic"))
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
-                        .onSubmit { editor.setGroup(ids, draft) }
+                        .focused($typing)
+                        .onSubmit { commit() }
                     Menu {
                         Button("Automatic") { editor.setGroup(ids, nil) }
                         let groups = editor.doc.groupNames
@@ -295,9 +356,11 @@ struct HeadGroupSection: View {
                     .help("Put them in a group already on this rig, or back to Automatic")
                 }
             }
-            .onAppear { draft = current ?? "" }
-            .onChange(of: current) { _, v in draft = v ?? "" }
-            .onChange(of: ids) { draft = current ?? "" }
+            .onAppear { load() }
+            .onDisappear { commit() }
+            .onChange(of: typing) { was, now in if was && !now { commit() } }
+            .onChange(of: current) { _, v in if !typing { draft = v ?? "" } }
+            .onChange(of: ids) { commit(); load() }
             if let current, !current.isEmpty {
                 let count = editor.doc.fixtures.filter { !$0.waiting && editor.doc.group($0.id) == current }.count
                 LabeledContent("Heads in it", value: "\(count)")
@@ -308,6 +371,35 @@ struct HeadGroupSection: View {
             Text("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each "
                  + "other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. "
                  + "Type a name to group heads that don't stand in a line, such as a scattered floor.")
+        }
+    }
+}
+
+/// Where the row of the selected tilting bars points (amadeus/engine/barrow.py). The show plays the bars standing
+/// side by side as one row, so the choice goes to the whole row.
+struct BarRowSection: View {
+    let editor: RigEditorModel
+    let ids: Set<String>
+
+    var body: some View {
+        let row = editor.doc.barRow(ids)
+        let aims = Set(row.map { editor.doc.barAim($0) ?? "" })
+        SwiftUI.Section {
+            Picker("Points", selection: Binding(get: { aims.count == 1 ? aims.first! : "mixed" },
+                                                set: { v in if v != "mixed" { editor.setBarAim(ids, v) } })) {
+                if aims.count > 1 { Text("Mixed").tag("mixed") }
+                Text("Automatic").tag("")
+                Text("Into the room").tag("audience")
+                Text("Up over the stage").tag("up")
+            }
+            .help("Where this row of bars plays. Automatic: into the room when the DJ stands on the floor behind it, else up")
+            LabeledContent("Bars in the row", value: "\(row.count)")
+        } header: {
+            Text("Row of Bars")
+        } footer: {
+            Text("Tilting bars side by side are one row to the show: tilt figures bar by bar, and the kick as one line "
+                 + "of light along all their cells. Into the room: low over the floor towards the audience, where haze "
+                 + "shows every beam. Up over the stage: atmosphere above and towards the performers.")
         }
     }
 }
@@ -331,6 +423,11 @@ func scaffoldName(_ t: Truss) -> String { "\(t.lengthM.formatted()) × \(t.zM.fo
 /// "3 × 3 m".
 func carreName(_ t: Truss) -> String { "\(t.carreWidth.formatted()) × \(t.carreDepth.formatted()) m" }
 
+/// "1 × 0.6 m, lid at 0.7 m".
+func caseName(_ t: Truss) -> String {
+    "\(t.lengthM.formatted()) × \(t.caseDepth.formatted()) m, lid at \(t.zM.formatted(.number.precision(.fractionLength(0...2)))) m"
+}
+
 /// "Ø 4 m circle" / "Ø 6 m half circle".
 func ringName(_ t: Truss) -> String {
     let d = (t.diameterM ?? 4).formatted()
@@ -346,13 +443,14 @@ struct TrussInspector: View {
         SwiftUI.Section {
             HStack {
                 Image(systemName: truss.vertical ? "building.columns" : truss.isRing ? "circle" : truss.isCarre ? "square" : truss.isScaffold ? "squareshape.split.3x3"
-                      : truss.isStand ? "lamp.floor" : "square.split.bottomrightquarter")
+                      : truss.isStand ? "lamp.floor" : truss.isCase ? "shippingbox" : "square.split.bottomrightquarter")
                     .font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text(truss.id).font(.headline)
                     Text(truss.vertical ? "Tower, box truss 30 cm" : truss.isRing ? "Round truss, \(ringName(truss))"
                          : truss.isCarre ? "Carré \(carreName(truss)), on four legs"
                          : truss.isScaffold ? "Scaffold \(scaffoldName(truss)), \(truss.scaffoldBays) bays, \(truss.scaffoldLifts) lifts"
+                         : truss.isCase ? "Flight case \(caseName(truss))"
                          : truss.type == "tbar" ? "T-bar stand, on one tripod" : truss.isStand ? "Light bridge, on two tripods"
                          : "Box truss (quatro), 30 cm").font(.caption).foregroundStyle(.secondary)
                 }
@@ -366,6 +464,10 @@ struct TrussInspector: View {
             }
             if truss.isScaffold {
                 Text("A wall of tube, standing on the floor. Drag fixtures up and down it: they clamp to its ledgers, and the LED wall hangs on its front.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if truss.isCase {
+                Text("A road case on the floor as a riser: one or two fixtures stand on its lid, one in the middle or two side by side.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if truss.isCarre {
@@ -427,6 +529,15 @@ struct TrussInspector: View {
                 }), in: 0.5...3, step: 0.25) {
                     LabeledContent("Lift", value: metres(truss.liftM ?? 1))
                 }
+            } else if truss.isCase {
+                Stepper(value: binding(\.lengthM), in: 0.4...2.5, step: 0.1) {
+                    LabeledContent("Length", value: metres(truss.lengthM))
+                }
+                Stepper(value: Binding(get: { truss.caseDepth }, set: { v in
+                    editor.updateTruss(truss.id, "Change Depth") { $0.depthM = v }
+                }), in: 0.3...1.5, step: 0.1) {
+                    LabeledContent("Depth", value: metres(truss.caseDepth))
+                }
             } else {
             Stepper(value: binding(\.lengthM), in: 0.5...20, step: 0.5) {
                 LabeledContent("Length", value: metres(truss.lengthM))
@@ -436,14 +547,25 @@ struct TrussInspector: View {
             ValueSlider(title: "Depth (y)", value: binding(\.yM), range: -14...4, step: 0.25)
             if !truss.vertical {
                 if !truss.isScaffold {
-                ValueSlider(title: "Height", value: binding(\.zM), range: truss.isStand
+                ValueSlider(title: truss.isCase ? "Lid height" : "Height", value: binding(\.zM), range: truss.isCase ? 0.3...1.8 : truss.isStand
                             ? (truss.minHeightM ?? 1)...max((truss.minHeightM ?? 1) + 0.1, truss.maxHeightM ?? 4)
-                            : 0.5...max(2, editor.doc.stage.ceilingM), step: truss.isStand ? 0.05 : 0.1)
+                            : 0.5...max(2, editor.doc.stage.ceilingM), step: truss.isStand || truss.isCase ? 0.05 : 0.1)
                 }
                 ValueSlider(title: "Rotation", value: binding(\.rotDeg), range: -180...180, step: 15, unit: "°")
             }
         }
-        if !truss.vertical {
+        if truss.isStand {
+            SwiftUI.Section("Bar") {
+                Picker("Bar", selection: Binding(get: { truss.bar ?? "" }, set: { v in
+                    editor.updateTruss(truss.id, "Change Bar") { $0.bar = v.isEmpty ? nil : v }
+                })) {
+                    Text("Tube").tag("")
+                    Text("Deco truss (triangle)").tag("deco")
+                }
+                .help("What the stand carries: a plain tube, or a triangle of deco truss")
+            }
+        }
+        if !truss.vertical && !truss.isCase {
             SwiftUI.Section("Lights") {
                 Picker("Aim", selection: Binding(get: { truss.aim ?? "" }, set: { v in
                     editor.updateTruss(truss.id, "Change Aim") { $0.aim = v.isEmpty ? nil : v }
@@ -486,7 +608,7 @@ struct FixtureInspector: View {
         let truss = editor.doc.trusses.first { $0.id == fixture.truss }
         SwiftUI.Section {
             HStack {
-                Image(systemName: icon(def?.kind)).font(.title2).foregroundStyle(.tint)
+                Image(systemName: icon(def?.iconLook)).font(.title2).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text(fixture.id).font(.headline)
                     Text(def?.name ?? fixture.key).font(.caption).foregroundStyle(.secondary)
@@ -594,6 +716,9 @@ struct FixtureInspector: View {
         if def?.isMoving == true && !fixture.waiting {
             HeadGroupSection(editor: editor, ids: [fixture.id])
         }
+        if def?.kind == "moving_bar" && !fixture.waiting {
+            BarRowSection(editor: editor, ids: [fixture.id])
+        }
         SwiftUI.Section {
             if fixture.waiting {
                 Label("Waiting in front of the stage: drag it onto a truss, or Auto-Mount.", systemImage: "hourglass")
@@ -629,8 +754,14 @@ struct FixtureInspector: View {
     private func icon(_ kind: String?) -> String { FixtureIcon.symbol(kind) }
 }
 
+extension EnvironmentValues {
+    /// A slider pressed (true) or let go (false): the rig editor makes the changes in between one undo step.
+    @Entry var sliderEditing: (Bool) -> Void = { _ in }
+}
+
 /// A labelled slider with its value; snaps to `step`.
 struct ValueSlider: View {
+    @Environment(\.sliderEditing) private var editing
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -641,10 +772,93 @@ struct ValueSlider: View {
         LabeledContent(title) {
             HStack {
                 Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) },
-                                      set: { value = ($0 / step).rounded() * step }), in: range)
+                                      set: { value = ($0 / step).rounded() * step }), in: range, onEditingChanged: editing)
                 Text(unit == "°" ? "\(Int(value.rounded()))°" : String(format: "%.2f%@", value, unit))
                     .monospacedDigit().foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
             }
         }
+    }
+}
+
+/// The LED wall's resolution, as its processor maps it: it sets the wall's shape (and the animations' layout).
+/// Typed in pixels, or worked out from its panels.
+private struct ScreenPixelsRow: View {
+    let editor: RigEditorModel
+    @State private var cols = 6
+    @State private var rows = 3
+    @State private var panel = 128
+
+    var body: some View {
+        let px = editor.doc.screenPixels
+        LabeledContent("LED wall pixels") {
+            HStack(spacing: 4) {
+                TextField("Width", value: Binding(get: { px?.w }, set: { w in
+                    editor.setScreenPixels(w.map { (max(1, $0), px?.h ?? max(1, $0 * 9 / 16)) })
+                }), format: .number.grouping(.never), prompt: Text("W"))
+                .frame(width: 56)
+                Text("×").foregroundStyle(.secondary)
+                TextField("Height", value: Binding(get: { px?.h }, set: { h in
+                    editor.setScreenPixels(h.map { (px?.w ?? max(1, $0 * 16 / 9), max(1, $0)) })
+                }), format: .number.grouping(.never), prompt: Text("H"))
+                .frame(width: 56)
+                Menu {
+                    Stepper("\(cols) panels across", value: $cols, in: 1...64)
+                    Stepper("\(rows) panels high", value: $rows, in: 1...64)
+                    Picker("Panel", selection: $panel) {
+                        ForEach([64, 96, 104, 112, 128, 144, 160, 168, 176, 192, 208, 256], id: \.self) { Text("\($0) px").tag($0) }
+                    }
+                    Button("Set \(cols * panel) × \(rows * panel)") {
+                        editor.setScreenPixels((cols * panel, rows * panel), panel: panel)
+                    }
+                } label: { Image(systemName: "square.grid.3x2") }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("From its panels: how many across and high, and one panel's pixels")
+            }
+        }
+        .help(px == nil ? "Not given: the wall is 16:9. Its pixels give it its shape, and the LED Wall Output and the hang sheet use them."
+                        : "The wall's resolution as its LED processor maps it: its shape follows")
+        .onAppear { if let p = editor.screenPanelPx { panel = p } }
+    }
+}
+
+/// The rig's one main character (amadeus/rig/group_settings.py): the heads of one model, or a group named by hand.
+struct MainCharacterSection: View {
+    @Environment(AppModel.self) private var model
+    let editor: RigEditorModel
+
+    private static let footer = "The heads the show is built around on this rig: the calm parts are theirs, they lead build-ups and grooves, carry the melody, and when one group takes the front in a drop it is them. Nothing else is dimmed for them: set how bright each group is with Groups in the toolbar. From the next track."
+
+    private func row(_ c: MainChoice) -> some View {
+        Text("\(c.label) (\(c.ids.count))").tag(c.id)
+    }
+
+    var body: some View {
+        let models = editor.mainChoices.filter { $0.kind == "model" }
+        let named = editor.mainChoices.filter { $0.kind != "model" }
+        let chosen = editor.mainChoices.first { $0.id == editor.mainCurrent }
+        let pick = Binding<String>(get: { editor.mainCurrent }, set: { v in Task { await editor.setMain(model, v) } })
+        SwiftUI.Section {
+            Picker("Show built around", selection: pick) {
+                Text("Nobody: every group alike").tag("")
+                if !models.isEmpty {
+                    SwiftUI.Section("Heads of one model") { ForEach(models) { row($0) } }
+                }
+                if !named.isEmpty {
+                    SwiftUI.Section("A group you named") { ForEach(named) { row($0) } }
+                }
+            }
+            if let chosen {
+                Button("Select These \(chosen.ids.count) on the Stage", systemImage: "scope") {
+                    editor.select(fixtures: chosen.ids)
+                }
+                .buttonStyle(.link)
+            }
+        } header: {
+            Text("Main Character")
+        } footer: {
+            Text(Self.footer)
+        }
+        .task(id: editor.rigName + "|" + editor.setName) { await editor.loadMain(model) }
     }
 }

@@ -140,6 +140,9 @@ def build(draft: Draft, choices: dict[int, Choice], name: str) -> tuple[dict, di
         W = max(6.0, math.ceil((max(on_stage) - min(on_stage) + 2.0) * 2) / 2) if on_stage else 8.0
         mid = (max(on_stage) + min(on_stage)) / 2 if on_stage else 0.0
     trusses, places = [], {}
+    for u in draft.underlays:  # the drawings' points across the stage, now that its width and middle are known
+        if "a_s" in u:
+            u["a_m"], u["b_m"] = ([round(u[k][0] - mid + W / 2, 4), u[k][1]] for k in ("a_s", "b_s"))
 
     def xyz(it: Item) -> tuple[float, float, float]:
         return it.pos[0] - mid + W / 2, it.pos[1], it.pos[2]

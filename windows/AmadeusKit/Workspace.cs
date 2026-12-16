@@ -7,6 +7,7 @@
 // %LOCALAPPDATA%\Amadeus DMX, so an update of the app never touches it).
 using System.Diagnostics;
 using System.Reflection;
+using static AmadeusKit.Strings;
 
 namespace AmadeusKit;
 
@@ -281,7 +282,34 @@ public sealed partial record Workspace
         else
             return null;
         var rigDoc = ReadObject(RigURL(rig)) ?? [];
-        return JSONValue.ToJson(RigDocument.Compose(setDoc, rigDoc, set));
+        var out_ = RigDocument.Compose(setDoc, rigDoc, set);
+        // when it was read (ns): saved back, a linked light changed in another set since then keeps that change
+        out_["_loaded"] = LoadedStamp();
+        return JSONValue.ToJson(out_);
+    }
+
+    /// Now, in ns since 1970 (to the µs, as the Mac writes it): the `_loaded` stamp of a composed set.
+    public static double LoadedStamp() => Math.Round((DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10.0) * 1000;
+
+    /// The same light in another set (amadeus/rig/links.py).
+    public readonly record struct LinkedCopy(string Set, string Id);
+
+    /// For each linked fixture of the set (by id): the other sets it is in.
+    public IReadOnlyDictionary<string, IReadOnlyList<LinkedCopy>> LinkedWith(string set)
+    {
+        if (LoadSet(set) is not { } mine) return new Dictionary<string, IReadOnlyList<LinkedCopy>>();
+        var byLink = new Dictionary<string, string>();
+        foreach (var f in mine.Fixtures) if (f.Link is { } l) byLink.TryAdd(l, f.Id);
+        var out_ = new Dictionary<string, List<LinkedCopy>>();
+        if (byLink.Count > 0)
+            foreach (var other in SetNames().Where(o => o != set))
+                foreach (var f in LoadSet(other)?.Fixtures ?? [])
+                    if (f.Link is { } l && byLink.TryGetValue(l, out var id))
+                    {
+                        if (!out_.TryGetValue(id, out var list)) out_[id] = list = [];
+                        list.Add(new LinkedCopy(other, f.Id));
+                    }
+        return out_.ToDictionary(p => p.Key, p => (IReadOnlyList<LinkedCopy>)p.Value);
     }
 
     /// Which of the set's fixtures have a place on the rig: (mounted, all).
@@ -357,12 +385,15 @@ public sealed record RigFile
         public double? X { get; init; }
         public double? YM { get; init; }
         public double? ZM { get; init; }
+        /// The same physical light in other sets (amadeus/rig/links.py): every fixture with this link is it.
+        public string? Link { get; init; }
 
         public static Fixture From(System.Text.Json.JsonElement c) => new()
         {
             Id = J.Req(c, "id", J.String), FixtureKey = J.Req(c, "fixture", J.String), Mode = J.Ref(c, "mode", J.String),
             Universe = J.Val(c, "universe", J.Int), Address = J.Val(c, "address", J.Int), Mount = J.Ref(c, "mount", J.String),
             X = J.Val(c, "x", J.Double), YM = J.Val(c, "y_m", J.Double), ZM = J.Val(c, "z_m", J.Double),
+            Link = J.Ref(c, "link", J.String),
         };
 
         /// "beamz/fuze75b-beam" → "fuze75b-beam"
@@ -414,7 +445,7 @@ public sealed record RigFile
         {
             if (Dmx is null) return LegacyOutputText;
             var devs = MappedDevices;
-            return devs.Count == 0 ? "Visualiser only" : "→ " + string.Join(", ", devs);
+            return devs.Count == 0 ? L("Visualiser only") : "→ " + string.Join(", ", devs);
         }
     }
 
@@ -431,7 +462,7 @@ public sealed record RigFile
             };
             return string.Join(" + ", specs.Select(s => (s.GetValueOrDefault("type")?.String ?? "artnet") switch
             {
-                "sacn" => $"sACN → {s.GetValueOrDefault("ip")?.String ?? "multicast"}",
+                "sacn" => $"sACN → {s.GetValueOrDefault("ip")?.String ?? L("multicast")}",
                 "enttec_pro" => $"USB ENTTEC Pro → {(s.GetValueOrDefault("port")?.String is { } p ? (p == "auto" ? "auto" : LastPathComponent(p)) : "auto")}",
                 _ => $"Art-Net → {s.GetValueOrDefault("ip")?.String ?? Artnet?.Ip ?? "127.0.0.1"}",
             }));
@@ -533,11 +564,11 @@ public sealed record RigSummary
     {
         get
         {
-            var parts = new List<string> { $"{Format.Number(WidthM)} m wide" };
-            if (Trusses > 0) parts.Add($"{Trusses} truss{(Trusses == 1 ? "" : "es")}");
-            if (Towers > 0) parts.Add($"{Towers} tower{(Towers == 1 ? "" : "s")}");
-            if (Trusses + Towers == 0) parts.Add("floor and stands");
-            if (HasScreen) parts.Add("LED wall");
+            var parts = new List<string> { L("{0} m wide", Strings.Number(Math.Round(WidthM, 3), "0.###")) };
+            if (Trusses > 0) parts.Add(Trusses == 1 ? L("1 truss") : L("{0} trusses", Trusses));
+            if (Towers > 0) parts.Add(Towers == 1 ? L("1 tower") : L("{0} towers", Towers));
+            if (Trusses + Towers == 0) parts.Add(L("floor and stands"));
+            if (HasScreen) parts.Add(L("LED wall"));
             return string.Join(" · ", parts);
         }
     }
@@ -576,7 +607,7 @@ public sealed partial record Workspace
     }
 
     /// The set on the rig as the visualiser would place it (the same rules as amadeus/fixtures.py + geometry.py).
-    public (IReadOnlyList<FixtureInfo> Fixtures, Stage Stage, bool Screen, IReadOnlyList<Truss> Trusses)? Preview(string rig, string set)
+    public (IReadOnlyList<FixtureInfo> Fixtures, Stage Stage, bool Screen, double ScreenAspect, IReadOnlyList<Truss> Trusses)? Preview(string rig, string set)
     {
         if (Document(rig, set) is not { } doc) return null;
         var defs = new Dictionary<string, FixtureDefinition?>();
@@ -585,6 +616,6 @@ public sealed partial record Workspace
             if (!defs.TryGetValue(key, out var d)) defs[key] = d = Definition(key);
             return d;
         });
-        return (els, doc.Stage, doc.HasScreen, doc.Trusses);
+        return (els, doc.Stage, doc.HasScreen, doc.ScreenAspect, doc.Trusses);
     }
 }

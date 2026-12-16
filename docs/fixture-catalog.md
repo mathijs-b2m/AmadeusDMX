@@ -38,7 +38,9 @@ safety rules below.
 
 Driven channels get their role (dimmer, colours, pan/tilt with fine, colour wheel, gobo and its rotation,
 prism, frost, zoom). Every other channel gets a value that keeps the fixture quiet: shutter open, no programs, no
-macros. OFL 16-bit channels are scaled to bytes, and an OFL alias follows the fixture it points to.
+macros. A shutter or strobe channel also keeps its steady strobe (`strobe_range`, with `strobe_hz` when the source
+gives the speeds): the show strobes the fixture on it. A fixture added earlier gets these from the catalogue; one
+without a known strobe range flashes on its dimmer. OFL 16-bit channels are scaled to bytes, and an OFL alias follows the fixture it points to.
 Moving heads get an estimated speed (measure it), brightness comes from the lumens or else the power.
 
 ### Gobos and zoom
@@ -95,6 +97,9 @@ sweeps slowly from 0 to 255 while the others keep the light on and the head in t
 the fixture does (turns, tilts, gets brighter, red, colours change, gobos change, strobes, starts programs,
 nothing). A held channel is then set where the light is on and steady. On a colour wheel you show each
 colour and name it, and put its values right. Finishing the check saves the fixture as checked.
+It runs on the fixture selected on the Set page (or the first patched one of that model), and the mapper's
+**On** picker names it and switches to any other of that model and mode. What is found is for the model: every
+one of it plays by it.
 
 ### Fixtures without a brand: New Fixture
 
@@ -119,6 +124,59 @@ its channels have to be mapped by hand (`"laser"` in the fixture file, like
 On some lasers, DMX 0 on the mode channel means *sound active* and nothing on that channel switches it off
 (six in the QLC+ library, e.g. the beamZ LS-3DRG). DMX can't keep those dark: they carry a `"warning"`,
 shown when you add one and when a show loads it. Power such a laser from a switch you control.
+
+### Party lasers: off until you choose them
+
+A cheap effect light often has laser dots built in next to its LEDs (a "4-in-1" magic ball, a derby with a
+red/green laser): one or two plain 0–255 laser channels and no scan safety, masking plate or aim the show
+controls. Such a channel is **held at 0**: **Add from Manual** and **Import Manual** hold any channel whose
+name says laser at 0, whatever the AI took it for, and the check has an answer for it (*A laser*). To let
+the show use it, give it the mapper's **Laser** role. The show then lights it, fully on, for a whole drop
+(intensity 2 or more) and in the song's heaviest phrases (the blinders' moments), and keeps it off
+everywhere else (`amadeus/engine/party_lasers.py`). It never lights with the rig's eye safety on, with the
+master down, or in a timecode show for calm music. The 3D stage (Mac, Windows and the web visualiser) draws
+its dots while it is lit, in the colours its channels' names give (red, green…), turning slowly: from a fixture
+hung on a truss down over the floor in front, else where the fixture shines. Such an effect light (a laser among
+its channels, or a name like magic ball, derby, moonflower or 4-in-1) is drawn as a box with a dome lens, LED windows
+and laser holes, not as a par can; and any par hung from a truss or bar shines down over the floor in front unless
+it has its own `aim` (one on the floor shines up, as an uplighter). The mapper marks every laser channel, and in orange,
+at the top as well, one that lights: a party laser goes wherever the fixture points, so aim it above the
+audience's heads.
+
+### Several lights in one: GigBARs, party bars, FX bars
+
+A GigBAR, a party bar or an "FX bar" is several lights on one DMX address: pars, derbies, a strobe, a laser, sometimes
+two small moving heads. Nothing is programmed per model. The libraries name each channel after the light it belongs
+to ("Par 1 Red", "Derby 2 Color", "Laser Strobe", "Mover 1 Pan", "Right Par: Blue"), and the converters read the lights
+from those names (`amadeus/library/parts.py`). A mode with two or more kinds of light gets `parts` in its definition:
+each light's name, kind (`par`, `effect`, `strobe`, `laser`, `moving_head`), channels and place along the bar.
+
+You add and patch it as one fixture. When a show loads, it plays as one fixture per light on the same address, each
+writing only its own channels. The pars play as pars, the derbies as effect lights (their colour macro is their colour
+wheel and its blackout their dark; they turn slowly), the strobe as a strobe and the moving heads as moving heads, each
+grouped with the same light on your other bars. The laser stays dark, as every converted laser does. A shutter whose
+first range is "Dimmer 0–100%" is that light's dimmer; a UV emitter on its own dimmer stays dark. The visualisers draw
+each light along the bar and pick and light them as one fixture. The light test, Identify, the DMX mapper and the
+calibrations still work on the whole fixture.
+
+A bar of like cells ("Red 1" … "Red 8", or "Par 1" … "Par 4" and nothing else) keeps its cells, as before. A mode whose
+channels don't say whose they are (a 3-channel auto mode) stays one fixture. An Open Fixture Library file that calls a
+fixture a laser among other lights plays its other lights only in modes that split; its laser, its program channels
+and every mode that doesn't split are held at the laser's off values.
+
+The DMXControl library keeps a few bars as sub-devices, one file per light that DMXControl users add to the bar by
+hand ("52 channel (01 PAR 1-2)", "… (02 DERBY 1-2)", …, or "Startadresse vom Control + 2"). Those are joined into
+the one mode they make, its lights split as above (Chauvet GigBAR move + ILS, Eurolite LED KLS-120 FX) or, when they're
+all alike, the bar's cells (Eurolite LED KLS-3002 Next). A set made with one of the old sub-device modes plays the
+joined mode.
+
+A bar whose channels only number their lights ("X1 Axis", "Red 1", "Dimming 1": nothing names a head) is split by
+saying its lights. **Add from Manual** and the mapper's **Import Manual** ask the AI for them: the mode's lights (a
+name and a kind each) and, per channel, the light it belongs to; each moving head gets its own pan and tilt. By hand,
+the DMX mapper's **Split into Lights** lists the lights (a name and a kind: moving head, par, derby / effect, strobe,
+laser), and each channel's **Light** picker says which it belongs to (**Whole fixture** for programs, sound mode and a
+master dimmer). Saved, they are the fixture's `parts`, played as above. Lights of one kind other than moving heads
+are a bar's cells. A converted bar shows the lights its library names gave it.
 
 ### Smoke machines and hazers
 

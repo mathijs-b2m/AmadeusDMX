@@ -23,8 +23,10 @@ public sealed class LiveFeed : Observable, IDisposable
     IReadOnlyList<DeckInfo> _decks = [];
     IReadOnlyDictionary<string, string> _laserGuard = new Dictionary<string, string>();
     LinkStatus? _link;
+    string? _aiKey;
     double _fps;
     ArcStatus? _arc;
+    PadStatus? _pads;
 
     public FeedState State { get => _state; private set => Set(ref _state, value); }
     public Hello? Hello { get => _hello; private set => Set(ref _hello, value); }
@@ -36,10 +38,14 @@ public sealed class LiveFeed : Observable, IDisposable
     public IReadOnlyDictionary<string, string> LaserGuard { get => _laserGuard; private set => Set(ref _laserGuard, value); }
     /// VirtualDJ on another computer (Amadeus Link): the link's health, else nil.
     public LinkStatus? Link { get => _link; private set => Set(ref _link, value); }
+    /// The running show found that OpenAI refuses the key: the warning, else nil.
+    public string? AiKey { get => _aiKey; private set => Set(ref _aiKey, value); }
     /// Frames per second actually received.
     public double Fps { get => _fps; private set => Set(ref _fps, value); }
     /// Live mode: the show arc (the night's stage and knobs), else nil.
     public ArcStatus? Arc { get => _arc; private set => Set(ref _arc, value); }
+    /// A timecode show playing live: the expressive pads and the song's feel dial, else null.
+    public PadStatus? Pads { get => _pads; private set => Set(ref _pads, value); }
 
     /// The newest frame (any thread may read it; the receiver writes it).
     readonly Lock _box = new();
@@ -150,6 +156,7 @@ public sealed class LiveFeed : Observable, IDisposable
                     message.Write(buffer, 0, r.Count);
                     if (message.Length > 16 << 20) return;  // nothing the engine sends is this big
                 } while (!r.EndOfMessage);
+                var first = !connected;
                 if (!connected)
                 {
                     connected = true;
@@ -161,6 +168,7 @@ public sealed class LiveFeed : Observable, IDisposable
                         _ui.Post(() => Hello = h);
                         break;
                     case FrameMessage { Frame: var f }:
+                        if (first) _ui.Post(() => Hello = null);  // the engine greets with its track: it has none, this is the last one's
                         var now = DateTime.UtcNow;
                         lock (_box) { _latest = f; _arrival = now; }
                         count++;
@@ -202,7 +210,9 @@ public sealed class LiveFeed : Observable, IDisposable
     void Update(Frame f, double? fps)
     {
         if (f.Link != Link) Link = f.Link;
+        if (f.AiKey != AiKey) AiKey = f.AiKey;
         if (f.Arc != Arc) Arc = f.Arc;
+        if (f.Pads != Pads) Pads = f.Pads;
         Time = f.T;
         Phrase = f.Phrase;
         if (f.Decks is { } d && !d.SequenceEqual(Decks)) Decks = d;

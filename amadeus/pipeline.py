@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import aikey, paths
 from amadeus.audio.analysis import analyze, cache_paths, readable_audio
 from amadeus.director import (
     MODEL,
@@ -25,6 +25,9 @@ from amadeus.director.lightshow import NAME as LIGHTSHOW
 from amadeus.director.lightshow import LightshowDirector
 from amadeus.director.style import style_for
 from amadeus.director.themes import theme_of
+from amadeus.director.timecode import NAME as TIMECODE
+from amadeus.director.timecode import VERSION as TIMECODE_VERSION
+from amadeus.director.timecode import TimecodeDirector
 from amadeus.rig.groups import has_smoke, head_groups, laser_list, signature
 
 CACHE = paths.CACHE
@@ -60,6 +63,8 @@ def normalize_director(director: str) -> str:
 
 
 def _file_tag(director: str) -> str:
+    if director == TIMECODE:  # (its own version: a timecode plan names a song's parts since 2)
+        return f"{TIMECODE}{TIMECODE_VERSION}"
     return director.replace(":", "-").replace("/", "-")
 
 
@@ -68,7 +73,25 @@ def plan_path(wav: Path, director: str, tempo: str | None = None, layout: str | 
     director = normalize_director(director)
     base = cache_paths(readable_audio(wav, CACHE), CACHE, tempo)[0].name.removesuffix(".analysis.npz")
     suffix = f".{layout}" if layout else ""
-    return CACHE / f"{base}.{_file_tag(director)}.v{PROMPT_VERSION}{suffix}.plan.json"
+    tail = f".{_file_tag(director)}.v{PROMPT_VERSION}{suffix}.plan.json"
+    return CACHE / f"{_fit(base, len(tail.encode()) + DECISIONS_ROOM)}{tail}"
+
+
+NAME_MAX = 255  # a file name's bytes on macOS (APFS), Linux and Windows
+DECISIONS_ROOM = 40  # (the model's decisions cache sits next to the plan with a longer tail)
+
+
+def _fit(base: str, tail: int) -> str:
+    """A cache name's base, short enough that base + a tail of `tail` bytes is a file name the disk takes: a long
+    title (a classical recording naming every performer) is cut, with a hash of the whole so it stays its own."""
+    import hashlib
+
+    room = NAME_MAX - tail
+    data = base.encode()
+    if len(data) <= room:
+        return base
+    tag = "~" + hashlib.sha1(data).hexdigest()[:8]
+    return data[: room - len(tag)].decode(errors="ignore") + tag
 
 
 def _sections_key(a) -> str:
@@ -97,16 +120,16 @@ def get_plan(
     analysis giving one (a live set's genre, amadeus/director/style.py). The plan is cached per style."""
     director = normalize_director(director)
     a = analyze(wav, CACHE, tempo=tempo)
-    if director == LIGHTSHOW:  # switched on by hand: the cinematic program as a show piece, for any track
+    if director in (LIGHTSHOW, TIMECODE):  # switched on by hand: a show piece, for any track
         if a.hits is None:
             from amadeus.audio import hits
 
             a.hits = hits.aligned(hits.load_or_detect(a.path), a.onsets)
     elif a.genre == CINEMATIC:  # a program of its own: the hits are the show, the music decides the arc
         director = CINEMATIC
-    programmed = director in (CINEMATIC, LIGHTSHOW)
+    programmed = director in (CINEMATIC, LIGHTSHOW, TIMECODE)
     genre = style_genre(a) if callable(style_genre) else (style_genre or a.genre)
-    style = style_for(genre) if not programmed else None
+    style = style_for(genre, getattr(a, "genre_facts", None)) if not programmed else None
     a.style = style.genre if style else ""
     theme = theme_of(wav) if not programmed else None
     groups = head_groups(rig) if rig else []
@@ -122,15 +145,20 @@ def get_plan(
             "scr" if screen else None,
             "fog" if fog else None,
             "out" if outdoor else None,
-            f"s{style.genre}" + (f"-{style.beat}" if style.beat else "") if style else None,  # (a new beat: replan)
+            "-".join(x for x in (f"s{style.genre}", style.flavour, style.beat) if x)
+            if style
+            else None,  # (new beat: replan)
             f"t{theme}" if theme else None,
             _sections_key(a),
         )
         if x
     )
     path = plan_path(wav, director, tempo, layout or None)
+    model_plan = director == "openai" or director.startswith("ollama")
     if path.exists() and not redo:
-        return a, load_plan(path)
+        plan = load_plan(path)
+        if not (model_plan and aikey.stood_in(plan, director)):  # (one saved by an older version, rules inside)
+            return a, plan
     model = f" ({MODEL})" if director == "openai" else ""
     print(f"Directing {len(a.phrases)} phrases with the {director} director{model} …")
     base = plan_path(wav, director, tempo).name.split(f".{_file_tag(director)}.")[0]
@@ -138,6 +166,8 @@ def get_plan(
         d = CinematicDirector()
     elif director == LIGHTSHOW:
         d = LightshowDirector()
+    elif director == TIMECODE:
+        d = TimecodeDirector()
     elif director == "openai":
         d = OpenAIDirector(
             CACHE / f"{base}.decisions-cache.json",
@@ -170,6 +200,8 @@ def get_plan(
             plan = direct(a, d, cancel=cancel, progress=progress)
     else:
         plan = direct(a, d, cancel=cancel, progress=progress)
+    if model_plan and aikey.stood_in(plan, director):
+        return a, plan  # not kept: once the model answers again (credit added, a new key) it plans this track
     save_plan(plan, path)
     print(f"Plan saved to {path}")
     return a, plan

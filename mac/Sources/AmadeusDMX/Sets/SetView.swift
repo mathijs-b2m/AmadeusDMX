@@ -16,14 +16,17 @@ struct SetView: View {
     @State private var lit = Set<String>()   // fixtures the light test keeps on
     @State private var testOff: [String: Task<Void, Never>] = [:]   // their switch-off when the engine's time runs out
     @State private var mapTarget: MapTarget?   // the DMX mapper, for a model and mode of the set
+    @State private var calibrateTarget: CalibrateTarget?   // the calibration, for the fixtures of a model
     @State private var error: String?
+    @State private var linked: [String: [Workspace.LinkedCopy]] = [:]   // linked fixtures: the other sets each is in
+    @State private var setCommand: SetCommand.Request?   // from a set's right-click menu, done by the header
 
     var body: some View {
         @Bindable var model = model
         HSplitView {
             List(selection: Binding(get: { model.editingSet }, set: { if let v = $0 { model.editingSet = v } })) {
                 SwiftUI.Section {
-                    ForEach(model.sets.filter { !$0.isExample }) { SetRow(set: $0) }
+                    ForEach(model.sets.filter { !$0.isExample }) { s in SetRow(set: s).contextMenu { menu(s.name) } }
                     if !model.sets.contains(where: { !$0.isExample }) {
                         Text("None yet. Your fixtures go in a set of your own: make one with New Set…")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -33,15 +36,15 @@ struct SetView: View {
                     HStack {  // as on the Rigs page: a + by the title, the big button under the list
                         Text("Your Sets")
                         Spacer()
-                        Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Menu("New Set…", systemImage: "plus") { NewSetItems() }
+                            .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                             .disabled(model.engineRunning)
-                            .help("Make a new set with the set-up assistant")
+                            .help("Make a new set: an empty one, or with the set-up assistant")
                     }
                 }
                 if model.sets.contains(where: \.isExample) {
                     SwiftUI.Section {
-                        ForEach(model.sets.filter(\.isExample)) { SetRow(set: $0) }
+                        ForEach(model.sets.filter(\.isExample)) { s in SetRow(set: s).contextMenu { menu(s.name) } }
                     } header: {
                         Text("Examples")
                     } footer: {
@@ -50,17 +53,17 @@ struct SetView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button { openWindow(id: "wizard") } label: {
+                Menu { NewSetItems() } label: {
                     Label("New Set…", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(model.engineRunning)
                 .padding(10)
             }
             .frame(minWidth: 180, idealWidth: 220, maxWidth: 300, maxHeight: .infinity)
 
             VStack(spacing: 0) {
-                SetHeader(doc: doc, showAdd: $showAdd)
+                SetHeader(doc: doc, showAdd: $showAdd, command: $setCommand)
                 if editingSummary?.isExample ?? false { ExampleNotice() }
                 Divider()
                 if let doc, !doc.fixtures.isEmpty {
@@ -68,12 +71,15 @@ struct SetView: View {
                         ForEach(groups(doc), id: \.key) { g in
                             SwiftUI.Section {
                                 ForEach(g.fixtures) { f in
-                                    FixtureRow(fixture: f, doc: doc, lit: lit.contains(f.id),
+                                    FixtureRow(fixture: f, doc: doc, lit: lit.contains(f.id), linked: linked[f.id] ?? [],
                                                test: f.address == nil ? "No start address yet: give it one first"
                                                    : testRefusal(g.definition)) { toggleTest(f.id) }
                                 }
                             } header: {
-                                GroupHeader(group: g) { mapChannels(g.fixtures.first { $0.address != nil } ?? g.fixtures.first) }
+                                GroupHeader(group: g, calibrateRefusal: calibrateRefusal(g),
+                                            map: { mapChannels(g.fixtures.first { selection.contains($0.id) }
+                                                               ?? g.fixtures.first { $0.address != nil } ?? g.fixtures.first) },
+                                            calibrate: { calibrate(g) })
                             }
                         }
                     }
@@ -84,6 +90,17 @@ struct SetView: View {
                             mapChannels(doc.fixtures.first { ids.contains($0.id) })
                         }
                         .disabled(ids.isEmpty || model.engineRunning)
+                        if let g = groups(doc).first(where: { g in g.fixtures.contains { ids.contains($0.id) } }), Self.calibrates(g) {
+                            Button("Calibrate…", systemImage: "scope") {
+                                calibrate(g, from: g.fixtures.first { ids.contains($0.id) }?.id)
+                            }
+                            .disabled(calibrateRefusal(g) != nil)
+                        }
+                        if ids.contains(where: { linked[$0] != nil }) {
+                            Button("Unlink", systemImage: "link.badge.plus") { unlink(ids.filter { linked[$0] != nil }) }
+                                .disabled(model.engineRunning)
+                                .help("Make it a light of its own: a change here no longer changes it in the other sets")
+                        }
                         Divider()
                         Button("Remove from the Set", systemImage: "trash", role: .destructive) { remove(ids) }
                             .disabled(model.engineRunning)
@@ -107,7 +124,8 @@ struct SetView: View {
                 } else {
                     PatchInspector(ids: selection, fixtures: layout["fixtures"] as? [[String: Any]] ?? [],
                                      definition: { key in names[key] ?? model.workspace?.definition(key) },
-                                     apply: change, rename: renameFixture,
+                                     apply: change, rename: renameFixture, linked: linked,
+                                     unlink: { unlink([$0]) },
                                      redefined: { key in
                                          names[key] = model.workspace?.definition(key)
                                          flash("Saved the lens of \(names[key]?.name ?? key)")
@@ -122,10 +140,17 @@ struct SetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $showAdd) { AddToSetSheet { load() }.environment(model) }
         .sheet(item: $mapTarget) { t in
-            MapperSheet(target: t, tryRefusal: t.address == nil ? "Give \(t.fixture) a start address to try values on it" : tryRefusal) {
+            MapperSheet(target: t, setRefusal: tryRefusal) {
                 names[t.key] = model.workspace?.definition(t.key)
                 load()
                 flash("Mapped \(names[t.key]?.name ?? t.key) (\(t.mode)): every one in your sets plays by it")
+            }
+            .environment(model)
+        }
+        .sheet(item: $calibrateTarget) { t in
+            CalibrateSheet(target: t, definition: names[t.key], rig: model.editingSetRig, set: model.editingSet) {
+                load()
+                flash("Calibration of \(t.name) saved")
             }
             .environment(model)
         }
@@ -138,12 +163,24 @@ struct SetView: View {
         }
         .alert("Couldn’t Change the Set", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: { Text(error ?? "") }
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            if model.openAddFixtures { model.openAddFixtures = false; showAdd = true }
+        }
+        .onChange(of: model.openAddFixtures) { if model.openAddFixtures { model.openAddFixtures = false; showAdd = true } }
+        .modifier(EmptySetPrompt())
         .onDisappear { switchOffTests() }
         .onChange(of: model.editingSet) { old, _ in switchOffTests(set: old); selection = []; load() }
         .onChange(of: model.engineRunning) { if model.engineRunning { switchOffTests() } }
         .onChange(of: model.configVersion) { load() }  // also a change made elsewhere (amadeus mcp, the web page)
         .onChange(of: selection) { stage.highlight = Set(selection.flatMap { id in elementIDs(id) }) }
+    }
+
+    /// A set's right-click menu: what its name's menu above the fixtures has, but making new sets.
+    @ViewBuilder
+    private func menu(_ name: String) -> some View {
+        SetCommandItems { setCommand = .init(command: $0, set: name) }
+            .disabled(model.engineRunning)
     }
 
     struct Group {
@@ -176,6 +213,7 @@ struct SetView: View {
         layout = ws.composed(rig: "", set: model.editingSet)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         for key in Set(doc?.fixtures.map(\.key) ?? []) where names[key] == nil { names[key] = ws.definition(key) }
+        linked = ws.linkedWith(set: model.editingSet)
         selection = selection.filter { id in doc?.fixtures.contains { $0.id == id } ?? false }
         stage.workLight = 1
         let set = model.editingSet
@@ -194,10 +232,28 @@ struct SetView: View {
         Task {
             do {
                 guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
-                try await model.api.saveSet(l, set: set)
+                let r = try await model.api.saveSet(l, set: set)
                 model.reloadSets()
                 load()
+                if !r.elsewhere.isEmpty {  // a linked light moved onto something in one of its other sets
+                    flash("Saved, but " + r.elsewhere.prefix(2).joined(separator: "; ")
+                          + (r.elsewhere.count > 2 ? " (+\(r.elsewhere.count - 2) more)" : ""), seconds: 10)
+                }
             } catch { self.error = error.localizedDescription; load() }
+        }
+    }
+
+    /// Linked fixtures become lights of their own (the other sets keep theirs).
+    private func unlink(_ ids: Set<String>) {
+        let set = model.editingSet
+        Task {
+            do {
+                guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
+                for id in ids { try await model.api.unlink(id, in: set) }
+                model.reloadSets()
+                load()
+                flash("Unlinked \(ids.count == 1 ? ids.first! : "\(ids.count) fixtures"): changes here stay in \(set)")
+            } catch { self.error = error.localizedDescription }
         }
     }
 
@@ -221,7 +277,7 @@ struct SetView: View {
     }
 
     private func identify(_ ids: Set<String>) {
-        let rig = model.selectedRig, set = model.editingSet  // (identify only needs the set's patch and output)
+        let rig = model.editingSetRig, set = model.editingSet  // (identify only needs the set's patch and output)
         Task {
             guard await model.ensureSetupService() else { error = "The engine's setup service did not start."; return }
             for id in ids { try? await model.api.identify(fixture: id, rig: rig, set: set) }
@@ -229,11 +285,35 @@ struct SetView: View {
         }
     }
 
-    /// The DMX mapper for this fixture's model and mode (tried on this fixture).
+    /// The DMX mapper for this fixture's model and mode (tried on this fixture; any other of them can be picked in it).
     private func mapChannels(_ f: PlacedFixture?) {
         guard let f else { return }
         switchOffTests()
-        mapTarget = MapTarget(key: f.key, mode: f.mode, fixture: f.id, address: f.address, universe: f.universe)
+        let same = (doc?.fixtures ?? []).filter { $0.key == f.key && $0.mode == f.mode }
+            .sorted { ($0.universe, $0.address ?? 513) < ($1.universe, $1.address ?? 513) }
+        mapTarget = MapTarget(key: f.key, mode: f.mode, fixture: f.id, fixtures: same.isEmpty ? [f] : same)
+    }
+
+    /// Models the calibration has something to ask about: moving heads, and bars (their cells' order).
+    static func calibrates(_ g: Group) -> Bool {
+        guard let d = g.definition, d.inert.isEmpty, d.kind != "smoke", let f = g.fixtures.first, d.plays(f.mode) else { return false }
+        return d.isMoving || d.cells(f.mode) > 1
+    }
+
+    /// Why this model can't be calibrated now (nil: it can).
+    private func calibrateRefusal(_ g: Group) -> String? {
+        if let r = tryRefusal { return r }
+        if model.editingSetRig.isEmpty { return "Pick a rig first: a fixture is calibrated as it hangs on one" }
+        if !g.fixtures.contains(where: { $0.address != nil }) { return "No start address yet: give them one first" }
+        return nil
+    }
+
+    /// The calibration for a model's fixtures (those with an address), from `start` on.
+    private func calibrate(_ g: Group, from start: String? = nil) {
+        switchOffTests()
+        let ids = g.fixtures.filter { $0.address != nil }.map(\.id)
+        calibrateTarget = CalibrateTarget(key: g.key, name: g.definition?.name ?? g.key, fixtures: ids,
+                                          start: start.flatMap { ids.firstIndex(of: $0) } ?? 0)
     }
 
     /// Why nothing can be lit on the real rig now (nil: it can).
@@ -254,7 +334,7 @@ struct SetView: View {
     /// The light test: the fixture on (the rest of the set dark) until switched off again, to see that it is
     /// patched and connected. The engine switches it off by itself after a minute.
     private func toggleTest(_ id: String) {
-        let on = !lit.contains(id), rig = model.selectedRig, set = model.editingSet
+        let on = !lit.contains(id), rig = model.editingSetRig, set = model.editingSet
         if on { lit.insert(id) } else { lit.remove(id) }
         testOff[id]?.cancel()
         Task {
@@ -277,7 +357,7 @@ struct SetView: View {
 
     private func switchOffTests(set: String? = nil) {
         guard !lit.isEmpty else { return }
-        let ids = lit, rig = model.selectedRig, set = set ?? model.editingSet
+        let ids = lit, rig = model.editingSetRig, set = set ?? model.editingSet
         lit = []
         testOff.values.forEach { $0.cancel() }
         testOff = [:]
@@ -307,9 +387,12 @@ private struct SetHeader: View {
     @Environment(\.openWindow) private var openWindow
     let doc: RigDocument?
     @Binding var showAdd: Bool
-    @State private var renaming: String?
-    @State private var confirmDelete = false
+    @Binding var command: SetCommand.Request?
+    @State private var renaming: (set: String, to: String)?
+    @State private var deleting: String?
     @State private var confirmExample = false
+    @State private var combining: String?   // the base set
+    @State private var findingDuplicates = false
     @State private var error: String?
 
     var body: some View {
@@ -318,15 +401,8 @@ private struct SetHeader: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Menu {
-                    Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
-                    Button("Duplicate", systemImage: "plus.square.on.square") { run { try await model.api.createSet(name: unique(model.editingSet + "-copy"), copyOf: model.editingSet) } }
-                    Button("Rename…", systemImage: "pencil") { renaming = model.editingSet }
-                    Divider()
-                    Button("Show in Finder", systemImage: "folder") {
-                        if let url = model.workspace?.setURL(model.editingSet) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                    }
-                    Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                        .disabled(model.sets.count <= 1)
+                    NewSetItems(long: true)
+                    SetCommandItems { perform($0, on: model.editingSet) }
                 } label: {
                     Text(model.editingSet).font(.title2.weight(.semibold))
                 }
@@ -348,6 +424,10 @@ private struct SetHeader: View {
                 Metric(value: "\(doc?.fixtures.count ?? 0)", label: "fixtures")
                 Metric(value: "\(Set(doc?.fixtures.map(\.key) ?? []).count)", label: "models")
                 Metric(value: "\(Set(doc?.fixtures.map(\.universe) ?? []).count)", label: "universes")
+                if let n = model.workspace.map({ $0.linkedWith(set: model.editingSet).count }), n > 0 {
+                    Metric(value: "\(n)", label: "linked")
+                        .help("Lights that are in other sets too (the same physical light): a change to one changes it there")
+                }
                 if let n = doc?.fixtures.filter({ $0.address == nil }).count, n > 0 {
                     Metric(value: "\(n)", label: "without address")
                         .foregroundStyle(.orange)
@@ -362,28 +442,60 @@ private struct SetHeader: View {
             }
         }
         .padding(16)
-        .alert("Rename the Set", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: Binding(get: { renaming ?? "" }, set: { renaming = $0 }))
+        .sheet(item: Binding(get: { combining.map { SheetName(name: $0) } }, set: { combining = $0?.name })) { b in
+            CombineSheet(base: b.name).environment(model)
+        }
+        .sheet(isPresented: $findingDuplicates) { DuplicatesSheet().environment(model) }
+        .alert("Rename the Set “\(renaming?.set ?? "")”", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: Binding(get: { renaming?.to ?? "" }, set: { renaming?.to = $0 }))
             Button("Rename") {
-                let old = model.editingSet, new = renaming ?? old
-                run { try await model.api.renameSet(old, to: new); await MainActor.run { model.editingSet = new.lowercased() } }
+                guard let (old, new) = renaming else { return }
+                let editing = model.editingSet == old
+                run {
+                    try await model.api.renameSet(old, to: new)
+                    if editing { await MainActor.run { model.editingSet = new.lowercased() } }
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Add fixtures to the example “\(model.editingSet)”?", isPresented: $confirmExample, titleVisibility: .visible) {
-            Button("New Set…") { openWindow(id: "wizard") }
+            NewSetItems(long: true)
             Button("Add to the Example") { showAdd = true }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The examples are there to look around in. Your own fixtures belong in a set of your own.")
         }
-        .confirmationDialog("Delete the set “\(model.editingSet)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { let s = model.editingSet; run { try await model.api.deleteSet(s) } }
+        .confirmationDialog("Delete the set “\(deleting ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let s = deleting { run { try await model.api.deleteSet(s) } } }
         } message: {
             Text("Its fixture list and patch are removed, and where it hung on every rig. The rigs themselves stay.")
         }
         .alert("Couldn’t Change the Sets", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: { Text(error ?? "") }
+        .onChange(of: command) {
+            guard let c = command else { return }
+            command = nil
+            perform(c.command, on: c.set)
+        }
+    }
+
+    private struct SheetName: Identifiable { var name: String; var id: String { name } }
+
+    /// A set's menu item, for `name` (the set shown, or one right-clicked in the list).
+    private func perform(_ c: SetCommand, on name: String) {
+        switch c {
+        case .duplicate:
+            run { try await model.api.createSet(name: unique(name + "-copy"), copyOf: name, linked: true) }
+        case .duplicateSeparate:
+            run { try await model.api.createSet(name: unique(name + "-copy"), copyOf: name) }
+        case .combine: combining = name
+        case .findCopies: findingDuplicates = true
+        case .rename: renaming = (name, name)
+        case .showInFinder:
+            if let url = model.workspace?.setURL(name) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        case .delete: deleting = name
+        }
     }
 
     private func unique(_ base: String) -> String {
@@ -428,8 +540,8 @@ private struct ExampleNotice: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button("New Set…", systemImage: "plus") { openWindow(id: "wizard") }
-                .buttonStyle(.borderedProminent)
+            Menu("New Set…", systemImage: "plus") { NewSetItems() }
+                .menuStyle(.button).buttonStyle(.borderedProminent).fixedSize()
                 .disabled(model.engineRunning)
         }
         .padding(12)
@@ -441,12 +553,14 @@ private struct ExampleNotice: View {
 private struct GroupHeader: View {
     @Environment(AppModel.self) private var model
     let group: SetView.Group
+    let calibrateRefusal: String?
     let map: () -> Void
+    let calibrate: () -> Void
 
     var body: some View {
         let d = group.definition
         HStack {
-            Image(systemName: FixtureIcon.symbol(d?.kind)).foregroundStyle(.tint)
+            Image(systemName: FixtureIcon.symbol(d?.iconLook)).foregroundStyle(.tint)
             Text("\(group.fixtures.count)× \(d?.name ?? group.key)").font(.headline)
             if let f = group.fixtures.first {
                 Text("\(f.mode) · \(d?.channels(f.mode) ?? 0) ch").font(.caption).foregroundStyle(.secondary)
@@ -468,7 +582,14 @@ private struct GroupHeader: View {
                     .buttonStyle(.bordered)
                     .tint(dark || d.needsCheck ? .orange : nil)
                     .disabled(model.engineRunning)
-                    .help("The DMX mapper: what each channel does, by hand, with the values tried on the real fixture")
+                    .help("The DMX mapper: what each channel does, by hand, with the values tried on the selected fixture (or the first). It is for the model: every one of them plays by it")
+                if SetView.calibrates(group) {
+                    Button("Calibrate…", systemImage: "scope", action: calibrate)
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .disabled(calibrateRefusal != nil)
+                        .help(calibrateRefusal ?? "One behaves oddly (goes the wrong way, a bar runs backwards)? Light each on the real rig and say what it does: it is put right")
+                }
             }
         }
         .padding(.vertical, 2)
@@ -479,6 +600,7 @@ private struct FixtureRow: View {
     let fixture: PlacedFixture
     let doc: RigDocument
     let lit: Bool
+    let linked: [Workspace.LinkedCopy]   // the same light in other sets
     let test: String?   // why it can't be tested now (nil: it can)
     let toggle: () -> Void
 
@@ -486,6 +608,17 @@ private struct FixtureRow: View {
         HStack {
             Text(fixture.id).font(.body.monospaced())
                 .frame(width: 110, alignment: .leading)
+            Group {
+                if linked.isEmpty {
+                    Color.clear
+                } else {
+                    Label("\(linked.count + 1)", systemImage: "link").labelStyle(.titleAndIcon)
+                        .font(.caption.monospacedDigit()).foregroundStyle(.tint)
+                        .help("The same light is in " + linked.map { $0.id == fixture.id ? $0.set : "\($0.set) (\($0.id))" }.joined(separator: ", ")
+                              + ": a change to its name, patch or calibration changes it there too")
+                }
+            }
+            .frame(width: 36, alignment: .leading)
             Group {
                 if fixture.address != nil {
                     Text(fixture.patchText).monospacedDigit().foregroundStyle(.secondary)
@@ -517,11 +650,49 @@ enum FixtureIcon {
         switch kind {
         case "moving_head": "light.overhead.right"
         case "moving_bar", "par_bar": "light.strip.2"
+        case "tube": "capsule.portrait"   // an LED tube (FixtureDefinition.look)
+        case "multi": "rectangle.split.3x1"   // several lights on a bar: a GigBAR (FixtureDefinition.iconLook)
+        case "effect": "circle.hexagongrid"
         case "laser": "rays"
         case "strobe": "bolt"
         case "blinder": "light.panel"
         case "smoke": "cloud.fog"
         default: "light.recessed"
         }
+    }
+}
+
+/// What a set's menu does (its name's menu over the fixtures, and its right-click menu in the list).
+enum SetCommand: Equatable {
+    case duplicate, duplicateSeparate, combine, findCopies, rename, showInFinder, delete
+
+    struct Request: Equatable {
+        var command: SetCommand
+        var set: String
+        var at = Date()   // the same command twice is asked twice
+    }
+}
+
+/// A set's menu items, but making new sets.
+struct SetCommandItems: View {
+    @Environment(AppModel.self) private var model
+    let perform: (SetCommand) -> Void
+
+    var body: some View {
+        let mine = model.sets.filter { !$0.isExample }.count
+        Button("Duplicate", systemImage: "plus.square.on.square") { perform(.duplicate) }
+            .help("A second set of the same lights: change one's address or name and it changes in both")
+        Button("Duplicate as Separate Lights", systemImage: "square.on.square.dashed") { perform(.duplicateSeparate) }
+            .help("A copy whose fixtures are lights of their own: changes stay in each set")
+        Divider()
+        Button("Combine with Other Sets…", systemImage: "square.stack.3d.up") { perform(.combine) }
+            .disabled(mine < 2)
+        Button("Find Lights Copied Between Sets…", systemImage: "link") { perform(.findCopies) }
+            .disabled(mine < 2)
+        Button("Rename…", systemImage: "pencil") { perform(.rename) }
+        Divider()
+        Button("Show in Finder", systemImage: "folder") { perform(.showInFinder) }
+        Button("Delete…", systemImage: "trash", role: .destructive) { perform(.delete) }
+            .disabled(model.sets.count <= 1)
     }
 }

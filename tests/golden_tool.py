@@ -65,6 +65,9 @@ if __name__ == "__main__":
     import os
 
     os.chdir(ROOT)
+    from amadeus.director import rules
+
+    rules.TRACK_OFFSETS = False  # (as the tests run: conftest.py)
     got = all_hashes()
     if "--update" in sys.argv:
         GOLDEN.write_text(json.dumps({"_platform": platform_tag(), **got}, indent=1) + "\n", encoding="utf-8")

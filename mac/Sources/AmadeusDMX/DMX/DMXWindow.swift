@@ -33,6 +33,7 @@ final class DMXModel {
             return
         }
         set = model.dmxSetName
+        layout = [:]; universes = []; routes = [:]; legacy = nil  // reading fails: nothing of the set before is left
         guard !set.isEmpty else { return }
         loading = true
         defer { loading = false }
@@ -121,14 +122,26 @@ final class DMXModel {
         message = nodes.isEmpty && usb.isEmpty ? "Nothing answered: is the node on the same network (and switched on)?" : nil
     }
 
+    /// Drops what isn't saved.
+    func revert(_ model: AppModel) async {
+        changed = false
+        await load(model)
+    }
+
     func save(_ model: AppModel) async {
+        guard layout["fixtures"] != nil else {  // never read: saving would send a set without its fixtures
+            problems = ["The set isn't loaded yet: wait for the engine to start, then save again."]
+            return
+        }
         saving = true
         defer { saving = false }
+        message = nil
         do {
             problems = try await model.api.saveDMXDevices(devices)
             guard problems.isEmpty else { return }
             var dmx: [String: Any] = [:]
-            for (u, r) in routes {
+            // a universe without fixtures isn't on the page: its leftover route would keep an output taken
+            for (u, r) in routes where universes.contains(where: { $0.universe == u }) {
                 if let id = r.device, device(id) != nil { dmx[String(u)] = ["device": id, "output": r.output] }
             }
             if !dmx.isEmpty || legacy == nil {  // a set on its own output keeps it until a universe goes to a device
@@ -140,7 +153,7 @@ final class DMXModel {
             changed = false
             message = model.engineRunning ? "Saved. The show uses it from its next start." : "Saved."
         } catch {
-            message = error.localizedDescription
+            problems = ["Not saved: \(error.localizedDescription)"]
         }
     }
 
@@ -160,6 +173,11 @@ struct DMXPage: View {
             HStack {  // in the page: the window's toolbar is the app's
                 Spacer()
                 if dmx.changed { Text("Not saved yet").font(.callout).foregroundStyle(.orange) }
+                if dmx.changed {
+                    Button("Revert") { Task { await dmx.revert(model) } }
+                        .disabled(dmx.saving)
+                        .help("Drop what you haven't saved")
+                }
                 Button(dmx.saving ? "Saving…" : "Save") { Task { await dmx.save(model) } }
                     .buttonStyle(.borderedProminent)
                     .disabled(!dmx.changed || dmx.saving)
@@ -266,9 +284,12 @@ struct DMXPage: View {
                 .font(.headline)
                 .fixedSize()
                 .disabled(dmx.changed)
-                .help(dmx.changed ? "Save first: what you changed belongs to this set" : "The set whose universes you see here; it needn't be the show's")
+                .help(dmx.changed ? "Save or revert first: what you changed belongs to this set" : "The set whose universes you see here; it needn't be the show's")
                 Text("Where each universe of the set goes. Change the devices or the venue: only this changes, the patch stays.")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(dmx.problems, id: \.self) { p in  // above the list: a refused save must not go unseen
+                Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
             }
             if let legacy = dmx.legacy {
                 Label("Now: \(legacy) (the set’s own settings, not one of your devices). To change that address, choose a device per universe.",
@@ -310,9 +331,6 @@ struct DMXPage: View {
                 }
             }
             .formStyle(.grouped)
-            ForEach(dmx.problems, id: \.self) { p in
-                Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
-            }
             if let m = dmx.message { Text(m).font(.callout).foregroundStyle(.secondary) }
         }
         .padding(16)
@@ -331,7 +349,7 @@ private struct DeviceEditor: View {
             Picker("Kind", selection: $device.type) {
                 Text("Art-Net node").tag("artnet")
                 Text("sACN (E1.31)").tag("sacn")
-                Text("USB interface (DMX USB Pro)").tag("enttec_pro")
+                Text("USB interface (DMX USB Pro or Open DMX)").tag("enttec_pro")
             }
             switch device.type {
             case "enttec_pro":

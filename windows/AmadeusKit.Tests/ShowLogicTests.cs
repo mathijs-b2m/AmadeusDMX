@@ -42,6 +42,54 @@ public class ShowLogicTests
     }
 
     [Fact]
+    public void TheNightStandsByUntilItIsStarted()
+    {
+        // an older engine (no `running`): its night starts with the music, the button is New Night
+        var older = Arc(ArcJson) with { Elapsed = null };
+        Assert.Equal("starts with the music · 5:00", Night.Clock(older));
+        Assert.Equal("The music decides the stage", Night.StageNote(older));
+        Assert.Equal("Held: the arc stays in this stage", Night.StageNote(older with { Locked = true }));
+        Assert.StartsWith("The stage the night is in.", Night.StageHelp(older));
+        Assert.Equal("New Night", Night.NightButton(older));
+        Assert.StartsWith("Start again:", Night.NightButtonHelp(older));
+        Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(Night.NightButtonMessage(older)));
+
+        // standing by: no clock, the stage stays, Start Night
+        var waiting = older with { Running = false };
+        Assert.Equal("night not started · 5:00", Night.Clock(waiting));
+        Assert.Null(Night.Countdown(waiting));
+        Assert.Equal("The show stays in this stage until you start the night", Night.StageNote(waiting));
+        Assert.StartsWith("The stage the show plays in until you start the night.", Night.StageHelp(waiting));
+        Assert.Equal("Warm-up", Night.FirstStage(waiting));
+        Assert.Equal("Start the night: the show goes to Warm-up and the clock starts. From there the music decides the stage", Night.StartHelp(waiting));
+        Assert.StartsWith("Start the night: the show goes to its first stage", Night.StartHelp(waiting with { Stages = [] }));
+        Assert.Equal("Start Night", Night.NightButton(waiting));
+        Assert.StartsWith("Start the night:", Night.NightButtonHelp(waiting));
+        Assert.Equal("""{"type":"arc","start":true}""", ArcMessage.Json(Night.NightButtonMessage(waiting)));
+
+        // running: the clock, End Night
+        var started = waiting with { Running = true, Elapsed = 60, Stage = "warmup" };
+        Assert.Equal("0:01 of 5:00", Night.Clock(started));
+        Assert.Equal("End Night", Night.NightButton(started));
+        Assert.StartsWith("End the night:", Night.NightButtonHelp(started));
+        Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(Night.NightButtonMessage(started)));
+
+        // the notice: only when the night goes from standing by to running
+        Assert.Equal("The night has started: the show is in Warm-up now. The music decides the stage from here.", Night.StartedNotice(true, started));
+        Assert.Null(Night.StartedNotice(false, started));
+        Assert.Null(Night.StartedNotice(true, waiting));
+        Assert.Null(Night.StartedNotice(true, older));  // an older engine never stood by
+
+        // the operator's pick: the arc carries on from there; the music moving on is said, a pick is not
+        var picked = started with { Stage = "build", Picked = true, Closed = ["warmup"] };
+        Assert.Equal("Your pick: the arc carries on from here", Night.StageNote(picked));
+        Assert.Null(Night.MovedOnNotice(started, picked));
+        var moved = picked with { Stage = "peak", Picked = false, Closed = [] };
+        Assert.StartsWith("The arc moved on to ", Night.MovedOnNotice(picked, moved));
+        Assert.Null(Night.MovedOnNotice(waiting, started));  // (the night's start has its own notice)
+    }
+
+    [Fact]
     public void ARealNightBeforeTheMusic()
     {
         // the arc of `amadeus live` before the first track (a lite frame's "arc", captured from the engine)
@@ -105,11 +153,24 @@ public class ShowLogicTests
         Assert.Equal("""{"type":"arc","event":"wedding"}""", ArcMessage.Json(ArcMessage.Event("wedding")));
         Assert.Equal("""{"type":"arc","enabled":false}""", ArcMessage.Json(ArcMessage.Enabled(false)));
         Assert.Equal("""{"type":"arc","reset":true}""", ArcMessage.Json(ArcMessage.Reset()));
+        Assert.Equal("""{"type":"arc","start":true}""", ArcMessage.Json(ArcMessage.Start()));
         Assert.Equal("""{"type":"arc","haze":{"level":0.5,"seconds":60,"every":20}}""", ArcMessage.Json(ArcMessage.Haze(0.5, 60, 20)));
         Assert.Equal("""{"type":"arc","haze":"auto"}""", ArcMessage.Json(ArcMessage.HazeAuto()));
         Assert.Equal("""{"type":"arc","lightshow":true}""", ArcMessage.Json(ArcMessage.Lightshow(true)));
         Assert.Equal("""{"type":"arc","named":"prydz"}""", ArcMessage.Json(ArcMessage.Named("prydz")));
         Assert.Equal("""{"type":"arc","named":""}""", ArcMessage.Json(ArcMessage.Named("")));
+    }
+
+    [Fact]
+    public void TheIntensityLevelAsTheEngineSendsIt()
+    {
+        Assert.Null(Arc(ArcJson).Level);  // an engine without levels: no row
+        var five = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"level\": 5, \"levels\": 5}"));
+        Assert.Equal(5, five.Level);
+        Assert.Equal(5, five.Levels);
+        Assert.NotEqual(Arc(ArcJson), five);
+        Assert.Equal("""{"type":"arc","level":5}""", ArcMessage.Json(ArcMessage.Level(5)));
+        Assert.Equal("The show as designed", Night.LevelStatus(2));
     }
 
     [Fact]
@@ -119,7 +180,7 @@ public class ShowLogicTests
         var on = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": true}"));
         Assert.True(on.Lightshow);
         Assert.NotEqual(Arc(ArcJson), on);
-        Assert.Equal("Every track a show piece, until you switch it off", Night.LightshowStatus(true));
+        Assert.Equal("Every track written as a timecode show and saved, until you switch it off", Night.LightshowStatus(true));
     }
 
     [Fact]
@@ -149,7 +210,7 @@ public class ShowLogicTests
 
         var waits = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": true, \"named\": \"prydz\", {shows}}}"));
         Assert.False(Night.NamedShowPlaying(waits));
-        Assert.Equal("Waits while the Lightshow plays", Night.NamedShowStatus(waits));
+        Assert.Equal("Waits while the timecode show plays", Night.NamedShowStatus(waits));
     }
 
     [Fact]
@@ -223,6 +284,7 @@ public class ShowLogicTests
         Assert.Equal("circle.dotted", new Decks.Step("AI", null).Symbol);
         Assert.Equal(Tone.Secondary, new Decks.Step("AI", "n/a").Tone);
         Assert.Equal("quick plan", Decks.Lights("rules"));
+        Assert.Equal("cinematic show", Decks.Lights("cinematic"));
         Assert.Equal("±4 ms · 2 lost", Decks.LinkLine(new LinkStatus { Name = "DJ", Up = true, JitterMs = 3.6, Lost = 2 }));
         Assert.Equal("link down", Decks.LinkLine(new LinkStatus { Name = "DJ" }));
         // the volume moves without changing the card's shape
@@ -263,6 +325,8 @@ public class ShowLogicTests
         Assert.Equal("Genre: pop. From the file's genre tag. Lit in the set's house style, so the set looks like one show.", Genre.ChipHelp("pop", "tag", "house"));
         Assert.Equal("guitars", Genre.Symbol("metal"));
         Assert.Equal("waveform", Genre.Symbol("techno"));
+        Assert.Equal("figure.dance", Genre.Symbol("cumbia"));
+        Assert.Equal("waveform.path", Genre.Symbol("dubstep"));
     }
 
     static EngineProcess.LogLine L(int id, string text, bool error = false) => new(id, DateTime.Now, text, error);
@@ -307,5 +371,50 @@ public class ShowLogicTests
         Assert.Equal("DJ", PairingCode.AutoChoose(null, [new LinkBrowser.DJ("DJ")]));
         Assert.Null(PairingCode.AutoChoose(null, [new LinkBrowser.DJ("A"), new LinkBrowser.DJ("B")]));
         Assert.Equal("A", PairingCode.AutoChoose("A", [new LinkBrowser.DJ("B")]));
+    }
+}
+
+public sealed class DMXTraceTests
+{
+    [Fact]
+    public void TheTraceFollowsTheFileAndItsSwitch()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "dmx-trace-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var trace = new DMXTrace(data);
+            var changes = 0;
+            trace.Changed += () => changes++;
+            Assert.False(trace.IsOn);
+            trace.Set(true);
+            Assert.True(trace.IsOn && File.Exists(trace.Flag));
+            trace.Poll();  // no file yet
+            Assert.Empty(trace.Lines);
+
+            File.WriteAllText(trace.Log, "# 14:03:07.412  trace on\n14:03:07.412  U1.017  fx1  pan  · → 131\n14:03:07.43");
+            changes = 0;
+            trace.Poll();
+            Assert.Equal(1, changes);
+            Assert.Equal(["# 14:03:07.412  trace on", "14:03:07.412  U1.017  fx1  pan  · → 131"], trace.Lines.Select(l => l.Text));
+            Assert.True(DMXTrace.IsNote(trace.Lines[0]) && !DMXTrace.IsNote(trace.Lines[1]));
+            Assert.Equal(Tone.Secondary, EngineLog.TraceTone(trace.Lines[0]));
+            File.AppendAllText(trace.Log, "7  U1.021  fx1  dimmer  0 → 255\n");  // the half line is finished
+            trace.Poll();
+            Assert.Equal("14:03:07.437  U1.021  fx1  dimmer  0 → 255", trace.Lines[^1].Text);
+            trace.Poll(read: false);
+            trace.Poll();
+            Assert.Equal(3, trace.Lines.Count);
+            Assert.Equal([2], EngineLog.Trace(trace.Lines, "DIMMER").Select(l => l.Id));
+
+            File.WriteAllText(trace.Log, "14:04:00.000  U1.001  -  -  1 → 2\n");  // started over, shorter
+            trace.Poll();
+            Assert.Equal("14:04:00.000  U1.001  -  -  1 → 2", trace.Lines[^1].Text);
+
+            trace.Clear();
+            Assert.Empty(trace.Lines);
+            trace.Set(false);
+            Assert.False(trace.IsOn);
+        }
+        finally { Directory.Delete(data, true); }
     }
 }

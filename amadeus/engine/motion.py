@@ -6,6 +6,7 @@ import bisect
 import json
 import math
 import zipfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -16,13 +17,15 @@ from amadeus.engine.looks import PREDROP_BEATS, XFADE
 from amadeus.engine.rings import RING_FORMATIONS
 from amadeus.engine.timing import _ease
 from amadeus.library import fixtures as fxlib
-from amadeus.rig import geometry
+from amadeus.rig import geometry, sections
 from amadeus.rig import trusses as T
 
 MOTION_FPS = 50
 
 
 TRAJ_CACHE = paths.CACHE / "trajectories"
+IK_VERSION = 3  # the solver: cached paths made by an older one are made again (2: unreachable aims keep their turn,
+# heads start on the pan turn in the middle of their range; 3: a shared motor follows its middle cell)
 
 
 DMX_LEAD_S = 0.12  # pan/tilt targets go out this early, so the head lands on the beat
@@ -41,6 +44,74 @@ POINT_DISTANCE_M = 3.0  # focus/cross: how far in front of the rig the shared po
 FOCUS_SPREAD_M = 1.5  # …and how wide the heads spread around it: never every beam into one single spot
 
 
+# The twister: every head circles a shared point in front of the rig, each a step further round than its neighbour.
+TWIST_BEATS = (16, 16, 8, 4)  # beats per turn, per intensity level (the same speed for all, or the shape falls apart)
+TWIST_MAX_BEATS = 32  # motors too slow for a turn: it takes twice as long, it never gets smaller
+TWIST_REACH_M = 4.0  # how far out the shape's waist floats (a wide rig: half its width)
+TWIST_DEG = 25.0  # the circle's size, seen from the rig
+TWIST_SIZE = {"fan": 1.5, "focus": 0.5}  # wide, a tight rope
+TWIST_RING_DEG = 45.0  # on a ring: how far round its beams reach past straight across, like rings.py's twister
+
+# The bed: the beams of the whole rig side by side in one flat fan over the crowd, like a laser's sheet of light, a
+# slow wave rolling through it. Gentle by design: it is the sheet that shows, so every head moves little and slowly.
+BED_BEATS = (16, 8, 8, 8)  # beats per wave, per intensity level
+BED_WAVE_DEG = 9.0  # how far the wave lifts and lowers each beam
+BED_RIPPLE = 0.3  # …with a smaller, quicker wave running the other way through it: water, not a sine
+BED_SWELL_DEG, BED_SWELL_BEATS = 5.0, 32.0  # the whole bed rising over the crowd and sinking onto it
+BED_FAN_DEG = {"fan": 45.0, "focus": -25.0, "cross": -25.0}  # how far the outer beams turn out (crossed: woven)
+BED_FAN_DEFAULT_DEG = 22.0
+# Played at the crowd, every beam of the rig ends on one line across the room over the crowd, and it is that line
+# that waves: the rows' sheets (the truss's coming down, the floor's going up) meet there instead of cutting through
+# each other.
+BED_HEIGHT_M = 2.3  # the line's height at rest: just over the crowd's heads
+BED_FLOOR_M = 0.3  # …sinking onto the crowd as far as this over the floor
+BED_LIFT_M = 2.0  # …and lifting over it this far (no higher than the rig's top heads, or just under the ceiling)
+BED_NEAR_M = 4.0  # the line lies at least this far in front of the rig
+BED_FAR = 0.8  # …and no further out than this share of the room
+BED_SWAY, BED_SWAY_BEATS = 0.2, 24.0  # the fan swaying (opening and closing) by this share of itself
+
+DJ_CLEAR_M = 0.8  # focus/cross: every beam passes the DJ's head at least this far off (other looks may sweep over them)
+DJ_WAY_OUT = np.array([0.0, 0.6, 0.8])  # …on the side up and towards the audience when it would hit them square on
+
+
+def clear_of_dj(head_pos: np.ndarray, d: np.ndarray, dj: np.ndarray) -> np.ndarray:
+    """Beams of one head (rows of unit directions) that would pass the DJ's head too close, turned just past it: a look
+    where all the beams meet would otherwise meet on the DJ, who stands in the middle of the rig. The further off a
+    beam already is the less it turns, none at DJ_CLEAR_M, so the look goes on moving."""
+    to_dj = dj - head_pos
+    along = d @ to_dj
+    off = d * along[:, None] - to_dj  # from the DJ's head to the nearest point of the beam
+    dist = np.linalg.norm(off, axis=1, keepdims=True)
+    way = DJ_WAY_OUT - d * (d @ DJ_WAY_OUT)[:, None]  # (across the beam: along it would turn nothing)
+    length = np.linalg.norm(way, axis=1, keepdims=True)
+    way = np.where(length > 1e-3, way / np.maximum(length, 1e-3), np.cross(d, [1.0, 0.0, 0.0]))
+    side = off + np.clip(1 - dist / DJ_CLEAR_M, 0, 1) * DJ_CLEAR_M * way
+    past = to_dj + side / (np.linalg.norm(side, axis=1, keepdims=True) + 1e-9) * DJ_CLEAR_M
+    turned = past / np.linalg.norm(past, axis=1, keepdims=True)
+    hits = (dist[:, 0] < DJ_CLEAR_M) & (along > 0) & (np.linalg.norm(to_dj) > DJ_CLEAR_M)
+    return np.where(hits[:, None], turned, d)
+
+
+def camera_heads(stage: dict, heads: int, parts: list[list[int]] | None = None) -> tuple[np.ndarray | None, set[int]]:
+    """The camera the rig is filmed by (stage.camera_*) and which heads play towards it: `camera_share` of them, spread
+    evenly over the rig, so the others keep the look around it. `parts`: heads that go together (a section, a mirrored
+    pair), so left and right stay alike; without them head by head. None: no camera."""
+    if stage.get("camera_x_m") is None or stage.get("camera_y_m") is None:
+        return None, set()
+    camera = np.array([stage["camera_x_m"], stage["camera_y_m"], stage.get("camera_z_m", CAMERA_HEIGHT_M)], dtype=float)
+    share = min(max(float(stage.get("camera_share", CAMERA_SHARE)), 0.0), 1.0)
+    units = parts if parts is not None else [[j] for j in range(heads)]
+    return camera, {j for k, u in enumerate(units) if int((k + 1) * share) > int(k * share) for j in u}
+
+
+def towards_camera(head_pos: np.ndarray, d: np.ndarray, camera: np.ndarray) -> np.ndarray:
+    """A head's beams (a direction, or rows of them) pulled towards the camera: the look's movement stays, smaller."""
+    to = camera - head_pos
+    to = to / (np.linalg.norm(to) + 1e-9)
+    out = d * (1 - CAMERA_PULL) + to * CAMERA_PULL
+    return out / (np.linalg.norm(out, axis=-1, keepdims=True) + 1e-9)
+
+
 def focus_spread(point: np.ndarray, d: np.ndarray, side: float, dz: float) -> np.ndarray:
     """Each head's own spot around a shared point (rows of `point`/`d`): across the beam by where the head
     is in the rig (left to the left), up or down a little by its height, so the beams never meet in one spot."""
@@ -54,8 +125,59 @@ def focus_spread(point: np.ndarray, d: np.ndarray, side: float, dz: float) -> np
     return point + across * side * r + up * float(np.clip(dz, -1, 1)) * r / 2
 
 
+CAMERA_SHARE = 0.7  # the heads that play towards the camera, unless the rig says otherwise
+CAMERA_PULL = 0.75  # how far their beams are pulled there: what is left of the look still moves them
+CAMERA_HEIGHT_M = 1.6
 DRIFT_U, DRIFT_V = 0.35, 0.4  # "still": a slow drift (share of the aim's swing, ~±20° / ±7°): never frozen
 DRIFT_BEATS_U, DRIFT_BEATS_V = 16.0, 12.0  # …sideways and back in 16 beats, up and down in 12 (not in step)
+
+
+# Paths come back many times a night: each time a path returns in a track it is drawn another way (path_variants).
+PATH_LEVELS = (0.0, 0.4, -0.3)  # a sweep or a pendulum on a middle, a high or a low line (share of the aim's swing)
+STEP_SPOTS = (  # step_on_beat: the spots it steps round, one per move
+    ((-1, -0.6), (1, 0.4), (-0.4, 1), (0.6, -0.8)),  # the classic four
+    ((-0.8, -0.8), (0.8, -0.8), (0.8, 0.8), (-0.8, 0.8)),  # a square
+    ((0, 1), (0.9, -0.7), (-0.9, -0.7)),  # a triangle
+    ((0, 1), (0, -1), (1, 0), (-1, 0)),  # a cross
+)
+# The sway (cumbia's basic step), one spot per move: out to the left and down, up in the middle, out to the right and
+# down, up in the middle (u in SWAY_U of the reach: each move out or in three quarters of a full swing's move).
+SWAY_SPOTS = ((-1.0, -0.6), (0.0, 0.6), (1.0, -0.6), (0.0, 0.6))
+SWAY_U, SWAY_V = 0.75, 0.5
+ZIGZAG = (-1.0, -0.5, 0.0, 0.5, 1.0, 0.5, 0.0, -0.5)  # zigzag: across and back, a step per move
+WALK = (-0.6, -0.2, 0.2, 0.6, 0.2, -0.2)  # a bounce walking across (a swing climbing): a new place every two moves
+ROSE_X = 1 / 0.769693  # the four-petal rose turned an eighth reaches only this far on either axis
+PENDULUM_BEATS = 4.0  # pendulum: one side to the other per bar…
+PENDULUM_HANG = 0.2  # …hanging at the end for this share of it, then swinging through to land on the one
+SMOOTH_PATHS = {"sweep", "nod", "circle", "figure8", "spiral", "rose", "knot", "scissor"}  # loops: faster, a bit
+# smaller at the peaks (the speed stays reachable)
+# sized by the motors (or a drift)
+FIXED_SIZE = {"bounce", "swing", "sway", "step_on_beat", "zigzag", "follow_lead", "still"}
+LOOK_OWN = {  # a decision's fields that are not its look (show/arc.py OWN_FIELDS): a held phrase differs only in these
+    "phrase", "start", "end", "section", "dynamics", "intensity", "drop_score", "fog", "source", "confidence",
+    "probabilities", "prompt", "brightness",
+}  # fmt: skip
+
+
+def path_variants(plan: list, track: str) -> dict[tuple[int, str], int]:
+    """Which drawing of its path each phrase plays, per (phrase, movement): a path that comes back in a track is drawn
+    the next way (MotionMixin._shape_v), starting somewhere else per track, so a night of circles is not one circle. A
+    phrase that holds the look of the phrase before (the show arc holding a look) holds its drawing too."""
+    stem = Path(track).stem
+    count: dict[str, int] = {}
+    out: dict[tuple[int, str], int] = {}
+    prev = None
+    for d in plan:
+        look = {k: v for k, v in d.__dict__.items() if k not in LOOK_OWN}
+        held = prev is not None and look == prev[1]
+        for mv in sorted({d.movement, d.movement2, "still"}):
+            if held and (prev[0].phrase, mv) in out:
+                out[(d.phrase, mv)] = out[(prev[0].phrase, mv)]
+                continue
+            count[mv] = count.get(mv, -1) + 1
+            out[(d.phrase, mv)] = count[mv] + zlib.crc32(f"{stem}:{mv}".encode()) % 12
+        prev = (d, look)
+    return out
 
 
 WAVE_BEATS = 4.0  # a wave runs over the heads (of the rig or a group) within this many beats
@@ -86,7 +208,8 @@ def _travel(dist: float, vmax: float, acc: float) -> float:
 
 
 AIMS = {  # direction aims: centre azimuth/elevation and swing; point aims: (y centre, y half-range, z) of a surface
-    "crowd": {"az": 0, "el": -32, "az_amp": 60, "el_amp": 15, "plane": (2.2, 1.5, 0.0)},
+    # over the crowd and a little onto it, not steeply down: at -32 a 2.6 m truss lit the floor 2-4 m out
+    "crowd": {"az": 0, "el": -14, "az_amp": 60, "el_amp": 14, "plane": (2.2, 1.5, 0.0)},
     "stage": {"az": 180, "el": -35, "az_amp": 60, "el_amp": 18, "plane": (-2.2, 1.0, 0.0)},
     "sky": {"az": 0, "el": 60, "az_amp": 50, "el_amp": 20, "plane": (1.0, 2.0, "ceiling")},
     "down": {"az": 0, "el": -70, "az_amp": 40, "el_amp": 12, "plane": (2.2, 1.5, 0.0)},  # a truss over the crowd
@@ -100,6 +223,11 @@ DOWN_LOWEST_DEG = -88.0  # a tilt wave played down stays this side of straight d
 
 
 RIG_CLEAR_M = 0.5  # a beam passing this close by another head shines into it
+
+
+STAGE_FRONT_M = 2.5  # the stage aim (back at the DJ) only from a standing head at least this far in front of the DJ:
+# from beside or behind them it lights nothing but the floor and the wall behind the booth; it frames them going up.
+# (Not 1 m: GigBARs on stands at the front of a small stage, 1.7 m before the DJ, turned round and froze on the wall.)
 
 
 LOW_HEAD_M = 1.0  # heads below this over what they stand on (the floor, the deck) aim up and over the crowd
@@ -119,6 +247,14 @@ LOW_AIMS = {
 
 
 DEFAULT_MOTION = {"pan_speed_dps": 180, "tilt_speed_dps": 150, "accel_dps2": 600}  # conservative if unknown
+
+
+def plan_motion(fx: dict, defn: dict) -> dict:
+    """The motion a head's moves are sized by: a stand-in (`plays_as`) moves like the model it stands in for, so it
+    swings with them; where it really is (the trajectory) still follows its own motor."""
+    if fx.get("plays_as") and (family := fxlib.family(fx)) != fx["fixture"]:
+        return fxlib.get(family).get("motion") or defn.get("motion", DEFAULT_MOTION)
+    return defn.get("motion", DEFAULT_MOTION)
 
 
 def _slew(target: np.ndarray, vmax: float, amax: float, dt: float) -> np.ndarray:
@@ -145,7 +281,7 @@ class MotionMixin:
         Distance with a triangular speed profile: accel * t^2 / 4, capped by top speed and 90°.
         """
         fx, defn = self.head_fx[j]
-        motion = defn.get("motion", DEFAULT_MOTION)
+        motion = plan_motion(fx, defn)
         period = float(np.median(np.diff(self.beats))) if len(self.beats) > 2 else 0.45
 
         def reach(vmax, acc, beats):
@@ -182,60 +318,16 @@ class MotionMixin:
         a = _ease(min((t - self.lead_t[i - 1]) / 0.35, 1.0))
         return 0.7 * (spot(i - 1) + (spot(i) - spot(i - 1)) * a), v
 
-    def _shape(self, m: str, pos: float, seed: int, tempo: float = 1.0) -> tuple[float, float]:
-        """Path in a unit square (u = sideways, v = up/down or near/far), as a function of beats.
+    def _shape(
+        self, m: str, pos: float, seed: int, tempo: float = 1.0, j: int = 0, var: int = 0
+    ) -> tuple[float, float]:
+        """_shape_v at one position.
 
         Positions depend on the musical position (beat number + fraction), never on
         t / beat-length: the beat length wobbles, and dividing time by it makes patterns jump.
         """
-        if m == "sweep":
-            return math.sin(2 * math.pi * pos * tempo / 16), 0.0
-        if m == "nod":
-            return 0.0, math.sin(2 * math.pi * pos * tempo / 8)
-        if m == "circle":
-            w = 2 * math.pi * pos * tempo / 8
-            return math.sin(w), math.cos(w)
-        if m == "figure8":
-            w = 2 * math.pi * pos * tempo / 8
-            return math.sin(w), math.sin(2 * w)
-        # per-beat moves: amplitudes in units of the aim's swing (u: az_amp, v: el_amp), set by _reach
-        ru, rv = self._reach_uv
-        nb_pan, nb_tilt = self._move_beats
-        tr_pan, tr_tilt = self._move_travel
-
-        def step(n, travel):  # hold at the landing, then jump the target so the head arrives on the next landing
-            q = pos / n
-            return int(q // 1), 1.0 if (q % 1) >= 1.0 - travel else 0.0
-
-        if m == "step_on_beat":  # four spots, one per move (diagonal steps: split the reach)
-            k, ld = step(max(nb_pan, nb_tilt), max(tr_pan, tr_tilt) * 0.6)  # diagonal steps are shorter
-            spots = [(-1, -0.6), (1, 0.4), (-0.4, 1), (0.6, -0.8)]
-            (u0, v0), (u1, v1) = spots[k % 4], spots[(k + 1) % 4]
-            return 0.35 * ru * (u0 + (u1 - u0) * ld), 0.35 * rv * (v0 + (v1 - v0) * ld)
-        if m == "bounce":  # up and down, landing on the beat
-            k, ld = step(nb_tilt, tr_tilt)
-            v0, v1 = (1, -1) if k % 2 == 0 else (-1, 1)
-            return 0.0, 0.5 * rv * (v0 + (v1 - v0) * ld)  # up at even landings, down at odd ones
-        if m == "swing":  # left and right, landing on the beat
-            k, ld = step(nb_pan, tr_pan)
-            u0, u1 = (1, -1) if k % 2 == 0 else (-1, 1)
-            return 0.5 * ru * (u0 + (u1 - u0) * ld), 0.0
-        if m == "ballyhoo":  # new pseudo-random spot every two beats
-
-            def rnd(k):
-                return (math.sin(k * 12.9898 + seed * 78.233) * 43758.5453) % 1.0 * 2 - 1
-
-            seg, a = int(pos // 2), _ease((pos % 2) / 2)
-            amp = 0.6  # jumps a real motor can make within two beats
-            return (
-                amp * (rnd(seg) + (rnd(seg + 1) - rnd(seg)) * a),
-                amp * (rnd(seg + 1000) + (rnd(seg + 1001) - rnd(seg + 1000)) * a),
-            )
-        w = seed * 1.3  # still: a slow drift, never frozen
-        return (
-            DRIFT_U * math.sin(2 * math.pi * pos / DRIFT_BEATS_U + w),
-            DRIFT_V * math.sin(2 * math.pi * pos / DRIFT_BEATS_V + 2 * w),
-        )
+        u, v = self._shape_v(m, np.array([float(pos)]), seed, tempo, j, var)
+        return float(u[0]), float(v[0])
 
     def _init_truss_aims(self, rig: dict, fixtures: dict):
         """Per head: its truss's aim ("audience", "down" or None)."""
@@ -247,11 +339,22 @@ class MotionMixin:
 
     def _aim_name(self, name: str, j: int) -> str:
         """The director's aim for head j, turned by its truss's aim. A head on the floor can't play up the back wall
-        while beams may not point back (the back guard would bend them down into the floor next to it): it plays up."""
+        while beams may not point back (the back guard would bend them down into the floor next to it): it plays up.
+        Nor does a head standing beside or behind the DJ (totems flanking the booth): aimed back it lights only the
+        wall behind the booth, which nobody watches; its beams go up behind the DJ, framing them. A head hung over
+        the stage still aims back: from up there it lights the stage floor round the DJ."""
         mode = self.truss_aim[j] if getattr(self, "truss_aim", None) else None
         name = TRUSS_AIMS.get(mode, {}).get(name, name)
+        if name != "stage":
+            return name
         low = geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M
-        if name == "stage" and low and self.stage.get("back_guard", True):
+        if low and self.stage.get("back_guard", True):
+            return "sky"
+        dj = getattr(self, "dj_head", None)
+        if dj is None:
+            return name
+        hung = self.head_fx[j][0].get("mount", "hang") == "hang"  # (hung over the stage: a backlight on its floor)
+        if not hung and float(self.head_pos[j][1]) < float(dj[1]) + STAGE_FRONT_M:
             return "sky"
         return name
 
@@ -270,17 +373,139 @@ class MotionMixin:
             aim = {**aim, "el": top - amp, "el_amp": amp}
         return aim
 
+    def _pace_now(self) -> float:
+        return max(getattr(self, "_pace", 1.0), 1.0)
+
+    def _twist_beats(self, intensity: int, pace: float = 1.0) -> float:
+        """Beats per turn of the twister: the level's (faster at a pace), doubled until the slowest head can make
+        the circle."""
+        beats = float(TWIST_BEATS[max(0, min(3, intensity))]) / max(pace, 1.0)
+        motions = [plan_motion(fx, defn) for fx, defn in self.head_fx]
+        speed = min((min(m["pan_speed_dps"], m["tilt_speed_dps"]) for m in motions), default=1e9)
+        accel = min(
+            (min(m.get(f"{a}_accel_dps2", m["accel_dps2"]) for a in ("pan", "tilt")) for m in motions), default=1e9
+        )
+        while beats < TWIST_MAX_BEATS:
+            w = 2 * math.pi / (beats * self._beat_s())
+            if w * TWIST_DEG <= speed and w * w * TWIST_DEG <= accel:
+                break
+            beats *= 2
+        return beats
+
+    def _twister_v(self, d: Decision, pos: np.ndarray, role: dict, j: int) -> np.ndarray:
+        """Head j's beam in the twister, at `pos` (beats). Every head aims at its own place on a circle round the
+        shared point, the places spread once round the circle over the row (on a ring: over the ring, past straight
+        across), the whole circle turning: seen together a twisted hourglass. Mirror: the right half is the left
+        half's mirror image, two twisters turning against each other. A head that plays towards the camera turns
+        round the lens, at full size (pulled there, it would keep a quarter of its circle)."""
+        head_pos = self.head_pos[j]
+        f, side = role["formation"], role["side"]
+        aim = self._fit_aim(self._aim_name(d.aim, j), head_pos)
+        axis = np.asarray(geometry.direction(aim["az"], aim["el"]), dtype=float).reshape(3)
+        centre = np.mean(self.head_pos, axis=0) if role["centre"] is None else role["centre"]
+        reach = max(TWIST_REACH_M, 0.5 * role["width"])
+        middle = centre + axis * reach
+        if j in self.camera_heads:
+            middle = self.camera
+            reach = float(np.linalg.norm(middle - head_pos))
+            axis = (middle - head_pos) / max(reach, 1e-6)
+        radius = reach * math.tan(math.radians(TWIST_DEG)) * TWIST_SIZE.get(f, 1.0)
+        e1 = np.cross(axis, (0.0, 0.0, 1.0))
+        e1 = e1 / n if (n := np.linalg.norm(e1)) > 1e-6 else np.array([1.0, 0.0, 0.0])
+        e2 = np.cross(e1, axis)
+        ring = self.rings[j] if self.rings else None
+        if ring:
+            place = ring["angle"] + math.pi + math.radians(TWIST_RING_DEG)
+        elif f == "mirror":
+            place = abs(side) * math.pi
+        else:
+            place = 2 * math.pi * role["idx"] / max(role["count"], 1)
+        way = -1.0 if self._path_var(d, "twister") % 2 else 1.0  # every other time it turns the other way
+        turn = place + way * 2 * math.pi * (pos + role["phase"]) / self._twist_beats(d.intensity, d.pace)
+        flip = -1.0 if f == "mirror" and side > 0 and not ring else 1.0
+        point = middle + radius * (flip * np.cos(turn)[:, None] * e1 + np.sin(turn)[:, None] * e2)
+        vec = point - head_pos
+        return vec / (np.linalg.norm(vec, axis=1, keepdims=True) + 1e-9)
+
+    def _bed_v(self, d: Decision, pos: np.ndarray, role: dict, j: int) -> np.ndarray:
+        """Head j's beam in the bed, at `pos` (beats). The beams lie side by side in one fan, each turned out by
+        where its head hangs, all at one height: a sheet of light over the crowd. A slow wave rolls through the
+        sheet from one side to the other (mirror: from the middle out; wave: two at once), a smaller one against
+        it, and the whole sheet rises over the crowd and sinks onto it. Fan: wide; focus and cross: the beams
+        cross each other, a woven bed. A ring plays it like any row, by where its heads hang from left to right
+        (out of the ring, its beams to the sides would have to stay flat over the walls: no sheet)."""
+        head_pos = self.head_pos[j]
+        f, side = role["formation"], role["side"]
+        aim_name = self._aim_name(d.aim, j)
+        aim = self._fit_aim(aim_name, head_pos)
+        var = self._path_var(d, "bed")
+        period = BED_BEATS[max(0, min(3, d.intensity))] / max(d.pace, 1.0)
+        across = abs(side) if f == "mirror" else (side + 1) / 2
+        if var % 2 and f != "mirror":  # every other time it rolls the other way
+            across = 1 - across
+        span = 2.0 if f == "wave" else 1.0
+        wave = np.sin(2 * math.pi * (pos / period - across * span))
+        wave = wave + BED_RIPPLE * np.sin(2 * math.pi * (pos / (0.75 * period) + across * 1.5 * span) + 1.0)
+        swell = np.sin(2 * math.pi * pos / (BED_SWELL_BEATS / max(d.pace, 1.0)))
+        el = BED_WAVE_DEG * wave + BED_SWELL_DEG * swell
+        most = BED_WAVE_DEG * (1 + BED_RIPPLE) + BED_SWELL_DEG  # the furthest the bed goes up or down
+        line = self._bed_line() if aim_name == "crowd" else None
+        if line is not None and head_pos[1] > line[0] - 1.0:  # (a head out over the crowd, past the line)
+            line = None
+        centre = aim["el"]
+        sway = np.sin(2 * math.pi * pos / BED_SWAY_BEATS + 0.9 * var)
+        fan = BED_FAN_DEG.get(f, BED_FAN_DEFAULT_DEG)
+        if f in ("sync", "wave"):  # the whole fan sways to one side and the other
+            az = aim["az"] + side * fan + BED_SWAY * fan * sway
+        else:  # it opens and closes
+            az = aim["az"] + side * fan * (1 + BED_SWAY * sway)
+        if line is not None:  # at the crowd: its beam ends on the waving line, turned out by its place in the fan
+            y, dip, lift = line
+            run = y - head_pos[1]
+            height = el / most
+            z = BED_HEIGHT_M + np.where(height > 0, lift, dip) * height
+            x = head_pos[0] + run * np.tan(np.radians(np.clip(az, -60.0, 60.0)))
+            vec = np.stack([x - head_pos[0], np.full_like(z, run), z - head_pos[2]], axis=1)
+            return vec / np.linalg.norm(vec, axis=1, keepdims=True)
+        if aim_name == "down":  # straight down already: the bed waves round it, never over it
+            el = el * min(1.0, (centre - DOWN_LOWEST_DEG) / most)
+        elif geometry.over_ground(head_pos, self.stage) >= LOW_HEAD_M and aim["el"] < 0:
+            # its lowest point still lands out over the crowd (the throw line): a low truss lifts its bed rather
+            # than having it squeezed flat
+            centre = max(centre, float(np.max(geometry.throw_lowest_deg(head_pos, self.stage, az))) + most)
+        return self._direction_v(az, centre + el)
+
+    def _bed_line(self) -> tuple[float, float, float]:
+        """The line over the crowd the bed's beams end on: how far out it lies (y), how far it dips and lifts
+        (metres round BED_HEIGHT_M). Out where the top heads' crowd aim comes down to it, inside the room, and
+        past the throw line (the beams land out over the crowd)."""
+        if (line := getattr(self, "_bed_line_at", None)) is None:
+            st = self.stage
+            high = [p for p in self.head_pos if geometry.over_ground(p, st) >= LOW_HEAD_M] or list(self.head_pos)
+            top = max(float(p[2]) for p in high)
+            back = float(np.mean([p[1] for p in high]))
+            run = (top - BED_HEIGHT_M) / math.tan(math.radians(-AIMS["crowd"]["el"]))
+            near = max(back + BED_NEAR_M, geometry.throw_m(st) + 1.0)
+            y = min(max(back + run, near), max(BED_FAR * float(st.get("room_depth_m", 6.0) or 6.0), near))
+            lift = min(BED_LIFT_M, max(top - BED_HEIGHT_M, 0.8))
+            if (ceiling := st.get("ceiling_m")) and not st.get("outdoor"):
+                lift = max(min(lift, float(ceiling) - 0.5 - BED_HEIGHT_M), 0.3)
+            line = self._bed_line_at = (y, BED_HEIGHT_M - BED_FLOOR_M, lift)
+        return line
+
     def _head_dir(self, d: Decision, t: float, j: int) -> np.ndarray:
         """World direction head j should point in: shape × formation × aim."""
         beat, phase, _ = self.beat_info(t)
         pos = beat + phase
+        at = pos
         n = len(self.heads)
         side = (j / max(n - 1, 1)) * 2 - 1 if n > 1 else 0.0  # -1 left .. +1 right
         f = d.formation
         if f == "wave":
             pos -= j  # one beat later per head
         seed = j if f in ("wave",) else 0  # ballyhoo: same random path unless the heads are offset anyway
-        tempo = TEMPO[max(0, min(3, d.intensity))]
+        tempo = TEMPO[max(0, min(3, d.intensity))] * d.pace
+        self._pace = d.pace
         aim_name = self._aim_name(d.aim, j)
         self._reach_uv = self.reach_uv[j].get(aim_name, (1.0, 1.0))
         self._move_beats = self.move_beats.get(j, (1, 1))
@@ -288,10 +513,10 @@ class MotionMixin:
         if d.movement == "follow_lead":
             u, v = self._follow_lead(t, j)
         else:
-            u, v = self._shape(d.movement, pos, seed, tempo)
-        if d.movement in ("sweep", "nod", "circle", "figure8") and tempo > 1:
+            u, v = self._shape(d.movement, pos, seed, tempo, j, self._path_var(d, d.movement))
+        if d.movement in SMOOTH_PATHS and tempo > 1:
             u, v = u / math.sqrt(tempo), v / math.sqrt(tempo)  # faster loops, a bit smaller: speed stays reachable
-        if d.movement not in ("bounce", "swing", "step_on_beat", "follow_lead", "still"):  # these keep their size
+        if d.movement not in FIXED_SIZE:  # these keep their size
             scale = MOVE_SCALE[max(0, min(3, d.intensity))]
             u, v = u * scale, v * scale
         head_pos = self.head_pos[j]
@@ -300,7 +525,11 @@ class MotionMixin:
 
         az = aim["az"] + u * aim["az_amp"]
         el = aim["el"] + v * aim["el_amp"]
-        if f in ("focus", "cross"):
+        if d.movement == "twister":
+            out = self._twister_v(d, np.array([at]), self._role(d, j), j)[0]
+        elif d.movement == "bed":
+            out = self._bed_v(d, np.array([at]), self._role(d, j), j)[0]
+        elif f in ("focus", "cross"):
             # A shared point that moves with the same angles as the other formations, at a fixed distance in
             # front of the middle of the rig; every head aims at it (cross: at a point shifted to the other side).
             centre = np.mean(self.head_pos, axis=0)
@@ -319,6 +548,9 @@ class MotionMixin:
                     el += CURVE_DEG * (2 * cp * cp - 1)
             out = geometry.direction(az, el)
 
+        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
+        if j in self.camera_heads and d.movement not in ("twister", "bed"):
+            out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":  # swing up towards the drop
             progress = min(max((t - d.start) / max(d.end - d.start, 1e-6), 0), 1)
             up = geometry.direction(0, 75)
@@ -326,8 +558,11 @@ class MotionMixin:
             out /= np.linalg.norm(out) + 1e-9
         if self.zones.heads:  # artistic zones: off the walls/set, inside the keep-in area
             out = self.zones.filter(head_pos, out[None])[0]
-        out = self._room_safe_v(out[None], j)[0]
-        return geometry.eye_safe(out, head_pos[2], self.stage)
+        out = self._room_safe_v(out[None], j)
+        # (last: the limits above can turn a beam back onto the DJ)
+        if f in ("focus", "cross") or d.movement == "twister":
+            out = clear_of_dj(head_pos, out, self.dj_head)
+        return geometry.eye_safe(out[0], head_pos[2], self.stage)
 
     # ---------------------------------------------------------------- pour
 
@@ -342,8 +577,8 @@ class MotionMixin:
         return top, min(floor, top - 30.0)
 
     def _pour_fall_s(self, j: int, dist: float) -> float:
-        _, defn = self.head_fx[j]
-        motion = defn.get("motion", DEFAULT_MOTION)
+        fx, defn = self.head_fx[j]
+        motion = plan_motion(fx, defn)
         return _travel(dist, motion["tilt_speed_dps"], motion.get("tilt_accel_dps2", motion["accel_dps2"]))
 
     def _pour_period(self, d: Decision) -> float:
@@ -449,16 +684,29 @@ class MotionMixin:
             return None
         return float(np.clip(e["offset_m"] / max(fxlib.bar_length_m(fx, defn) / 2, 1e-6), -1, 1))
 
+    def _motor_leaders(self) -> dict[str, int]:
+        """Per motor (_motor_owner): the head it follows. The cells of a fixture with one motor for all of them (a
+        moving bar, a unit of three heads on one yoke) follow their middle cell; with an even count, the middle cell
+        nearer the stage's centre. Following the first cell, a unit on the left followed its outer end and its
+        mirror twin on the right its inner one: the two played different points of a wave."""
+        cells: dict[str, list[int]] = {}
+        for j in range(len(self.heads)):
+            cells.setdefault(self._motor_owner(j), []).append(j)
+        leaders = {}
+        for owner, js in cells.items():
+            js = sorted(js, key=lambda j: float(self.heads[j].get("x", 0.0)))
+            mid = js[(len(js) - 1) // 2 : len(js) // 2 + 1]  # one cell, or the two in the middle
+            leaders[owner] = min(mid, key=lambda j: abs(float(self.heads[j].get("x", 0.5)) - 0.5))
+        return leaders
+
     def _share_motors(self):
-        """The cells of a moving bar share its one tilt motor: they all follow the first cell."""
-        by_fixture: dict[str, list[str]] = {}
+        """The cells of a fixture with one motor all follow its leading cell (_motor_leaders)."""
+        leaders = self._motor_leaders()
         for j, e in enumerate(self.heads):
-            by_fixture.setdefault(self._motor_owner(j), []).append(e["id"])
-        for ids in by_fixture.values():
-            for eid in ids[1:]:
-                if ids[0] in self.traj:
-                    self.traj[eid] = self.traj[ids[0]]
-                    self.goals[eid] = self.goals[ids[0]]
+            lead = self.heads[leaders[self._motor_owner(j)]]["id"]
+            if lead != e["id"] and lead in self.traj:
+                self.traj[e["id"]] = self.traj[lead]
+                self.goals[e["id"]] = self.goals[lead]
 
     def _cached_trajectories(self) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         """Motor simulation, cached on disk: it takes seconds per head for a whole track (a 60-head rig:
@@ -468,7 +716,7 @@ class MotionMixin:
         if not self.heads:
             return {}
         h = hashlib.sha1()
-        for src in sorted(Path(__file__).parent.glob("*.py")) + [Path(geometry.__file__)]:
+        for src in sorted(Path(__file__).parent.glob("*.py")) + [Path(geometry.__file__), Path(sections.__file__)]:
             h.update(src.read_bytes())
         h.update(
             json.dumps(
@@ -480,9 +728,12 @@ class MotionMixin:
                     self.stage,
                     self.rig.get("zones", []),
                     self.rig.get("trusses", []),  # a ring's shape and a truss's aim
+                    self.dj_head.tolist(),  # (it also follows the LED wall)
                     self.program,  # a program's head pictures depend on its hits
                     [len(self.cine_hits), float(self.cine_hits.t.sum()), self.CINE_VERSION] if self.program else None,
                     [(p.pickup_kind, round(p.pickup_start, 3)) for p in self.a.phrases if p.pickup_beats],
+                    IK_VERSION,
+                    [(g["g"], g["k"], g["m"], g["kind"], round(g["gside"], 3)) for g in self.hgroup],  # the sections
                 ],
                 sort_keys=True,
                 default=str,
@@ -516,56 +767,130 @@ class MotionMixin:
             pass
         return traj
 
-    def _shape_v(self, m: str, pos: np.ndarray, seed: int, tempo: float, j: int):
+    def _path_var(self, d: Decision, movement: str) -> int:
+        """Which drawing of its path phrase `d` plays (path_variants)."""
+        if getattr(self, "_path_vars_of", None) is not self.plan:
+            self._path_vars_of = self.plan
+            self._path_vars = path_variants(self.plan, str(self.a.path))
+        return self._path_vars.get((d.phrase, movement), 0)
+
+    def _shape_v(self, m: str, pos: np.ndarray, seed: int, tempo: float, j: int, var: int = 0, alt: float = 1.0):
+        """Path in a unit square (u = sideways, v = up/down or near/far) at `pos` (beats). `var`: which drawing of
+        the path this phrase plays (path_variants): another shape of it, another line, the other way round, never
+        smaller along its main axis. `alt`: the scissor's side, +1 or -1 every other head."""
         z = np.zeros_like(pos)
-        if m == "sweep":
-            return np.sin(2 * math.pi * pos * tempo / 16), z
-        if m == "nod":
-            return z, np.sin(2 * math.pi * pos * tempo / 8)
-        if m == "circle":
+        if m == "sweep":  # flat, an arch over the crowd, a smile, a slant; on a middle, a high or a low line
+            w = 2 * math.pi * pos * tempo / 16
+            u = np.sin(w)
+            v = (z, 0.6 * np.cos(2 * w), -0.6 * np.cos(2 * w), 0.5 * u)[var % 4]
+            return u, v + PATH_LEVELS[(var // 4) % len(PATH_LEVELS)]
+        if m == "nod":  # straight, on a slant, or nodding while it drifts across
             w = 2 * math.pi * pos * tempo / 8
-            return np.sin(w), np.cos(w)
-        if m == "figure8":
+            v = np.sin(w)
+            return (z, 0.5 * v, 0.6 * np.sin(w / 4))[var % 3], v
+        if m == "circle":  # a circle, a wide or a tall ellipse, a tilted one; one way round, then the other
             w = 2 * math.pi * pos * tempo / 8
-            return np.sin(w), np.sin(2 * w)
+            way = -1.0 if (var // 4) % 2 else 1.0
+            u, v = (
+                (np.sin(w), np.cos(w)),
+                (np.sin(w), 0.55 * np.cos(w)),
+                (0.6 * np.sin(w), np.cos(w)),
+                (np.sin(w), 0.75 * np.sin(w + math.pi / 3)),
+            )[var % 4]
+            return way * u, v
+        if m == "figure8":  # lying, standing, lying the other way round
+            w = 2 * math.pi * pos * tempo / 8
+            return ((np.sin(w), np.sin(2 * w)), (0.6 * np.sin(2 * w), np.sin(w)), (-np.sin(w), np.sin(2 * w)))[var % 3]
+        if m == "spiral":  # a circle that opens wide and closes again every four bars
+            w = 2 * math.pi * pos * tempo / 8
+            r = 0.6 - 0.4 * np.cos(2 * math.pi * pos / 16 + (math.pi if var % 2 else 0.0))
+            way = -1.0 if (var // 2) % 2 else 1.0
+            return way * r * np.sin(w), r * np.cos(w)
+        if m == "rose":  # a flower: four petals (a plus, an X) or three (pointing up, pointing down)
+            w = 2 * math.pi * pos * tempo / 20  # (through the middle it turns fast: as fast as a figure eight)
+            k = var % 4
+            r = np.cos((3 if k % 2 else 2) * w)
+            if k == 2:  # the X: turned an eighth, stretched back to a full swing on both axes
+                return ROSE_X * r * np.sin(w + math.pi / 4), ROSE_X * r * np.cos(w + math.pi / 4)
+            return r * np.sin(w), (-1.0 if k == 3 else 1.0) * r * np.cos(w)
+        if m == "knot":  # a Lissajous knot: three loops across and two up, two and three, three and four
+            w = 2 * math.pi * pos * tempo / 24
+            a, b = ((3, 2), (2, 3), (3, 4))[var % 3]
+            return np.sin(a * w), np.sin(b * w + math.pi / 4)
+        if m == "scissor":  # every other head the other way: the beams keep crossing; across, up and down, or both
+            w = 2 * math.pi * pos * tempo / 8
+            s = alt * np.sin(w)
+            return ((s, z), (0.25 * alt + z, s), (s, 0.6 * s))[var % 3]
+        if m == "pendulum":  # one side to the other per bar: it hangs, swings through and lands on the one
+            q = pos * self._pace_now() / PENDULUM_BEATS
+            k = np.floor(q).astype(np.int64)
+            x = np.clip((np.mod(q, 1.0) - PENDULUM_HANG) / (1 - PENDULUM_HANG), 0.0, 1.0)
+            u0 = np.where(np.mod(k, 2) == 0, -1.0, 1.0)
+            u = u0 - 2 * u0 * (0.5 - 0.5 * np.cos(math.pi * x))
+            v = (-0.5 * (1 - u * u), 0.5 * (1 - u * u), z)[var % 3]  # a bob dipping through the middle, or lifting
+            return u, v + PATH_LEVELS[(var // 3) % len(PATH_LEVELS)]
         ru, rv = self._reach_uv
         nb_pan, nb_tilt = self.move_beats.get(j, (1, 1))
         tr_pan, tr_tilt = self.move_travel.get(j, (0.9, 0.9))
 
-        def step(n, travel):
+        def step(n, travel):  # hold at the landing, then jump the target so the head arrives on the next landing
+            n = max(1, round(n / self._pace_now()))  # (at a pace: a move a beat where the motors take two)
             q = pos / n
             return np.floor(q).astype(np.int64), np.where(np.mod(q, 1.0) >= 1.0 - travel, 1.0, 0.0)
 
-        if m == "step_on_beat":
-            k, ld = step(max(nb_pan, nb_tilt), max(tr_pan, tr_tilt) * 0.6)
-            spots = np.array([(-1, -0.6), (1, 0.4), (-0.4, 1), (0.6, -0.8)])
-            s0, s1 = spots[np.mod(k, 4)], spots[np.mod(k + 1, 4)]
-            return (
-                0.35 * ru * (s0[:, 0] + (s1[:, 0] - s0[:, 0]) * ld),
-                0.35 * rv * (s0[:, 1] + (s1[:, 1] - s0[:, 1]) * ld),
-            )
-        if m == "bounce":
+        def between(seq, k, ld):  # from spot k to spot k + 1 of a cycle
+            seq = np.asarray(seq, dtype=float)
+            a, b = seq[np.mod(k, len(seq))], seq[np.mod(k + 1, len(seq))]
+            return a + (b - a) * (ld[:, None] if seq.ndim > 1 else ld)
+
+        if m == "step_on_beat":  # a spot per move: the classic four, a square, a triangle, a cross
+            k, ld = step(max(nb_pan, nb_tilt), max(tr_pan, tr_tilt) * 0.6)  # diagonal steps are shorter
+            s = between(STEP_SPOTS[var % len(STEP_SPOTS)], k, ld)
+            return 0.35 * ru * s[:, 0], 0.35 * rv * s[:, 1]
+        if m == "sway":  # the basic step: out and down, up in the middle, out the other way and down, up again
+            k, ld = step(max(nb_pan, nb_tilt), max(tr_pan, tr_tilt))
+            s = between(SWAY_SPOTS, k, ld)
+            return SWAY_U * ru * s[:, 0], SWAY_V * rv * s[:, 1]
+        if m == "zigzag":  # across the room in steps, up and down on every one, then back
+            k, ld = step(max(nb_pan, nb_tilt), max(tr_pan, tr_tilt))  # (a full bounce or swing every move)
+            across = 0.8 * between(ZIGZAG, k, ld)
+            updown = 0.5 * between((1.0, -1.0), k, ld)
+            if var % 2:  # standing: up the room in steps, left and right on every one
+                return 0.5 * ru * updown * 2, across
+            return across, rv * updown
+        if m == "bounce":  # up and down, landing on the beat; straight, on a slant, or walking across
             k, ld = step(nb_tilt, tr_tilt)
             v0 = np.where(np.mod(k, 2) == 0, 1.0, -1.0)
-            return z, 0.5 * rv * (v0 + (-v0 - v0) * ld)
-        if m == "swing":
+            sway = v0 + (-v0 - v0) * ld
+            if var % 3 == 1:
+                return 0.25 * ru * sway, 0.5 * rv * sway
+            if var % 3 == 2:  # a new place every second landing
+                return 0.5 * ru * between(WALK, k // 2, ld * (np.mod(k, 2) == 1)), 0.5 * rv * sway
+            return z, 0.5 * rv * sway
+        if m == "swing":  # left and right, landing on the beat; flat, on a slant, or climbing
             k, ld = step(nb_pan, tr_pan)
             u0 = np.where(np.mod(k, 2) == 0, 1.0, -1.0)
-            return 0.5 * ru * (u0 + (-u0 - u0) * ld), z
+            sway = u0 + (-u0 - u0) * ld
+            if var % 3 == 1:
+                return 0.5 * ru * sway, 0.25 * rv * sway
+            if var % 3 == 2:
+                return 0.5 * ru * sway, 0.5 * rv * between(WALK, k // 2, ld * (np.mod(k, 2) == 1))
+            return 0.5 * ru * sway, z
         if m == "ballyhoo":
 
             def rnd(k):
-                return np.mod(np.sin(k * 12.9898 + seed * 78.233) * 43758.5453, 1.0) * 2 - 1
+                return np.mod(np.sin(k * 12.9898 + (seed + 101 * var) * 78.233) * 43758.5453, 1.0) * 2 - 1
 
-            seg = np.floor(pos / 2)
-            x = np.clip(np.mod(pos, 2) / 2, 0.0, 1.0)
+            bp = 2 / self._pace_now()  # beats per stretch
+            seg = np.floor(pos / bp)
+            x = np.clip(np.mod(pos, bp) / bp, 0.0, 1.0)
             a = 0.5 - 0.5 * np.cos(math.pi * x)
             amp = 0.6
             return (
                 amp * (rnd(seg) + (rnd(seg + 1) - rnd(seg)) * a),
                 amp * (rnd(seg + 1000) + (rnd(seg + 1001) - rnd(seg + 1000)) * a),
             )
-        w = seed * 1.3  # still: a slow drift, never frozen
+        w = seed * 1.3 + var * 0.9  # still: a slow drift, never frozen
         return (
             DRIFT_U * np.sin(2 * math.pi * pos / DRIFT_BEATS_U + w),
             DRIFT_V * np.sin(2 * math.pi * pos / DRIFT_BEATS_V + 2 * w),
@@ -608,13 +933,19 @@ class MotionMixin:
             pos = pos - idx * min(1.0, WAVE_BEATS / max(count - 1, 1))
         pos = pos + role["phase"]
         seed = role["seed"] if role["seed"] is not None else (idx if f in ("wave",) else 0)
-        tempo = TEMPO[max(0, min(3, d.intensity))]
+        tempo = TEMPO[max(0, min(3, d.intensity))] * d.pace
+        self._pace = d.pace
         aim_name = self._aim_name(d.aim, j)
         self._reach_uv = self.reach_uv[j].get(aim_name, (1.0, 1.0))
-        u, v = self._shape_v(movement, pos, seed, tempo, j)
-        if movement in ("sweep", "nod", "circle", "figure8") and tempo > 1:
+        var = self._path_var(d, movement)
+        alt = 1.0
+        if movement == "scissor":  # every other head the other way (mirrored: counted from the outside in)
+            k = min(idx, count - 1 - idx) if f == "mirror" else idx
+            alt = -1.0 if k % 2 else 1.0
+        u, v = self._shape_v(movement, pos, seed, tempo, j, var, alt)
+        if movement in SMOOTH_PATHS and tempo > 1:
             u, v = u / math.sqrt(tempo), v / math.sqrt(tempo)
-        if movement not in ("bounce", "swing", "step_on_beat", "follow_lead", "still"):  # (the drift: as is)
+        if movement not in FIXED_SIZE:  # (the drift: as is)
             scale = MOVE_SCALE[max(0, min(3, d.intensity))]
             u, v = u * scale, v * scale
         head_pos = self.head_pos[j]
@@ -623,20 +954,32 @@ class MotionMixin:
         az = aim["az"] + u * aim["az_amp"]
         el = aim["el"] + v * aim["el_amp"]
         cp = self._cell_place(j)  # a cell of a bar whose cells tilt on their own: its waves roll along the bar
-        if movement == "pour":
+        row = self._row_dir_v(d, beat + phase, j, role, aim, aim_name)  # in a row of bars: its figure (barrow.py)
+        if row is not None:
+            out = row
+        elif movement == "pour":
             out = self._pour_dir_v(d, beat + phase, j, role, aim_name)
+        elif movement == "interleave":  # odd and even heads cross, each half moving while it is dark (interleave.py)
+            out = self._interleave_dir_v(d, beat + phase, j, role, aim_name)
+        elif movement == "twister":
+            out = self._twister_v(d, beat + phase, role, j)
+        elif movement == "bed":
+            out = self._bed_v(d, beats, role, j)
         elif movement == "tilt_wave" or (f == "wave" and cp is not None and not ring):
             # A row of heads tilting up and down in a wave that rolls over the row: each head a step behind its
             # neighbour by where it hangs (left to right; mirrored: from the centre out). One wave per bar, every
             # two beats at the peaks. The beams fan out a little so the row reads as a row.
-            period = 2.0 if d.intensity >= 3 else 4.0
+            period = (2.0 if d.intensity >= 3 else 4.0) / max(d.pace, 1.0)
             amp = TILT_WAVE_DEG * (0.8 if period < 4 else 1.0)
             across = abs(side) if f == "mirror" else (side + 1) / 2
+            if var % 2 and f != "mirror":  # every other time it rolls the other way
+                across = 1 - across
             if cp is not None:  # the whole wave on each bar, its cells one after the other
                 across = abs(cp) if f == "mirror" else (cp + 1) / 2
             if ring:  # round the ring, the beams out of it
                 across = ring["frac"]
-            wave = np.sin(2 * math.pi * (beats / period - across * TILT_WAVE_SPAN))
+            span = TILT_WAVE_SPAN * (0.5 if (var // 2) % 2 else 1.0)  # …and half the time half a wave at once
+            wave = np.sin(2 * math.pi * (beats / period - across * span))
             centre = aim["el"] - 8 if aim["el"] < 0 else aim["el"]  # over the crowd: room for the top of the wave
             if aim_name == "down":  # straight down already: the wave rolls round it, never over it
                 centre = aim["el"]
@@ -644,6 +987,10 @@ class MotionMixin:
             az = np.full_like(ts, aim["az"] + side * (30 if f == "fan" else 15), dtype=float)
             if ring:
                 az = np.full_like(ts, self._crown_az(ring), dtype=float)
+            elif aim_name != "down" and geometry.over_ground(head_pos, self.stage) >= LOW_HEAD_M:
+                # the bottom of the wave lands over the crowd (the throw line), not at the stage: a low head lifts
+                # its wave rather than having it squeezed flat
+                centre = max(centre, float(geometry.throw_lowest_deg(head_pos, self.stage, az[0])) + amp)
             el = centre + amp * wave + role["vside"] * 6
             out = self._direction_v(az, el)
         elif ring and f in RING_FORMATIONS:  # a crown, a cone, a twister
@@ -667,6 +1014,11 @@ class MotionMixin:
             elif f == "wave" and role["vside"]:
                 el = el + role["vside"] * 6
             out = self._direction_v(az, el)
+        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
+        if row is not None:  # (a row of bars plays as one: no bar leaves its figure for the camera)
+            pass
+        elif j in self.camera_heads and movement not in ("twister", "bed", "interleave"):
+            out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":
             progress = np.clip((ts - d.start) / max(d.end - d.start, 1e-6), 0, 1)[:, None]
             up = geometry.direction(0, 75)
@@ -674,7 +1026,13 @@ class MotionMixin:
             out = out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9)
         if self.zones.heads:
             out = self.zones.filter(head_pos, out)
-        out = self._room_safe_v(out, j)  # off the ceiling, not back at the DJ, not into the rig
+        if row is not None:  # (a row of bars stands its beams up: its own range, barrow.py)
+            out = self._throw_v(out, j)
+        else:
+            out = self._room_safe_v(out, j)  # off the ceiling, not back at the DJ, not into the rig
+        # (last: the limits above can turn a beam back onto the DJ)
+        if row is None and (f in ("focus", "cross") or movement == "twister"):
+            out = clear_of_dj(head_pos, out, self.dj_head)
         return self._eye_safe_v(out, head_pos[2])
 
     def _room_safe_v(self, out: np.ndarray, j: int) -> np.ndarray:
@@ -683,10 +1041,19 @@ class MotionMixin:
         the whole phrase (switching between them would jump)."""
         head_pos = self.head_pos[j]
         steep = geometry.room_safe_v(out, head_pos, self.stage)
-        if not self.stage.get("back_guard", True) or len(self.heads) < 2 or np.array_equal(steep, out):
-            return steep
-        side = geometry.room_safe_v(out, head_pos, self.stage, sideways=True)
-        return side if self._into_rig(side, j) < self._into_rig(steep, j) else steep
+        if self.stage.get("back_guard", True) and len(self.heads) >= 2 and not np.array_equal(steep, out):
+            side = geometry.room_safe_v(out, head_pos, self.stage, sideways=True)
+            steep = side if self._into_rig(side, j) < self._into_rig(steep, j) else steep
+        return self._throw_v(steep, j)
+
+    def _throw_v(self, out: np.ndarray, j: int) -> np.ndarray:
+        """Head j's beams towards the audience over the crowd, off the side walls by the stage (geometry.throw_v).
+        A truss that plays down onto the crowd under it keeps its steep beams; a low head aims up: only the walls."""
+        if getattr(self, "truss_aim", None) and self.truss_aim[j] == "down":
+            return out
+        head_pos = self.head_pos[j]
+        low = geometry.over_ground(head_pos, self.stage) < LOW_HEAD_M
+        return geometry.throw_v(out, head_pos, self.stage, floor=not low)
 
     def _into_rig(self, dirs: np.ndarray, j: int) -> int:
         """How many of head j's beams (rows of `dirs`) pass close by another head."""
@@ -757,6 +1124,7 @@ class MotionMixin:
         hi_p = np.where(INVP > 0, PH, P - PH)
         lo_t = np.where(INVT > 0, -(T_ - TH), -TH)
         hi_t = np.where(INVT > 0, TH, T_ - TH)
+        mid_p = (lo_p + hi_p) / 2
         ks = np.array([-2, -1, 0, 1, 2], float) * 360.0
         wp, wt = 1 / VP, 1 / VT
         # IK pieces that don't depend on the motor position, for all frames at once
@@ -776,16 +1144,17 @@ class MotionMixin:
         if avoid:
             HP = np.array(self.head_pos, dtype=float)
             ROLL = [geometry.mount_roll(fx) for fx, _ in self.head_fx]
-            # a moving bar's cells share its motor: the first cell's move is checked for every cell of the bar
+            # a moving bar's cells share its motor: the leading cell's move is checked for every cell of the bar
             owner = [self._motor_owner(j) for j in range(n)]
+            lead = self._motor_leaders()
             cells: dict[str, list[int]] = {}
             for j in range(n):
                 cells.setdefault(owner[j], []).append(j)
             ROWS = np.array(
-                [k for j in range(n) for k in (cells[owner[j]] if cells[owner[j]][0] == j else [j])]
+                [k for j in range(n) for k in (cells[owner[j]] if lead[owner[j]] == j else [j])]
             )  # positions to test, per row
             OWNER = np.array(
-                [j for j in range(n) for _ in (cells[owner[j]] if cells[owner[j]][0] == j else [j])]
+                [j for j in range(n) for _ in (cells[owner[j]] if lead[owner[j]] == j else [j])]
             )  # whose motor each row is
 
             slot = np.full(n, -1)
@@ -829,8 +1198,8 @@ class MotionMixin:
                 & (ct >= lo_t[:, None] - 1e-6)
                 & (ct <= hi_t[:, None] + 1e-6)
             )
-            if pos is None:
-                cost = np.abs(cp) + np.abs(ct)
+            if pos is None:  # the first frame: the pan's turn nearest the middle of its range (geometry.ik)
+                cost = np.abs(cp - mid_p[:, None]) + np.abs(ct)
             else:
                 cost = np.abs(cp - pos[:, 0:1]) * wp[:, None] + np.abs(ct - pos[:, 1:2]) * wt[:, None]
             cost = np.where(ok, cost, np.inf)
@@ -838,9 +1207,19 @@ class MotionMixin:
             rows = np.arange(n)
             gp, gt = cp[rows, best], ct[rows, best]
             none = ~ok.any(axis=1)
-            if none.any():  # unreachable: clamp the plain solution into range
-                gp = np.where(none, np.clip(ph, lo_p, hi_p), gp)
-                gt = np.where(none, np.clip(th, lo_t, hi_t), gt)
+            if none.any():  # unreachable: as geometry.ik, the tilt as far as it goes, the pan on a turn near the head
+                pan_ok = (cp >= lo_p[:, None] - 1e-6) & (cp <= hi_p[:, None] + 1e-6)
+                ctc = np.clip(ct, lo_t[:, None], hi_t[:, None])
+                err = np.where(pan_ok, np.abs(ct - ctc), np.inf)
+                near = pan_ok & (err <= err.min(axis=1, keepdims=True) + geometry.UNREACHABLE_SLACK_DEG)
+                if pos is None:
+                    c2 = np.abs(cp - mid_p[:, None]) + np.abs(ctc)
+                else:
+                    c2 = np.abs(cp - pos[:, 0:1]) * wp[:, None] + np.abs(ctc - pos[:, 1:2]) * wt[:, None]
+                b2 = np.argmin(np.where(near, c2, np.inf), axis=1)
+                some = pan_ok.any(axis=1)
+                gp = np.where(none, np.where(some, cp[rows, b2], np.clip(ph, lo_p, hi_p)), gp)
+                gt = np.where(none, np.where(some, ctc[rows, b2], np.clip(th, lo_t, hi_t)), gt)
             if bar.any():
                 gp = np.where(bar, 0.0, gp)
                 gt = np.where(bar, np.clip(bar_theta[s_], lo_t, hi_t), gt)

@@ -30,6 +30,45 @@ def test_a_vocal_line_coming_in_before_a_downbeat_starts_the_section_there():
     assert a.phrases[1].end == q.start
 
 
+def test_a_line_between_verse_lines_leaves_a_boundary_that_has_its_own_lead_in():
+    """Driving Home for Christmas: the verse's last line comes in two bars before the chorus after a breath, and
+    the chorus has its own line into its downbeat. The chorus starts where it starts, with that line as pickup."""
+    a = synthetic_analysis()
+    beats = a.beats
+    bars = beats[::4]
+    p = a.phrases[2]
+    start = p.start
+    k0 = int(np.searchsorted(beats, start - 0.05))  # the boundary's downbeat
+    fps = 20.0
+    env = np.full(int(a.duration * fps) + 1, -60.0)
+    env[: int(5 * fps)] = -10.0  # (something to set the levels by)
+    verse = beats[k0 - 9]  # a line after a long rest, one beat before the downbeat two bars early…
+    env[int(verse * fps) : int(beats[k0 - 3] * fps)] = -10.0
+    own = beats[k0 - 1]  # …and, after a breath, the chorus's own line, one beat before its downbeat
+    env[int(own * fps) : int((own + 8) * fps)] = -10.0
+    vocal_pickups(a.phrases, beats, bars, env, fps)
+    q = a.phrases[2]
+    assert q.start == pytest.approx(start)
+    assert (q.pickup_beats, q.pickup_kind) == (1, "early") and q.pickup_start == pytest.approx(own)
+
+
+def test_a_line_after_a_breath_does_not_move_a_boundary():
+    a = synthetic_analysis()
+    beats = a.beats
+    bars = beats[::4]
+    p = a.phrases[2]
+    start = p.start
+    k0 = int(np.searchsorted(beats, start - 0.05))
+    fps = 20.0
+    env = np.full(int(a.duration * fps) + 1, -60.0)
+    env[: int(5 * fps)] = -10.0
+    env[int(beats[k0 - 14] * fps) : int(beats[k0 - 9] * fps)] = -10.0  # sung until three beats before the line
+    entry = beats[k0 - 6]  # a line two beats before the bar before the boundary, after a breath
+    env[int(entry * fps) : int((entry + 8) * fps)] = -10.0
+    vocal_pickups(a.phrases, beats, bars, env, fps)
+    assert a.phrases[2].start == pytest.approx(start)
+
+
 @pytest.fixture(scope="module")
 def led():
     a = synthetic_analysis()

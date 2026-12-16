@@ -112,8 +112,10 @@ final class Djay: DJReader, @unchecked Sendable {
             }
             for n in c.decks {  // what must be on time: the playhead
                 let play = value(c, "Play / Pause, Deck \(n)") == "Active"
-                let secs = Self.clock(value(c, "Elapsed time, Deck \(n)"))
+                let clockText = value(c, "Elapsed time, Deck \(n)") ?? value(c, "Time, Deck \(n)")  // djay 6: "Time"
+                let duration = clockText?.hasPrefix("-") == true ? value(c, "Duration, Deck \(n)") : nil
                 lock.lock()
+                let secs = Self.position(clockText, length: info[n]?.length ?? 0, duration: duration)
                 let head = heads[n] ?? Playhead()
                 heads[n] = head
                 head.setPlay(play, now)
@@ -192,6 +194,21 @@ final class Djay: DJReader, @unchecked Sendable {
         return n.count == 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n[0] * 60 + n[1]
     }
 
+    /// A deck's clock as the second the playhead last crossed. djay 5 shows the elapsed time ("01:07" → 67);
+    /// djay 6 one clock, elapsed or (after a click on it) remaining ("-02:28"). Both drop the fraction, so the
+    /// remaining clock turns to -02:28 when the playhead crosses length - 149 s: exact with the track's exact
+    /// length; without it djay's whole-second Duration + 0.5 (up to half a second off).
+    static func position(_ text: String?, length: Double, duration: String?) -> Double? {
+        guard let secs = clock(text) else { return nil }
+        guard (text ?? "").trimmingCharacters(in: .whitespaces).hasPrefix("-") else { return Double(secs) }
+        var length = length
+        if length <= 0 {
+            guard let whole = clock(duration) else { return nil }
+            length = Double(whole) + 0.5
+        }
+        return max(0, length - Double(secs) - 1)
+    }
+
     /// "73%" → 0.73.
     static func percent(_ text: String?) -> Double? {
         guard let t = text?.trimmingCharacters(in: .whitespaces) else { return nil }
@@ -200,7 +217,7 @@ final class Djay: DJReader, @unchecked Sendable {
 }
 
 /// djay's deck controls by their VoiceOver labels, with what the labels themselves say: the deck numbers
-/// ("Elapsed time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
+/// ("Elapsed time, Deck 1"; djay 6: "Time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
 struct Controls {
     var labels: [String: [AXUIElement]] = [:]
     var decks: [Int] = []
@@ -212,7 +229,7 @@ struct Controls {
         for k in labels.keys {
             guard let r = k.range(of: ", Deck ", options: .backwards), let n = Int(k[r.upperBound...]) else { continue }
             let head = k[..<r.lowerBound]
-            if head == "Elapsed time" { decks.insert(n) } else if let b = Double(head) { bpm[n] = b }
+            if head == "Elapsed time" || head == "Time" { decks.insert(n) } else if let b = Double(head) { bpm[n] = b }
         }
         self.decks = decks.sorted()
     }
@@ -226,7 +243,7 @@ final class Playhead {
 
     private var ticks: [(seen: Double, pos: Double)] = []
     private var coarse: (seen: Double, pos: Double)?
-    private(set) var label: Int?
+    private(set) var label: Double?
     private(set) var speed = 1.0
     private(set) var play = false
     private var frozen = 0.0
@@ -260,25 +277,25 @@ final class Playhead {
     }
 
     /// A new label value: a tick (the playhead crossed a whole second) or a jump (seek, loop).
-    func seen(_ new: Int, _ t: Double) {
+    func seen(_ new: Double, _ t: Double) {
         let old = label
         label = new
         guard let old else {
-            coarse = (t, Double(new) + 0.5)
-            frozen = Double(new) + 0.5
+            coarse = (t, new + 0.5)
+            frozen = new + 0.5
             return
         }
-        if new == old + 1 {
-            if !ticks.isEmpty, !(-0.05...(Self.late + 0.05)).contains(at(t) - Double(new)) { ticks.removeAll() }  // a nudge meanwhile
-            ticks.append((t, Double(new)))
+        if abs(new - old - 1) < 1e-6 {
+            if !ticks.isEmpty, !(-0.05...(Self.late + 0.05)).contains(at(t) - new) { ticks.removeAll() }  // a nudge meanwhile
+            ticks.append((t, new))
             if ticks.count > Self.keep { ticks.removeFirst() }
             coarse = nil
-            frozen = Double(new)
+            frozen = new
             return
         }
         ticks.removeAll()  // anything else: the DJ moved the playhead
-        coarse = (t, Double(new) + 0.5)
-        frozen = Double(new) + 0.5
+        coarse = (t, new + 0.5)
+        frozen = new + 0.5
     }
 }
 
@@ -348,7 +365,8 @@ final class DjayLibrary: @unchecked Sendable {
 /// The tracks djay streams (Spotify), from its library (MediaLibrary.db, read only): which recording each is (the
 /// service's id, the ISRC, the length), by title and artist as its decks show them. A port of streamed.py's
 /// djay_streams: djay's records are a key/value archive ("TSAF"), each value followed by its key; strings as
-/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian).
+/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian); 64-bit ones (djay Pro 6 for
+/// Windows) as 0x14, zero padding to an 8-byte boundary, then 8 bytes.
 final class DjayStreams: @unchecked Sendable {
     static let text: Set<String> = ["title", "artist", "isrc"]
     static let keys = text.union(["duration", "uuid", "titleIDs", "titleID", "sourceURIs", "type", "bpm"])  // never a value
@@ -398,11 +416,11 @@ final class DjayStreams: @unchecked Sendable {
         let f = fields(data)
         guard let uri = f.uris.first(where: { $0.hasPrefix("spotify:track:") }), let title = f.text["title"] else { return nil }
         return StreamedTrack(service: "spotify", id: String(uri.split(separator: ":").last!), title: title, artist: f.text["artist"] ?? "",
-                      isrc: f.text["isrc"] ?? "", length: Double(f.floats["duration"] ?? 0))
+                      isrc: f.text["isrc"] ?? "", length: f.floats["duration"] ?? 0)
     }
 
     /// The strings and floats of one record, by key (the first of each key: the record's own, not a nested one).
-    static func fields(_ data: Data) -> (text: [String: String], floats: [String: Float], uris: [String]) {
+    static func fields(_ data: Data) -> (text: [String: String], floats: [String: Double], uris: [String]) {
         let b = [UInt8](data)
         var strings: [(start: Int, end: Int, text: String)] = []  // as re.finditer(rb"\x08([^\x00]{0,1000})\x00")
         var i = 0
@@ -418,13 +436,15 @@ final class DjayStreams: @unchecked Sendable {
         for (v, k) in zip(strings, strings.dropFirst()) where v.end == k.start && Self.text.contains(k.text) && !keys.contains(v.text) {
             if text[k.text] == nil { text[k.text] = v.text }  // a value directly followed by its key
         }
-        var floats: [String: Float] = [:]
+        var floats: [String: Double] = [:]
         for key in ["duration", "bpm"] {
             let needle: [UInt8] = [0x08] + Array(key.utf8) + [0x00]
             guard let at = firstIndex(of: needle, in: b), at >= 8 else { continue }
-            let pad = b[(at - 8)..<(at - 4)]  // the float ends where its key starts
-            if let last = pad.lastIndex(where: { $0 != 0 }), b[last] == 0x13 {
-                floats[key] = b[(at - 4)..<at].withUnsafeBytes { Float(bitPattern: UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+            // the number ends where its key starts: a double (0x14, djay Pro 6 for Windows) or a float (0x13)
+            if at >= 16, let last = b[(at - 16)..<(at - 8)].lastIndex(where: { $0 != 0 }), b[last] == 0x14 {
+                floats[key] = b[(at - 8)..<at].withUnsafeBytes { Double(bitPattern: UInt64(littleEndian: $0.loadUnaligned(as: UInt64.self))) }
+            } else if let last = b[(at - 8)..<(at - 4)].lastIndex(where: { $0 != 0 }), b[last] == 0x13 {
+                floats[key] = Double(b[(at - 4)..<at].withUnsafeBytes { Float(bitPattern: UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) })
             }
         }
         let uris = strings.map(\.text).filter { u in

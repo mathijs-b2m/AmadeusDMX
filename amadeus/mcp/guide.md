@@ -7,9 +7,21 @@ Amadeus DMX runs a light show to the music by itself. You help the user set up w
 
 - A **set** is the user's lighting gear: each fixture's model (`fixture`, a library key), DMX `mode`, `universe`
   and start `address`, its calibration (`pan_invert`, `tilt_invert`, `pan_home_deg`, …), where the DMX goes,
-  safety and the decision model. Most people have one or two.
-- A **rig** is a venue: the stage (`width_m`, `ceiling_m`, `room_depth_m`, `room_width_m` (the hall wall to wall; missing: 2 m either side of the stage), `outdoor`), the trusses and towers,
-  the LED wall (`screen`), zones. It remembers, per set, where each of that set's fixtures hangs on it.
+  safety and the decision model. Most people have one or two. A fixture standing in for another model (a spare
+  for a broken one) carries `plays_as`, that model's library key: the show groups and pairs it with them, sizes its moves by their motion and shows the colour their wheel would; its own
+  `fixture` and `mode` still drive its DMX. Remove `plays_as` when the real one is back.
+- A fixture with a `link` (`"l-…"`) is one physical light that is in several sets. Every fixture with that link
+  is the same light: change its name, address, mode or calibration in one set and the others follow when you
+  save; where it hangs on a rig is shared by every set on that rig. Don't add, copy or change `link` yourself:
+  leave it as it is, and give `_loaded` back as get_show gave it. `save_show` lists the other sets in `linked_sets`, and warns when the change makes the light
+  overlap something there. Copying a set with `create_set` `linked: true` makes a set of the same lights.
+- A **rig** is a venue: the stage (`width_m`, `ceiling_m`, `room_depth_m`, `room_width_m` (the hall wall to wall; missing: 2 m either side of the stage), `room_back_m` (from the stage's front edge back to the back wall; missing: 1.5 m behind the rig; the whole room's length is this plus `room_depth_m`), `outdoor`, `dj_floor` (the DJ on the floor at a lower console, no riser), `camera_x_m`, `camera_y_m`, `camera_z_m` (a camera filming the show, in metres: most heads play towards it; `camera_share` how many, 0..1, default 0.7), `dj_y_m` (where the front of the DJ's booth stands, negative behind the stage's front edge; missing: it follows the stage and the rig)), the trusses and towers,
+  the LED wall (`screen`: `{"width_m"}`, and `"pixels": [w, h]` its resolution as the LED processor maps it, which
+  sets its shape; `"panel_px"` one panel's pixels when known), zones. It remembers, per set, where each of that set's fixtures hangs on it. A rig's `groups` is what the user set per group of
+  lights by eye: `{"overhead": {"max": 0.7}, "MAC 700": {"lead": true}}`, `max` a ceiling on that group's light and
+  `lead` a head group as the show's main character (their solo in calm parts, leading build-ups, in front in drops,
+  towards the camera). Groups go by their names in the app's Groups panel: give heads a hand-made `group` to name
+  them. Leave it alone unless the user asks: they set it by looking at the lights.
 - A show plays **one set on one rig**. The active pair is what the apps open and what a show plays.
 
 `get_show` gives a set on a rig as **one combined dict**: the set's keys, the rig's `stage`, `trusses`, `zones`
@@ -30,14 +42,14 @@ A truss: `{"id", "type": "quatro", "length_m", "x_m" (its centre), "y_m", "z_m",
 `diameter_m`, `arc_deg`; a carré (a rectangle of truss on four legs, standing on the floor) `"shape": "carre"`,
 `width_m`, `depth_m`, `z_m` the frame's height (round it like round a full circle, from its front middle). A light stand is the cheap kind: `"type": "bridge"` (a bar on a tripod at each end) or
 `"tbar"` (a T-bar on one tripod), `z_m` the bar's height, with `max_kg`, `min_height_m` and `max_height_m` from
-the maker when known. A scaffold wall (the
+the maker when known, and `"bar": "deco"` when its bar is a triangle of deco truss, not a tube. A scaffold wall (the
 tube wall of a festival stage, standing on the floor) is a straight truss with `"type": "scaffold"`: `length_m` its
-width, `z_m` its top, `depth_m`, and about `bay_m` between its standards and `lift_m` between its ledgers. A truss may say where its heads play: `"aim": "audience"` or `"down"`.
+width, `z_m` its top, `depth_m`, and about `bay_m` between its standards and `lift_m` between its ledgers. A flight case used as a riser on the floor is `"type": "case"`: `length_m` across, `depth_m`, `z_m` the height of its lid; it carries one or two fixtures standing on its lid (`truss_side` `top`), one in the middle or two at a quarter of its length from each end. A truss may say where its heads play: `"aim": "audience"` or `"down"`.
 
 A fixture's placement: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (counter-clockwise seen
 from above), and on a truss `truss` (its id), `truss_pos_m` (from the truss's centre along it; from the base on
 a tower), `truss_side` (`under`, `top`, `front`, `back`; a tower also `left`, `right`) and `mount_roll_deg`
-(90 on the front face, 270 on the back); on a scaffold also `truss_lift`, which ledger (1 is the lowest). Fixtures without motors can have `aim`: `[azimuth°, elevation°]`.
+(90 on the front face, 270 on the back); on a scaffold also `truss_lift`, which ledger (1 is the lowest). Fixtures without motors can have `aim`: `[azimuth°, elevation°]`. Tilting bars standing in a row across the room play as one row; `bar_aim` on a bar says where the row points: `audience` (low over the floor into the room) or `up` (up over the stage, back towards the performers). Without it the row's place decides: in front of a DJ on the floor (`dj_floor`) it plays into the room, else up.
 When you put a fixture on a truss, set `truss`, `truss_pos_m`, `truss_side` and `mount`; the engine works out
 the rest when it loads the rig. If in doubt, let `automount` place it and adjust from there.
 

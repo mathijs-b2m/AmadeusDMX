@@ -39,15 +39,25 @@ public interface IRigEditorAPI
     Task<Dictionary<string, Dictionary<string, JSONValue>>> InOrderPlacements(IReadOnlyDictionary<string, JSONValue> layout);
     Task SaveRigStructure(IReadOnlyDictionary<string, JSONValue> layout, string rig);
     Task SaveRig(IReadOnlyDictionary<string, JSONValue> layout, string rigName, string setName);
+    /// The groups of lights on the layout as it is now (the editor's group table).
+    Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout) => Task.FromResult<LightGroup[]>([]);
     /// The drawings under a rig (an import's plans), lining one up again (saves the rig), taking one away.
     Task<Underlay[]> Underlays(string rig) => Task.FromResult<Underlay[]>([]);
     Task<Underlay> AlignUnderlay(string rig, string id, Vec2 a, Vec2 b, double widthM) => throw new NotSupportedException();
     Task<Underlay[]> RemoveUnderlay(string rig, string id) => throw new NotSupportedException();
+    /// What the show is built around on this rig, and choosing it (amadeus/rig/group_settings.py).
+    Task<(string Current, MainChoice[] Choices)> MainCharacter(string rig, string set) =>
+        Task.FromResult<(string, MainChoice[])>(("", []));
+    Task SetMainCharacter(string rig, string set, string choice) => Task.CompletedTask;
 }
 
 /// The editor's calls on the engine's setup API.
 public sealed class SetupEditorAPI(SetupAPI api) : IRigEditorAPI
 {
+    public Task<(string Current, MainChoice[] Choices)> MainCharacter(string rig, string set) => api.MainCharacter(rig, set);
+
+    public Task SetMainCharacter(string rig, string set, string choice) => api.SetMainCharacter(rig, set, choice);
+
     public Task<(Dictionary<string, Dictionary<string, JSONValue>> Placements, Truss[]? Trusses)> AutomountPlacements(
         IReadOnlyDictionary<string, JSONValue> layout, IReadOnlyList<string>? ids, bool all) => api.AutomountPlacements(layout, ids, all);
 
@@ -71,6 +81,8 @@ public sealed class SetupEditorAPI(SetupAPI api) : IRigEditorAPI
 
     public Task SaveRig(IReadOnlyDictionary<string, JSONValue> layout, string rigName, string setName) =>
         api.SaveRig(layout, rigName, setName);
+
+    public Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout) => api.LayoutGroups(layout);
 
     public Task<Underlay[]> Underlays(string rig) => api.Underlays(rig);
 

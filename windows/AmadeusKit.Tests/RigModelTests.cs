@@ -51,6 +51,18 @@ public class RigModelTests
     }
 
     [Fact]
+    public void WhereARowOfBarsPointsGoesToTheWholeRowAndIsSaved()
+    {
+        var d = Document();
+        Assert.True(d.BarAim("a") is null && d.BarRow(["a"]).SequenceEqual(["a"]));  // (b: another mount)
+        d.SetBarAim(["a"], "audience");
+        var saved = new RigDocument("r", "s", d.Json());
+        Assert.True(saved.BarAim("a") == "audience" && saved.BarAim("b") is null);
+        saved.SetBarAim(["a"], "");
+        Assert.Null(new RigDocument("r", "s", saved.Json()).BarAim("a"));
+    }
+
+    [Fact]
     public void HeadsGroupedByHandAreSavedAndCanGoBackToAutomatic()
     {
         var d = Document();
@@ -226,6 +238,55 @@ public class RigModelTests
     }
 
     [Fact]
+    public void AGigbarIsDrawnAsItsLights()
+    {
+        // a fixture made of several lights (amadeus/library/parts.py): one element per light, along the bar, picked as the bar
+        var gig = FixtureDefinition.From(J.ParseElement("""
+            {"kind": "moving_head", "manufacturer": "Chauvet", "model": "GigBAR Move", "physical": {"size_mm": [1100, 144, 449]},
+             "modes": {"m": [{"attr": "red"}, {"attr": "color_macro", "default": 0}, {"attr": "pan"}, {"attr": "tilt"}]},
+             "parts": {"m": [{"name": "Par 1", "kind": "par", "channels": [0], "at": -0.3},
+                             {"name": "Derby 1", "kind": "effect", "channels": [1], "at": 0},
+                             {"name": "Mover 1", "kind": "moving_head", "channels": [2, 3], "at": 0.4}]}}
+            """u8));
+        var doc = new RigDocument("r", "s", """
+            {"stage": {"width_m": 8}, "fixtures": [{"id": "gig", "fixture": "chauvet/gigbar-move", "mode": "m", "x": 0.5, "y_m": 0, "z_m": 2, "mount": "stand"}]}
+            """u8);
+        var els = RigElements.Elements(doc, _ => gig);
+        Assert.Equal(["gig/par-1", "gig/derby-1", "gig/mover-1"], els.Select(e => e.Id));
+        Assert.Equal([FixtureKind.Par, FixtureKind.Par, FixtureKind.Head], els.Select(e => e.Kind));
+        Assert.Equal(["par", "effect", "moving_head"], els.Select(e => e.Body));
+        Assert.All(els, e => Assert.Equal("gig", e.PartOf));
+        Assert.Equal(4 - 0.33, els[0].Pos.X, 9);  // along its 1.1 m bar
+        Assert.Equal(4 + 0.44, els[2].Pos.X, 9);
+    }
+
+    [Fact]
+    public void AStandingTubeStandsUprightAHungOneLiesAlongItsTruss()
+    {
+        // LED tubes (amadeus/library/fixtures.py tube): known by name or by a slender pixel bar
+        var stick = FixtureDefinition.From(J.ParseElement("""
+            {"kind": "par_bar", "model": "Freedom Stick", "physical": {"size_mm": [161, 1550, 161]}, "modes": {"m": [{"attr": "red", "head": 1}, {"attr": "red", "head": 2}]}}
+            """u8));
+        Assert.True(stick.IsTube);
+        Assert.Equal("tube", stick.Look);
+        Assert.Equal(1.55, stick.BarLength, 9);
+        Assert.True(FixtureDefinition.From(J.ParseElement("""{"kind": "par_bar", "model": "Pixel Line", "physical": {"size_mm": [1000, 40, 45]}, "modes": {}}"""u8)).IsTube);
+        Assert.False(FixtureDefinition.From(J.ParseElement("""{"kind": "par_bar", "model": "Batten", "physical": {"size_mm": [1000, 100, 100]}, "modes": {}}"""u8)).IsTube);
+        var doc = new RigDocument("r", "s", """
+            {"stage": {"width_m": 8}, "fixtures": [{"id": "t", "fixture": "x/stick", "mode": "m", "x": 0.25, "y_m": 1, "z_m": 0, "mount": "floor"},
+                                                   {"id": "h", "fixture": "x/stick", "mode": "m", "x": 0.5, "y_m": -1, "z_m": 4, "mount": "hang"}]}
+            """u8);
+        var els = RigElements.Elements(doc, _ => stick);
+        Assert.Equal(2, els[0].Pos.X, 9);
+        Assert.Equal(2, els[1].Pos.X, 9);
+        Assert.Equal(0.3875, els[0].Pos.Z, 9);
+        Assert.Equal(1.1625, els[1].Pos.Z, 9);
+        Assert.Equal("tube", els[0].Body);
+        Assert.Equal(4, els[2].Pos.Z, 9);
+        Assert.NotEqual(els[2].Pos.X, els[3].Pos.X);
+    }
+
+    [Fact]
     public void ALightStandsTripodsStandUnderItsEndsOrItsMiddle()
     {
         var bridge = new Truss("bridge1", 3, 4, -1, 2.5) { Type = "bridge" };
@@ -277,6 +338,14 @@ public class RigModelTests
 
     // A carré (a rectangle of truss on four legs) goes round the same way as amadeus/rig/trusses.py has it
     // (mac/Tests/AmadeusKitTests/CarreTests.swift).
+    [Fact]
+    public void AStandCanCarryDecoTruss()
+    {
+        var json = """{"id": "b", "type": "bridge", "bar": "deco", "length_m": 3, "x_m": 2, "y_m": -1.5, "z_m": 3}""";
+        var t = Truss.From(J.ParseElement(Encoding.UTF8.GetBytes(json)));
+        Assert.True(t.IsDeco && t.IsStand && t.IsTube);
+    }
+
     [Fact]
     public void ACarreDecodesAndGoesRoundFromItsFrontMiddle()
     {

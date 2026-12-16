@@ -109,6 +109,15 @@ public sealed class FakeHost : IRigEditorHost, IRigEditorAPI
         return Task.CompletedTask;
     }
 
+    // the group table's groups
+    public LightGroup[] Groups = [];
+    public Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout)
+    {
+        Calls.Add("groups");
+        LastLayout = layout;
+        return Task.FromResult(Groups);
+    }
+
     // the drawings under the rig
     public Underlay[] UnderlayList = [];
     public Task<Underlay[]> Underlays(string rig)
@@ -553,6 +562,111 @@ public class RigEditorTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ADragTellsItsChangesOncePerRunOfTheQueue()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var queued = new List<Action>();
+        e.Coalesce = queued.Add;
+        var told = 0;
+        e.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(RigEditorModel.Version)) told++; };
+        var front = Tr(e, "front") with { };
+        Assert.True(e.Pick(Above(front.XM, front.YM), Down, false));
+        told = 0;
+        var v = e.Version;
+        for (var i = 1; i <= 20; i++) e.Drag(Above(front.XM, front.YM - 0.05 * i), Down, true);  // 20 moves before a frame
+        Assert.True(e.Version > v);       // the document and the scene's key follow every move
+        Assert.Equal(0, told);            // the views hear of it once the moves are handled
+        Assert.Single(queued);
+        queued[0]();
+        Assert.Equal(1, told);
+        e.Drag(Above(front.XM, front.YM - 1.5), Down, true);
+        e.EndDrag();                      // where it ended, at once
+        Assert.Equal(2, told);
+        Assert.Equal(front.YM - 1.5, Tr(e, "front").YM, 6);
+        Assert.True(e.IsDirty);
+    }
+
+    [Fact]
+    public void ASliderDragIsOneUndoStep()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var u = e.UndoManager!;
+        var width = e.Doc.Stage.WidthM;
+        e.BeginGesture();
+        foreach (var x in new[] { 0.5, 1.0, 1.5, 2.0 }) e.UpdateStage(s => s.WidthM = width + x);
+        e.EndGesture();
+        Assert.Equal(width + 2, e.Doc.Stage.WidthM, 6);
+        e.UpdateStage(s => s.CeilingM = 9);  // a change after it: a step of its own
+        u.Undo();
+        Assert.Equal(width + 2, e.Doc.Stage.WidthM, 6);
+        u.Undo();
+        Assert.Equal(width, e.Doc.Stage.WidthM, 6);  // the whole drag at once
+        Assert.False(e.IsDirty);
+        Assert.False(u.CanUndo);
+        foreach (var x in new[] { 1.0, 2.0 }) e.UpdateStage(s => s.WidthM = width + x);  // without a drag: a step each
+        u.Undo();
+        Assert.Equal(width + 1, e.Doc.Stage.WidthM, 6);
+    }
+
+    [Fact]
+    public void TheUndoHistoryIsCapped()
+    {
+        var u = new UndoManager { LevelsOfUndo = 3 };
+        var undone = new List<int>();
+        for (var i = 0; i < 5; i++) { var k = i; u.RegisterUndo(() => undone.Add(k)); }
+        while (u.CanUndo) u.Undo();
+        Assert.Equal([4, 3, 2], undone);  // the oldest two forgotten
+    }
+
+    [Fact]
+    public void TheStageInputIsBuiltOncePerChange()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var a = e.StageInput();
+        Assert.Same(a, e.StageInput());  // every frame asks: the same, nothing changed
+        e.Selection = EditorSelection.Truss("front");  // the selection changes on its own
+        var b = e.StageInput();
+        Assert.NotSame(a, b);
+        Assert.Contains("truss:front", b.Selected);
+        e.UpdateStage(s => s.CeilingM = 9);
+        var c = e.StageInput();
+        Assert.NotSame(b, c);
+        Assert.Equal(9, c.Stage.CeilingM, 6);
+        Assert.NotEqual(b.Key, c.Key);
+    }
+
+    [Fact]
+    public void TheLEDWallsPixelsGiveItsShapeAndUndo()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var u = e.UndoManager!;
+        Assert.True(e.Doc.HasScreen);
+        Assert.Null(e.Doc.ScreenPixels);
+        Assert.Equal(16.0 / 9.0, e.Doc.ScreenAspect);
+        e.SetScreenPixels((768, 384), panel: 128);
+        Assert.Equal((768, 384), e.Doc.ScreenPixels);
+        Assert.Equal(2, e.Doc.ScreenAspect);
+        Assert.Equal(128, e.ScreenPanelPx);
+        Assert.Equal("Change LED Wall", u.UndoActionName);
+        Assert.Equal(2, e.StageInput().ScreenAspect);   // the stage draws its shape
+        e.SetScreenPixels(null);
+        Assert.Null(e.Doc.ScreenPixels);
+        Assert.True(e.Doc.HasScreen);   // the wall stays, 16:9 again
+        u.Undo();
+        u.Undo();
+        Assert.Null(e.Doc.ScreenPixels);
+        Assert.False(e.IsDirty);
+        e.SetScreen(false);
+        e.SetScreenPixels((1536, 384));   // pixels for a rig without a wall: it gets one
+        Assert.True(e.Doc.HasScreen);
+        Assert.Equal(4, e.Doc.ScreenAspect);
+    }
+
+    [Fact]
     public void UndoRedoAndRevert()
     {
         using var w = new EditorWorkspace();
@@ -582,6 +696,102 @@ public class RigEditorTests(ITestOutputHelper output)
         Assert.False(u.CanRedo);  // a new step forgets the redo
         u.Undo();
         Assert.Equal(14, e.Doc.Width);
+    }
+
+    [Fact]
+    public async Task TheGroupTableMovesFixturesBetweenGroupsAsUndoableChanges()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var host = new FakeHost
+        {
+            Groups =
+            [
+                new("front", true, ["sharpy1", "sharpy2"], How: "a row at one depth and height"),
+                new("back", true, ["sharpy3", "sharpy4"]),
+                new("pars", false, ["aura1", "aura2"]),
+            ],
+        };
+        await e.LoadGroups(host);
+        Assert.Equal(["groups"], host.Calls);
+        Assert.Equal(3, e.LightGroups.Count);
+        Assert.Null(e.GroupsProblem);
+        var front = e.LightGroups[0];
+
+        // into an automatic group: the whole group becomes one by hand under its name
+        e.Regroup(["sharpy3"], front);
+        Assert.Equal(["front", "front", "front", null], new[] { "sharpy1", "sharpy2", "sharpy3", "sharpy4" }.Select(e.Doc.Group));
+        Assert.Equal("Move to front", e.UndoManager!.UndoActionName);
+        e.UndoManager.Undo();
+        Assert.Null(e.Doc.Group("sharpy1"));
+
+        // into a group by hand: only the ones moved take its name
+        e.Regroup(["sharpy3"], front with { Auto = false });
+        Assert.Equal([null, null, "front", null], new[] { "sharpy1", "sharpy2", "sharpy3", "sharpy4" }.Select(e.Doc.Group));
+        e.UndoManager.Undo();
+        await e.LoadGroups(host);  // (the table showed the moves at once: the engine's answer again)
+
+        // heads and the other lights keep to groups of their own kind
+        e.Regroup(["aura1"], front);
+        Assert.Equal("Only moving heads go in a group of heads", e.Message);
+        e.Regroup(["sharpy1"], e.LightGroups[2]);
+        Assert.Equal("Moving heads play in head groups, not with these lights", e.Message);
+        Assert.Null(e.Doc.Group("aura1"));
+        Assert.Null(e.Doc.Group("sharpy1"));
+
+        // New Group: a free name; a rename keeps the name on the fixtures, also for an automatic group
+        e.NewGroup(["sharpy4"]);
+        Assert.Equal("group 1", e.Doc.Group("sharpy4"));
+        e.RenameGroup(e.LightGroups.First(g => g.Name == "back"), "  upstage ");
+        Assert.Equal("upstage", e.Doc.Group("sharpy3"));
+        Assert.Equal("Rename Group", e.UndoManager.UndoActionName);
+
+        // the engine down: said, the groups kept
+        host.Up = false;
+        var shown = e.LightGroups;
+        await e.LoadGroups(host);
+        Assert.Equal("The engine's setup service is not running.", e.GroupsProblem);
+        Assert.Same(shown, e.LightGroups);
+    }
+
+    [Fact]
+    public void GroupsKeepTheirPlaceInTheTableAfterAMove()
+    {
+        LightGroup G(string name, params string[] ids) => new(name, true, ids);
+        IReadOnlyList<LightGroup> old = [G("front", "a", "b"), G("back", "c", "d"), G("tower", "e")];
+        // the engine sorts the hand group made of front + c first, and an automatic name moved on
+        var fresh = new[] { G("tower", "e"), G("front", "a", "b", "c"), G("back 2", "d"), G("new", "x") };
+        Assert.Equal(["front", "back 2", "tower", "new"], RigEditorModel.KeepPlaces(fresh, old).Select(g => g.Name));
+        // as many shared: the name decides
+        Assert.Equal(["front", "back"], RigEditorModel.KeepPlaces([G("back", "c"), G("front", "c")], [G("x", "c"), G("back", "c")]).Select(g => g.Name));
+        Assert.Same(fresh, RigEditorModel.KeepPlaces(fresh, []));
+    }
+
+    [Fact]
+    public async Task AMoveShowsInTheTableBeforeTheEngineAnswers()
+    {
+        using var w = new EditorWorkspace();
+        var e = w.Editor();
+        var host = new FakeHost
+        {
+            Groups = [new("front", true, ["sharpy1", "sharpy2"]), new("back", true, ["sharpy3", "sharpy4"]), new("pars", false, ["aura1", "aura2"])],
+        };
+        await e.LoadGroups(host);
+        string Table() => string.Join(" | ", e.LightGroups.Select(g => $"{g.Name}{(g.Auto ? "" : "*")}: {string.Join(",", g.Ids)}"));
+
+        e.Regroup(["sharpy3", "sharpy4"], e.LightGroups[0]);
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | pars: aura1,aura2", Table());
+        e.NewGroup(["aura2"]);
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | pars: aura1 | group 1*: aura2", Table());
+        Assert.False(e.LightGroups[2].Heads);
+        e.RenameGroup(e.LightGroups[1], "floor");
+        Assert.Equal("front: sharpy1,sharpy2,sharpy3,sharpy4 | floor*: aura1 | group 1*: aura2", Table());
+
+        // Automatic clears only the hand groups, else says so
+        e.Ungroup(["sharpy1", "aura2"]);
+        Assert.Equal([null, null, "front"], new[] { "aura2", "sharpy1", "sharpy3" }.Select(e.Doc.Group));
+        e.Ungroup(["aura2"]);
+        Assert.Equal("These are grouped automatically already", e.Message);
     }
 
     [Fact]

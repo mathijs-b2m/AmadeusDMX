@@ -13,6 +13,7 @@ struct RigEditorView: View {
     @State private var lining: Underlay?          // the Line Up sheet's drawing
     @State private var askSave: Underlay?         // unsaved changes before lining one up
     @State private var removing: Underlay?
+    @AppStorage("rigEditorPane") private var pane = "inspector"  // the right column: the inspector or the groups
 
     var body: some View {
         HSplitView {
@@ -44,8 +45,24 @@ struct RigEditorView: View {
             }
             .frame(minWidth: 520)
 
-            EditorInspector(editor: editor, showAdd: $showAdd)
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: 440)
+            VStack(spacing: 0) {
+                Picker("Show", selection: $pane) {
+                    Text("Inspector").tag("inspector")
+                    Text("Groups").tag("groups")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .help("The inspector for what is selected, or the groups the show plays the lights in")
+                if pane == "groups" {
+                    GroupTable(editor: editor)
+                } else {
+                    EditorInspector(editor: editor, showAdd: $showAdd)
+                        .environment(\.sliderEditing) { editor.gesture($0) }
+                }
+            }
+            .frame(minWidth: 300, idealWidth: 340, maxWidth: 440)
         }
         .onChange(of: undoManager) { editor.undoManager = undoManager }
         .onDisappear {  // the lights go off
@@ -194,6 +211,14 @@ struct RigEditorView: View {
                             Button("\(Int(l)) m tower") { editor.addTruss(length: l, vertical: true) }
                         }
                     }
+                    SwiftUI.Section("Flight case (one or two heads on its lid)") {
+                        ForEach(Truss.caseSizes.indices, id: \.self) { k in
+                            let (l, d, h) = Truss.caseSizes[k]
+                            Button("Flight case \(l.formatted()) × \(d.formatted()) m, \(h.formatted()) m high") {
+                                editor.addCase(length: l, depth: d, height: h)
+                            }
+                        }
+                    }
                     SwiftUI.Section("Light stands (bar on tripods)") {
                         ForEach(Truss.standPresets, id: \.self) { p in
                             Button(p.title) { editor.addStand(p) }
@@ -290,7 +315,7 @@ struct RigEditorView: View {
         let text = if editor.doc.waitingCount > 0 && editor.selection == nil {
             "\(editor.doc.waitingCount) fixtures wait in front of the stage: drag them onto a truss, drag a group from the list, or Auto-Mount"
         } else if editor.selection == nil {
-            "Click to select · ⇧-click for more · ⌘A all fixtures · drag empty space to turn the view · WASD walks · F flies"
+            "Click to select · ⇧-click for more · ⇧-drag a rectangle (in Plan any drag) · ⌘A all · drag empty space to turn the view · WASD walks · F flies"
         } else if n > 1 {
             "\(n) selected: drag one and the rest come along · ⌫ unmounts them · R rotates"
         } else {
@@ -322,7 +347,7 @@ struct RigEditorView: View {
     private var cameraButtons: some View {
         GlassEffectContainer(spacing: 6) {
             HStack(spacing: 6) {
-                CameraButtons(stage: stage)
+                CameraButtons(stage: stage, outdoor: editor.doc.stage.outdoor)
             }
         }
     }

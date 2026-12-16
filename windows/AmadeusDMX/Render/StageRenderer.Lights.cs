@@ -23,7 +23,8 @@ public sealed partial class StageRenderer
         var highlight = Highlight;
         // a spot lands where there's a surface to see: not on the back wall while it is cut away
         var backCut = s.BackCut(eye);
-        bool Lands(Room.Surface surf) => surf != Room.Surface.Air && !(backCut && surf == Room.Surface.Back);
+        var inRoom = InRoom;
+        bool Lands(Room.Surface surf) => Room.IsSolid(surf) || surf != Room.Surface.Air && !(backCut && surf == Room.Surface.Back) && !(inRoom && s.ShellCut(surf, eye));
 
         void Beam(Vector3 p, Vector3 d, float spreadDeg, Vector3 color, float intensity, float maxLen = 30, bool spot = true)
         {
@@ -102,6 +103,28 @@ public sealed partial class StageRenderer
                                            new(glare > 0.6f ? 1 : 0.3f, 0, 0, 0)));
         }
 
+        // a laser's beams: thin lines in the haze, a dot where each lands, its aperture glowing in their colours
+        void LaserBeams(Vector3 p, LaserBeam[] beamsLZ, float dim)
+        {
+            var thin = 1 / MathF.Max(1, MathF.Sqrt(beamsLZ.Length / 6f));
+            var hot = Vector3.Zero;
+            foreach (var b in beamsLZ)
+            {
+                var a = b.Bright * dim;
+                if (a <= 0.02f) continue;
+                var d = Vector3.Normalize(b.Dir);
+                var (len, surf) = room.Hit(p, d, maxLen: 40);
+                var end = p + d * len;
+                lines.Add(new LineInstance(new(p, 0.05f * thin), new(end, 0), new(b.Color, a * 0.22f * thin)));
+                lines.Add(new LineInstance(new(p, 0.008f), new(end, 0), new(b.Color, a * 2.6f)));
+                if (Lands(surf))
+                    decals.Add(new DecalInstance(new(end, 0.06f), new(Room.Normal(surf), 1), new(b.Color, a * 3)));
+                hot += b.Color * a / beamsLZ.Length;
+            }
+            var hm = MathF.Max(Max(hot), 0.01f);
+            sprites.Add(new SpriteInstance(new(p, 0.22f), new(hot / hm, MathF.Min(1, dim) * 2.5f), new(1, 0, 0, 0)));
+        }
+
         // gobos turn and shake with the renderer's own clock (smooth between the show's frames)
         var gdt = MathF.Min(0.2f, MathF.Max(0, t - GoboT));
         GoboT = t;
@@ -127,6 +150,9 @@ public sealed partial class StageRenderer
             if (highlight.Contains(fx.Id)) { dim = MathF.Max(dim, 0.9f); col = Vector3.One; }
             var cm = MathF.Max(Max(col), 1);
             col /= cm;
+            // an effect light's party laser, while the show lights it: its dots, whatever its LEDs do (dark or not)
+            if (fx.Kind != FixtureKind.Laser && frame is not null && i < frame.Lz.Length && frame.Lz[i] is { Length: > 0 } party)
+                LaserBeams(p, party, 1);
             if (dim <= 0.01f || fx.Kind == FixtureKind.Smoke) continue;   // a dark fixture: its model shows it (dark glass in the lens)
             lightSum += col * dim;
 
@@ -224,23 +250,7 @@ public sealed partial class StageRenderer
                             sprites.Add(new SpriteInstance(new(p, 0.2f), new(0, 1, 0.3f, 2), new(1, 0, 0, 0)));
                         continue;
                     }
-                    var thin = 1 / MathF.Max(1, MathF.Sqrt(beamsLZ.Length / 6f));
-                    var hot = Vector3.Zero;
-                    foreach (var b in beamsLZ)
-                    {
-                        var a = b.Bright * dim;
-                        if (a <= 0.02f) continue;
-                        var d = Vector3.Normalize(b.Dir);
-                        var (len, surf) = room.Hit(p, d, maxLen: 40);
-                        var end = p + d * len;
-                        lines.Add(new LineInstance(new(p, 0.05f * thin), new(end, 0), new(b.Color, a * 0.22f * thin)));
-                        lines.Add(new LineInstance(new(p, 0.008f), new(end, 0), new(b.Color, a * 2.6f)));
-                        if (Lands(surf))
-                            decals.Add(new DecalInstance(new(end, 0.06f), new(Room.Normal(surf), 1), new(b.Color, a * 3)));
-                        hot += b.Color * a / beamsLZ.Length;
-                    }
-                    var hm = MathF.Max(Max(hot), 0.01f);
-                    sprites.Add(new SpriteInstance(new(p, 0.22f), new(hot / hm, MathF.Min(1, dim) * 2.5f), new(1, 0, 0, 0)));
+                    LaserBeams(p, beamsLZ, dim);
                     break;
                 }
                 case FixtureKind.Blinder:
@@ -259,6 +269,13 @@ public sealed partial class StageRenderer
                     Beam(p, Vector3.Normalize(sd), spreadDeg: 100, color: Vector3.One, intensity: dim * 0.4f, maxLen: 8);
                     sprites.Add(new SpriteInstance(new(p, 0.3f * (1 + 0.6f * dim)), new(0.9f, 0.95f, 1, dim * 1.2f), new(1, 0, 0, 0)));
                     lightSum += new Vector3(dim * 2);   // the room lights up
+                    break;
+                }
+                case FixtureKind.Par when fx.Body == "tube":
+                {
+                    // an LED tube glows all round, no beam: a soft halo along each cell, the size of the cell
+                    var pitch = (float)(fx.Length ?? 1) / Math.Max(1, fx.Cells ?? 1);
+                    sprites.Add(new SpriteInstance(new(p, MathF.Max(0.07f, pitch * 1.5f)), new(col, dim * 0.45f), Vector4.Zero));
                     break;
                 }
                 default:  // par, smoke, other

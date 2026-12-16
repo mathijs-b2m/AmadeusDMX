@@ -11,6 +11,7 @@ import pytest
 from amadeus.director import RuleDirector, direct
 from amadeus.engine import Engine
 from amadeus.engine import looks as L
+from amadeus.library import strobe
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
 from tests.synthetic import synthetic_analysis
@@ -43,7 +44,7 @@ def track():
 @pytest.mark.parametrize("path", SETS, ids=lambda p: p.stem)
 def test_no_light_flickers(track, path):
     rig = load_rig(path)
-    rig["safety"]["allow_fast_strobe"] = True  # (even when the set would allow it)
+    rig["safety"]["limit_flashes"] = False  # (even with no flash limit)
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     plan = [
         replace(d, trigger="sixteenths", head_light="stutter", par_accent="stutter") if d.section == "groove" else d
@@ -52,7 +53,7 @@ def test_no_light_flickers(track, path):
     e = Engine(track, plan, rig)
     ids = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]
     ts = np.arange(0.05, track.duration - 0.1, 1 / FPS)
-    level = lambda s: s.strobe or max(s.dimmer, s.white)  # noqa: E731  (a head's strobe is meant: its level)
+    level = lambda s: max(s.dimmer, s.white)  # noqa: E731  (a head's strobe is meant: `dimmer` is its level)
     tr = np.array([[level(st[i]) for i in ids] for st in (e.render(float(t))[1] for t in ts)])
     assert sum(fast_cycles(c) for c in tr.T) == 0
 
@@ -117,7 +118,7 @@ def test_still_heads_drift_and_upward_aims_fit_under_a_low_ceiling(track):
 @pytest.mark.parametrize("fast", [False, True])
 def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
     rig = load_rig(SETS[0])
-    rig["safety"]["allow_fast_strobe"] = fast
+    rig["safety"]["limit_flashes"] = not fast
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     drop = next(d for d in plan if d.section == "drop")
     plan = [replace(d, head_light="strobe", grouping="unison", layer_split="none") if d is drop else d for d in plan]
@@ -127,17 +128,18 @@ def test_heads_strobe_on_the_grid_within_the_flash_limit(track, fast):
     on = np.array([e.head_strobe(drop, float(t)) for t in ts]) > 0
     starts = ts[1:][on[1:] & ~on[:-1]]
     gaps = np.diff(starts)
-    limit = L.FAST_STROBE_HZ if fast else rig["safety"]["max_flash_hz"]
+    limit = strobe.DIMMER_MAX_HZ if fast else rig["safety"]["max_flash_hz"]
     assert len(starts) > 4 and gaps.min() >= 1 / limit - 0.01  # never faster than the set allows
     beat = 60 / 128
-    assert np.allclose(gaps, gaps[0], atol=0.01) and gaps[0] <= beat + 0.01  # a steady strobe, at least every beat
+    on_grid = [min(abs(g - beat / n) for n in (1, 2, 4)) < 0.01 for g in gaps]  # the beat, or a burst on its grid
+    assert all(on_grid) and abs(np.median(gaps) - beat) < 0.01  # a steady strobe, mostly on the beat
     st = e.render(float(starts[2]) + 0.01)[1][head]
-    assert st.strobe > 0 and st.dimmer > 0.5 * st.strobe  # a flash, at the head's level
+    assert st.strobe_hz > 0 and st.lit > 0.5 * st.dimmer  # a flash, at the head's level
 
 
 def test_head_strobe_lights_the_frame_nearest_the_beat(track):
     rig = load_rig(SETS[0])
-    rig["safety"]["allow_fast_strobe"] = True
+    rig["safety"]["limit_flashes"] = False
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     drop = next(d for d in plan if d.section == "drop")
     e = Engine(track, plan, rig)
@@ -158,4 +160,5 @@ def test_strobe_free_heads_pulse_instead(track):
     plan = direct(track, RuleDirector(head_groups(rig), laser_list(rig), bool(rig.get("screen"))), verbose=False)
     plan = [replace(d, head_light="strobe") for d in plan]
     e = Engine(track, plan, rig)
-    assert all(st.strobe == 0 for t in np.arange(1, track.duration - 1, 0.5) for st in e.render(float(t))[1].values())
+    times = np.arange(1, track.duration - 1, 0.5)
+    assert all(st.strobe_hz == 0 for t in times for st in e.render(float(t))[1].values())

@@ -2,6 +2,8 @@
 // devices (Art-Net and sACN nodes, USB interfaces), apart from the sets, and where each universe of the selected
 // set goes: which device, which of its outputs. Replace a node or play the set somewhere else: only the mapping
 // changes (amadeus/dmx/devices.py).
+using static AmadeusKit.Strings;
+
 namespace AmadeusKit;
 
 public sealed class DMXModel : Observable
@@ -44,6 +46,7 @@ public sealed class DMXModel : Observable
     {
         if (HasChanges) return;
         _set = set;
+        _layout = []; Universes = []; _routes = []; Legacy = null;  // reading fails: nothing of the set before is left
         if (set.Length == 0) return;
         Loading = true;
         try
@@ -114,9 +117,9 @@ public sealed class DMXModel : Observable
         if (Device(r.Device) is not { } d) return null;
         return d.Type switch
         {
-            "enttec_pro" => "USB output",
-            "sacn" => $"sACN universe {(d.FirstUniverse ?? 1) + r.Output - 1}",
-            _ => $"Art-Net universe {(d.FirstUniverse ?? 0) + r.Output - 1}",
+            "enttec_pro" => L("USB output"),
+            "sacn" => L("sACN universe {0}", (d.FirstUniverse ?? 1) + r.Output - 1),
+            _ => L("Art-Net universe {0}", (d.FirstUniverse ?? 0) + r.Output - 1),
         };
     }
 
@@ -133,9 +136,9 @@ public sealed class DMXModel : Observable
     }
 
     /// The menu's new devices.
-    public static DMXDevice NewArtNet() => new("node", "Art-Net node", "artnet") { Ip = "2.0.0.10", FirstUniverse = 0, Outputs = 2 };
+    public static DMXDevice NewArtNet() => new("node", L("Art-Net node"), "artnet") { Ip = "2.0.0.10", FirstUniverse = 0, Outputs = 2 };
     public static DMXDevice NewSACN() => new("sacn", "sACN", "sacn") { FirstUniverse = 1, Priority = 100, Outputs = 4 };
-    public static DMXDevice NewUSB() => new("usb", "USB DMX interface", "enttec_pro") { Port = "auto" };
+    public static DMXDevice NewUSB() => new("usb", L("USB DMX interface"), "enttec_pro") { Port = "auto" };
 
     public void AddNode(ArtNetNode n) =>
         Add(new DMXDevice(Slug(n.Name), n.LongName is { Length: > 0 } l ? l : n.Name, "artnet")
@@ -144,7 +147,7 @@ public sealed class DMXModel : Observable
         });
 
     public void AddUSB(USBInterface i) =>
-        Add(new DMXDevice("usb", i.Description is { Length: > 0 } d ? d : "USB DMX interface", "enttec_pro")
+        Add(new DMXDevice("usb", i.Description is { Length: > 0 } d ? d : L("USB DMX interface"), "enttec_pro")
         {
             Port = "auto", Serial = i.WidgetSerial,
         });
@@ -182,17 +185,21 @@ public sealed class DMXModel : Observable
             catch (Exception e) when (IsApiError(e)) { Nodes = []; }
             try { Usb = (await api.DmxDevices()).Usb; }
             catch (Exception e) when (IsApiError(e)) { }
-            Message = Nodes.Count == 0 && Usb.Count == 0 ? "Nothing answered: is the node on the same network (and switched on)?" : null;
+            Message = Nodes.Count == 0 && Usb.Count == 0 ? L("Nothing answered: is the node on the same network (and switched on)?") : null;
         }
         finally { Searching = false; }
     }
 
-    /// The set's "dmx" block: the routes to devices you have.
+    /// Forgets what isn't saved; Load then reads everything again.
+    public void Discard() => HasChanges = false;
+
+    /// The set's "dmx" block: the routes to devices you have. Not of a universe without fixtures: the page doesn't
+    /// show it, and its leftover route would keep an output taken, so that saving is refused.
     public Dictionary<string, JSONValue> DmxBlock()
     {
         var dmx = new Dictionary<string, JSONValue>();
         foreach (var (u, r) in _routes.OrderBy(p => p.Key))
-            if (r.Device is { } id && Device(id) is not null)
+            if (r.Device is { } id && Device(id) is not null && _universes.Any(x => x.Universe == u))
                 dmx[u.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
                     JSONValue.Of(new Dictionary<string, JSONValue> { ["device"] = id, ["output"] = r.Output });
         return dmx;
@@ -204,11 +211,17 @@ public sealed class DMXModel : Observable
     /// Saves your devices, then the set's mapping. True when both were saved (the sets should be read again).
     public async Task<bool> Save(SetupAPI api, bool showRunning)
     {
+        // the set was never read (the engine wasn't answering): saving would send a set without its fixtures
+        if (!_layout.ContainsKey("fixtures"))
+        {
+            Message = L("The set isn't loaded yet: wait for the engine to start, then save again.");
+            return false;
+        }
         Saving = true;
         try
         {
             Problems = await api.SaveDMXDevices(_devices);
-            if (Problems.Count > 0) return false;
+            if (Problems.Count > 0) { Message = null; return false; }
             if (WritesMapping)
             {
                 _layout["dmx"] = JSONValue.Of(DmxBlock());
@@ -216,12 +229,13 @@ public sealed class DMXModel : Observable
                 Legacy = null;
             }
             HasChanges = false;
-            Message = showRunning ? "Saved. The show uses it from its next start." : "Saved.";
+            Message = showRunning ? L("Saved. The show uses it from its next start.") : L("Saved.");
             return true;
         }
         catch (Exception e) when (IsApiError(e))
         {
-            Message = e.Message;
+            Problems = [L("Not saved: {0}", e.Message)];
+            Message = null;
             return false;
         }
         finally { Saving = false; }

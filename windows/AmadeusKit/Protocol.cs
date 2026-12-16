@@ -199,10 +199,22 @@ public sealed record Stage
     public double RoomDepthM { get; set; } = 6;
     /// The hall's width, its side walls the same distance either side of the stage; null: 2 m either side.
     public double? RoomWidthM { get; set; }
+    /// How far the room's back wall stands behind the stage's front edge; null: 1.5 m behind the rig (Room).
+    public double? RoomBackM { get; set; }
     /// The stage's height above the hall floor (0: the stage is the floor). Heights count from the hall floor.
     public double DeckM { get; set; }
     /// The deck stands on scaffold: open tube under it, not a solid front (only how it is drawn).
     public bool DeckScaffold { get; set; }
+    /// The DJ stands on the floor at a lower console, no riser under them (only how it is drawn).
+    public bool DjFloor { get; set; }
+    /// Where the front of the DJ's booth stands (0 the stage's front edge, back negative); null: it follows the stage.
+    public double? DjYM { get; set; }
+    /// A camera filming the show (x across the stage in metres, y towards the audience, z its height): CameraShare of
+    /// the heads play towards it (null: 0.7). No CameraXM: no camera.
+    public double? CameraXM { get; set; }
+    public double? CameraYM { get; set; }
+    public double? CameraZM { get; set; }
+    public double? CameraShare { get; set; }
     /// Moving-head beams stay off the ceiling / never shine back at the stage and the DJ (on unless switched off).
     public bool CeilingGuard { get; set; } = true;
     public bool BackGuard { get; set; } = true;
@@ -226,8 +238,15 @@ public sealed record Stage
         CeilingM = J.Val(c, "ceiling_m", J.Double) ?? 4.5,
         RoomDepthM = J.Val(c, "room_depth_m", J.Double) ?? 6,
         RoomWidthM = J.Val(c, "room_width_m", J.Double),
+        RoomBackM = J.Val(c, "room_back_m", J.Double),
         DeckM = J.Val(c, "deck_m", J.Double) ?? 0,
         DeckScaffold = J.Val(c, "deck_scaffold", J.Bool) ?? false,
+        DjFloor = J.Val(c, "dj_floor", J.Bool) ?? false,
+        DjYM = J.Val(c, "dj_y_m", J.Double),
+        CameraXM = J.Val(c, "camera_x_m", J.Double),
+        CameraYM = J.Val(c, "camera_y_m", J.Double),
+        CameraZM = J.Val(c, "camera_z_m", J.Double),
+        CameraShare = J.Val(c, "camera_share", J.Double),
         CeilingGuard = J.Val(c, "ceiling_guard", J.Bool) ?? true,
         BackGuard = J.Val(c, "back_guard", J.Bool) ?? true,
         Outdoor = J.Val(c, "outdoor", J.Bool) ?? false,
@@ -238,9 +257,15 @@ public sealed record Stage
         var o = new Dictionary<string, JSONValue>
         {
             ["width_m"] = WidthM, ["ceiling_m"] = CeilingM, ["room_depth_m"] = RoomDepthM, ["deck_m"] = DeckM,
-            ["deck_scaffold"] = DeckScaffold, ["ceiling_guard"] = CeilingGuard, ["back_guard"] = BackGuard, ["outdoor"] = Outdoor,
+            ["deck_scaffold"] = DeckScaffold, ["dj_floor"] = DjFloor, ["ceiling_guard"] = CeilingGuard, ["back_guard"] = BackGuard, ["outdoor"] = Outdoor,
         };
         if (RoomWidthM is { } w) o["room_width_m"] = w;
+        if (RoomBackM is { } b) o["room_back_m"] = b;
+        if (DjYM is { } dj) o["dj_y_m"] = dj;
+        if (CameraXM is { } cx) o["camera_x_m"] = cx;
+        if (CameraYM is { } cy) o["camera_y_m"] = cy;
+        if (CameraZM is { } cz) o["camera_z_m"] = cz;
+        if (CameraShare is { } cs) o["camera_share"] = cs;
         return JSONValue.Of(o);
     }
 }
@@ -293,6 +318,8 @@ public sealed record FixtureInfo
     public string? Truss { get; set; }
     /// A bee eye's lenses: a honeycomb on its front, a narrow beam each (null: one lens).
     public int? Lenses { get; set; }
+    /// One light of a fixture made of several (a GigBAR's par, derby, mover): the set's fixture it belongs to.
+    public string? PartOf { get; set; }
 
     public FixtureInfo(string id, FixtureKind kind, string label, Vec3 pos, string mount, double beamDeg, double? beamWide = null)
     {
@@ -323,6 +350,7 @@ public sealed record FixtureInfo
             Up = Vector(c, "up"),
             Truss = J.Ref(c, "truss", J.String),
             Lenses = J.Val(c, "lenses", J.Int),
+            PartOf = J.Ref(c, "part_of", J.String),
         };
     }
 
@@ -400,6 +428,10 @@ public sealed partial class Hello
     public double MaxFlashHz { get; init; } = 4;
     public IReadOnlyList<double> Energy { get; init; } = [];
     public bool Screen { get; init; }
+    /// The LED wall's pixels, when the rig gives them (its shape).
+    public IReadOnlyList<int>? ScreenPx { get; init; }
+    /// The LED wall's shape, width over height (16:9 without its pixels).
+    public double ScreenAspect => ScreenShape.Aspect(ScreenPx is { } p ? (p[0], p[1]) : null);
     /// The phrase of the drop the LED wall counts into (3-2-1 DROP!): a rare moment, once or twice a night.
     public int? Countdown { get; init; }
     public IReadOnlyList<Truss> Trusses { get; init; } = [];
@@ -425,6 +457,7 @@ public sealed partial class Hello
         MaxFlashHz = J.Val(c, "max_flash_hz", J.Double) ?? 4,
         Energy = J.Ref(c, "energy", J.ArrayOf(J.Double)) ?? [],
         Screen = J.Val(c, "screen", J.Bool) ?? false,
+        ScreenPx = J.Try(() => J.Ref(c, "screen_px", J.ArrayOf(J.Int))) is { Length: 2 } px && px.All(v => v > 0) ? px : null,
         Countdown = J.Try(() => J.Val(c, "countdown", J.Int)),
         Trusses = J.Try(() => J.Ref(c, "trusses", J.ArrayOf(Truss.From))) ?? [],
         Genre = J.Try(() => J.Ref(c, "genre", J.String)) ?? "",
@@ -471,12 +504,22 @@ public sealed record TrackStatus
     public int? Elapsed { get; init; }
     public string? Stream { get; init; }  // a streamed track ("spotify"): its local copy is fetched first
     public string? Copy { get; init; }
+    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// is at (of TimecodeSteps) and what that is; TimecodeFrom "written" (now, and saved) or "saved" (stored).
+    public string? Timecode { get; init; }
+    public int? TimecodeStep { get; init; }
+    public int? TimecodeSteps { get; init; }
+    public string? TimecodeText { get; init; }
+    public string? TimecodeFrom { get; init; }
 
     public static TrackStatus From(JsonElement c) => new()
     {
         Analysis = J.Ref(c, "analysis", J.String), Stems = J.Ref(c, "stems", J.String), Ai = J.Ref(c, "ai", J.String),
         AiDone = J.Val(c, "ai_done", J.Int), AiTotal = J.Val(c, "ai_total", J.Int), Lights = J.Ref(c, "lights", J.String),
         Elapsed = J.Val(c, "elapsed", J.Int), Stream = J.Ref(c, "stream", J.String), Copy = J.Ref(c, "copy", J.String),
+        Timecode = J.Ref(c, "timecode", J.String), TimecodeStep = J.Val(c, "timecode_step", J.Int),
+        TimecodeSteps = J.Val(c, "timecode_steps", J.Int), TimecodeText = J.Ref(c, "timecode_text", J.String),
+        TimecodeFrom = J.Ref(c, "timecode_from", J.String),
     };
 }
 
@@ -532,8 +575,11 @@ public sealed record ArcStatus
 {
     public bool On { get; init; }
     public double Length { get; init; }
-    /// Seconds since the music first played tonight (nil: the night hasn't started).
+    /// Seconds since the operator started the night (nil: the night hasn't started).
     public double? Elapsed { get; init; }
+    /// Whether the night runs (false: the arc stands by in one stage until Start Night; nil: an older engine,
+    /// whose night starts with the music).
+    public bool? Running { get; init; }
     public string Stage { get; init; } = "";
     /// [key, name] per stage, named for the event.
     public IReadOnlyList<IReadOnlyList<string>> Stages { get; init; } = [];
@@ -541,6 +587,10 @@ public sealed record ArcStatus
     /// [key, title] per event type.
     public IReadOnlyList<IReadOnlyList<string>> Events { get; init; } = [];
     public bool Locked { get; init; }
+    /// The operator picked the stage the night is in (the arc carries on from there; null: an older engine).
+    public bool? Picked { get; init; }
+    /// The stages the arc won't go back to now: the ones before the operator's pick (null: an older engine).
+    public IReadOnlyList<string>? Closed { get; init; }
     public double Heat { get; init; }
     public double Trend { get; init; }
     public double? Bpm { get; init; }
@@ -563,9 +613,20 @@ public sealed record ArcStatus
     public string? Named { get; init; }
     /// The named shows the engine offers, per genre.
     public IReadOnlyList<NamedShow>? NamedShows { get; init; }
+    /// The operator's intensity level, 1 … `Levels` (2: the show as designed; null: an engine without levels).
+    public int? Level { get; init; }
+    public int? Levels { get; init; }
+    /// Uncle Joe: the uplighting never goes dark (null: an engine without it).
+    public bool? UncleJoe { get; init; }
+    /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
+    public int? Uplighters { get; init; }
 
     public string StageName => Stages.FirstOrDefault(s => s.Count > 0 && s[0] == Stage) is { Count: > 0 } s ? s[^1] : Stage;
     public double? Remaining => Elapsed is { } e ? Length - e : null;
+    /// The night waits for the operator: the stage stays where it is until Start Night.
+    public bool StandingBy => Running == false;
+    /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
+    public bool IsPicked => Picked == true;
     /// The named show that plays, if any.
     public NamedShow? NamedShow => NamedShows?.FirstOrDefault(s => s.Key == Named);
 
@@ -575,8 +636,10 @@ public sealed record ArcStatus
         return new ArcStatus
         {
             On = J.Req(c, "on", J.Bool), Length = J.Req(c, "length", J.Double), Elapsed = J.Val(c, "elapsed", J.Double),
+            Running = J.Val(c, "running", J.Bool),
             Stage = J.Req(c, "stage", J.String), Stages = J.Req(c, "stages", pairs), Event = J.Req(c, "event", J.String),
-            Events = J.Req(c, "events", pairs), Locked = J.Req(c, "locked", J.Bool), Heat = J.Req(c, "heat", J.Double),
+            Events = J.Req(c, "events", pairs), Locked = J.Req(c, "locked", J.Bool),
+            Picked = J.Val(c, "picked", J.Bool), Closed = J.Ref(c, "closed", J.ArrayOf(J.String)), Heat = J.Req(c, "heat", J.Double),
             Trend = J.Req(c, "trend", J.Double), Bpm = J.Val(c, "bpm", J.Double), BaseBpm = J.Val(c, "base_bpm", J.Double),
             Values = J.Req(c, "values", J.DictOf(J.Double)), Manual = J.Req(c, "manual", J.ArrayOf(J.String)),
             Groups = J.Req(c, "groups", J.Int), Playing = J.Req(c, "playing", J.Int),
@@ -584,6 +647,8 @@ public sealed record ArcStatus
             Hazers = J.Val(c, "hazers", J.Int), Haze = J.Ref(c, "haze", HazePush.From),
             Lightshow = J.Val(c, "lightshow", J.Bool),
             Named = J.Ref(c, "named", J.String), NamedShows = J.Ref(c, "named_shows", J.ArrayOf(AmadeusKit.NamedShow.From)),
+            Level = J.Val(c, "level", J.Int), Levels = J.Val(c, "levels", J.Int),
+            UncleJoe = J.Val(c, "uncle_joe", J.Bool), Uplighters = J.Val(c, "uplighters", J.Int),
         };
     }
 
@@ -591,11 +656,13 @@ public sealed record ArcStatus
         o is not null && On == o.On && Length == o.Length && Elapsed == o.Elapsed && Stage == o.Stage
         && Stages.Count == o.Stages.Count && Stages.Zip(o.Stages).All(p => p.First.SequenceEqual(p.Second))
         && Event == o.Event && Events.Count == o.Events.Count && Events.Zip(o.Events).All(p => p.First.SequenceEqual(p.Second))
-        && Locked == o.Locked && Heat == o.Heat && Trend == o.Trend && Bpm == o.Bpm && BaseBpm == o.BaseBpm
+        && Locked == o.Locked && Picked == o.Picked
+        && (Closed is null ? o.Closed is null : o.Closed is not null && Closed.SequenceEqual(o.Closed)) && Heat == o.Heat && Trend == o.Trend && Bpm == o.Bpm && BaseBpm == o.BaseBpm
         && Values.Count == o.Values.Count && Values.All(p => o.Values.TryGetValue(p.Key, out var v) && v == p.Value)
         && Manual.SequenceEqual(o.Manual) && Groups == o.Groups && Playing == o.Playing
         && MovementLevel == o.MovementLevel && Hold == o.Hold && Hazers == o.Hazers && Equals(Haze, o.Haze)
-        && Lightshow == o.Lightshow && Named == o.Named
+        && Lightshow == o.Lightshow && Named == o.Named && Level == o.Level && Levels == o.Levels
+        && UncleJoe == o.UncleJoe && Uplighters == o.Uplighters
         && (NamedShows is null ? o.NamedShows is null : o.NamedShows is not null && NamedShows.SequenceEqual(o.NamedShows));
 
     public override int GetHashCode() => HashCode.Combine(Stage, Heat, Elapsed, Manual.Count, Values.Count);
@@ -634,13 +701,18 @@ public sealed record HazePush
 
 public sealed class Frame
 {
-    public double T { get; init; }
+    double _t;
+    double? _bp;
+    public double T { get => _t; init => _t = value; }
     public int Phrase { get; init; }
     /// The beat position (beat index + phase), when the engine sends it.
-    public double? Bp { get; init; }
+    public double? Bp { get => _bp; init => _bp = value; }
     /// Per element: [dimmer, r, g, b, white, pan, tilt]
     public float[][] Fx { get; init; } = [];
     public float[] Bands { get; init; } = [];
+    /// While lights strobe: the share of the rig that does (X, 0..1) and its flash on the beat grid now (Y, 0 dark ..
+    /// 1 lit). The LED wall flashes with it.
+    public Vector2? Strobe { get; init; }
     public string?[] Beam { get; init; } = [];
     public Vector3?[] Dirs { get; init; } = [];
     public LaserBeam[]?[] Lz { get; init; } = [];
@@ -658,6 +730,10 @@ public sealed class Frame
     public IReadOnlyDictionary<string, string>? LaserGuard { get; init; }
     /// VirtualDJ on another computer: the link's health.
     public LinkStatus? Link { get; init; }
+    /// OpenAI refuses the key: the warning to show.
+    public string? AiKey { get; init; }
+    /// A timecode show playing live: the expressive pads and the song's feel dial (amadeus/show/padlive.py).
+    public PadStatus? Pads { get; init; }
     /// A status frame (Perform mode): time, phrase, decks; no fixtures.
     public bool Lite { get; init; }
     /// Each smoke machine's output now, 0..1 (element id → level).
@@ -666,6 +742,15 @@ public sealed class Frame
     public ArcStatus? Arc { get; init; }
 
     public Frame() { }
+
+    /// A copy at another moment of the show (Swift: `var f = frame; f.t = …; f.bp = …`), for the LED wall output's lead.
+    public Frame At(double t, double? bp)
+    {
+        var f = (Frame)MemberwiseClone();
+        f._t = t;
+        f._bp = bp;
+        return f;
+    }
 
     /// A still frame made in the app (the rig editor's light test): fixtures lit, heads pointed.
     public Frame(float[][] fx, Vector3?[] dirs)
@@ -718,6 +803,7 @@ public sealed class Frame
         Bp = J.Val(c, "bp", J.Double),
         Fx = J.Ref(c, "fx", J.ArrayOf(J.ArrayOf(J.Float))) ?? [],
         Bands = J.Ref(c, "bands", J.ArrayOf(J.Float)) ?? [],
+        Strobe = J.Try(() => J.Ref(c, "strobe", J.ArrayOf(J.Float))) is { Length: >= 2 } st ? new Vector2(st[0], st[1]) : null,
         Beam = J.Ref(c, "beam", J.ArrayOf(J.OrNull(J.String))) ?? [],
         Dirs = J.Ref(c, "dirs", J.ArrayOf(Direction)) ?? [],
         Lz = J.Ref(c, "lz", J.ArrayOf(Beams)) ?? [],
@@ -728,9 +814,36 @@ public sealed class Frame
         Decks = J.Ref(c, "decks", J.ArrayOf(DeckInfo.From)),
         LaserGuard = J.Try(() => J.Ref(c, "guard", J.DictOf(J.String))),
         Link = J.Try(() => J.Ref(c, "link", LinkStatus.From)),
+        AiKey = J.Try(() => J.Ref(c, "ai_key", J.String)),
         Lite = J.Val(c, "lite", J.Bool) ?? false,
         Fog = J.Try(() => J.Ref(c, "fog", J.DictOf(J.Float))) ?? new Dictionary<string, float>(),
         Arc = J.Try(() => J.Ref(c, "arc", ArcStatus.From)),
+        Pads = J.Try(() => J.Ref(c, "pads", PadStatus.From)),
+    };
+}
+
+/// The expressive pads of the timecode show playing live (amadeus/show/padlive.py): how many taps the song has
+/// trained, what the engine read from them in the section playing, and the song's feel dial.
+public sealed record PadStatus
+{
+    /// Taps trained on this song so far.
+    public int Trained { get; init; }
+    /// Taps since the last training (trained at the next section).
+    public int Fresh { get; init; }
+    /// What the engine read from the taps here ("following the snare · every note · punchy · sweeping"), or "".
+    public string Says { get; init; } = "";
+    /// The feel dial, 0 tranquil … 1 epic (null: Auto, heard from the song).
+    public double? Feel { get; init; }
+    /// The feel the show plays at (the dial, or what was heard); null while it is being written.
+    public double? Heard { get; init; }
+    /// A calm show (film score, ambient): the feel shapes it.
+    public bool Calm { get; init; }
+
+    public static PadStatus From(JsonElement c) => new()
+    {
+        Trained = J.Val(c, "trained", J.Int) ?? 0, Fresh = J.Val(c, "fresh", J.Int) ?? 0,
+        Says = J.Ref(c, "says", J.String) ?? "", Feel = J.Val(c, "feel", J.Double), Heard = J.Val(c, "heard", J.Double),
+        Calm = J.Val(c, "calm", J.Bool) ?? false,
     };
 }
 

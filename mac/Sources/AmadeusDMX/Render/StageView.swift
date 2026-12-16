@@ -22,6 +22,12 @@ protocol StageEditing: AnyObject {
     func dropEnded()
     /// The pointer moved over the stage (no button down).
     func hover(origin: SIMD3<Float>, dir: SIMD3<Float>)
+    /// A selection rectangle drawn over the stage: select what `inside` says is in it (`extend`: ⇧ held, add to
+    /// what was selected when the rectangle started). `bandEnded` when the button goes up.
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool)
+    func bandEnded()
+    /// Whether a press here may start a selection rectangle instead of picking (nothing there but a zone).
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool
 }
 
 extension StageEditing {
@@ -29,6 +35,9 @@ extension StageEditing {
     func drop(_ payload: String, origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool { false }
     func dropEnded() {}
     func hover(origin: SIMD3<Float>, dir: SIMD3<Float>) {}
+    func band(inside: (SIMD3<Float>) -> Bool, extend: Bool) {}
+    func bandEnded() {}
+    func bandStarts(origin: SIMD3<Float>, dir: SIMD3<Float>) -> Bool { false }
 }
 
 final class StageMTKView: MTKView {
@@ -37,6 +46,17 @@ final class StageMTKView: MTKView {
     weak var controller: StageController?
     private var last: NSPoint = .zero
     private var dragging = false
+    /// A selection rectangle being drawn: where it started (view points), whether it adds (⇧), and its outline.
+    private var band: (start: NSPoint, extend: Bool, moved: Bool)?
+    private lazy var bandView: NSView = {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor
+        v.layer?.borderColor = NSColor.controlAccentColor.cgColor
+        v.layer?.borderWidth = 1
+        v.isHidden = true
+        return v
+    }()
     private var responderWatch: NSKeyValueObservation?
 
     override var acceptsFirstResponder: Bool { true }
@@ -126,7 +146,15 @@ final class StageMTKView: MTKView {
         last = e.locationInWindow
         window?.makeFirstResponder(self)
         if let editor, let (o, d) = ray(e) {
-            if editor.pick(origin: o, dir: d, extend: e.modifierFlags.contains(.shift)) { dragging = true; return }
+            let shift = e.modifierFlags.contains(.shift)
+            // empty space (or only a zone): ⇧-drag (in the Plan view any drag) draws a selection rectangle; a
+            // click there still picks or clears as before
+            if e.clickCount == 1, shift || (renderer?.preset == .plan && e.modifierFlags.isDisjoint(with: [.option, .command])),
+               editor.bandStarts(origin: o, dir: d) {
+                band = (convert(e.locationInWindow, from: nil), shift, false)
+                return
+            }
+            if editor.pick(origin: o, dir: d, extend: shift) { dragging = true; return }
             if e.clickCount == 1 { editor.clickedEmpty() }
         }
         if e.clickCount == 2, let r = renderer { r.setPreset(r.preset) }
@@ -134,6 +162,29 @@ final class StageMTKView: MTKView {
 
     override func mouseUp(with e: NSEvent) {
         if dragging { editor?.endDrag(); dragging = false }
+        if let b = band {
+            band = nil
+            bandView.isHidden = true
+            if !b.moved, let editor, let (o, d) = ray(e) {   // a click: what a click does there
+                if editor.pick(origin: o, dir: d, extend: b.extend) { editor.endDrag() } else if !b.extend { editor.clickedEmpty() }
+            }
+            editor?.bandEnded()
+        }
+    }
+
+    /// The rectangle from where it started to the pointer: outline it, and select what is in it.
+    private func dragBand(to windowPoint: NSPoint) {
+        guard let b = band, let renderer, let editor else { return }
+        let p = convert(windowPoint, from: nil)
+        let rect = NSRect(x: min(b.start.x, p.x), y: min(b.start.y, p.y), width: abs(p.x - b.start.x), height: abs(p.y - b.start.y))
+        guard b.moved || rect.width > 3 || rect.height > 3 else { return }   // not a shaky click
+        band?.moved = true
+        if bandView.superview == nil { addSubview(bandView) }
+        bandView.frame = rect
+        bandView.isHidden = false
+        let size = bounds.size
+        editor.band(inside: { renderer.project($0, in: size).map(rect.contains) ?? false }, extend: b.extend)
+        renderer.wake()
     }
 
     override func keyDown(with e: NSEvent) {
@@ -169,6 +220,7 @@ final class StageMTKView: MTKView {
     }
 
     override func mouseDragged(with e: NSEvent) {
+        if band != nil { dragBand(to: e.locationInWindow); return }
         if dragging, let (o, d) = ray(e) {
             editor?.drag(origin: o, dir: d, free: e.modifierFlags.contains(.option))
             return
@@ -215,6 +267,8 @@ final class StageController: ObservableObject {
     @Published var haze: Double = 0.6 { didSet { renderer?.haze = Float(haze) } }
     @Published var exposure: Double = 1.0 { didSet { renderer?.exposure = Float(exposure) } }
     @Published var autoOrbit = false { didSet { renderer?.autoOrbit = autoOrbit } }
+    /// Show Cam: the camera moves from shot to shot by itself, for filming the show.
+    @Published var showCam = false { didSet { if renderer?.showCam != showCam { renderer?.showCam = showCam } } }
     /// Fly through the room: you are the camera.
     @Published var fly = false {
         didSet {
@@ -222,8 +276,14 @@ final class StageController: ObservableObject {
             if fly, let v = view { v.window?.makeFirstResponder(v) }   // the keys go to the stage
         }
     }
+    /// Show the room's walls and ceiling and keep the camera inside them.
+    var inRoom = false { didSet { renderer?.inRoom = inRoom } }
     var workLight: Float = 0 { didSet { renderer?.workLight = workLight } }
-    @Published var wallScene: WallScene = .auto { didSet { renderer?.wallScene = wallScene } }
+    /// The LED wall: the director's choice or one scene tried out. One for the app (the stages and the LED Wall
+    /// Output show the same picture).
+    @Published var wallScene: WallScene = WallSource.shared.force {
+        didSet { WallSource.shared.force = wallScene; renderer?.wake() }
+    }
 
     var input: (() -> (StageInput?, Frame?))? {
         didSet { renderer?.input = input }
@@ -241,9 +301,11 @@ final class StageController: ObservableObject {
         r.haze = Float(haze)
         r.exposure = Float(exposure)
         r.autoOrbit = autoOrbit
+        r.showCam = showCam
+        r.onShowCamEnd = { [weak self] in DispatchQueue.main.async { self?.showCam = false } }
         r.fly = fly
+        r.inRoom = inRoom
         r.workLight = workLight
-        r.wallScene = wallScene
         r.setPreset(preset, animated: false)
     }
 }

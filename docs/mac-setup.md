@@ -104,6 +104,7 @@ your Mac and are only used to analyse the track.
 
 The show follows your mix live: which deck plays, where in the track, the crossfades, the drops. Start it
 from the **▶ Start** menu in the toolbar, **Start Live Show (…)** for your DJ software.
+Each one step by step, with what to check when it doesn't connect: [Connect your DJ software](dj-setup/README.md).
 
 **VirtualDJ**
 1. **Settings › Integrations › VirtualDJ › Install Plugin** (see the screenshot above).
@@ -156,7 +157,11 @@ delete stays gone.
 
 Then **Create and Mount**: the assistant hangs every fixture the way a lighting tech would. Fine-tune it on
 the **Rigs** page: drag fixtures onto trusses, add round trusses, draw zones that keep beams off walls and
-lasers out of the audience, and switch **Outdoor** on for an open-air stage.
+lasers out of the audience, switch **Outdoor** on for an open-air stage, and **DJ on the floor** when there is no
+riser and the DJ stands at a lower console. Planning a real room? Set its size under **Venue** (ceiling, room width,
+room depth, and **Behind the stage** for the back wall: the room's length is those last two together), then press
+the cube next to the camera buttons, here or on the Show page: the walls and ceiling appear and the camera stays
+between them.
 
 **Playing a venue with its own house rig?** Skip the assistant: **Import from Documents…** on the Rigs page
 builds the set and the rig from what the venue sends you. An MVR scene (Vectorworks, Capture, grandMA3) or a
@@ -189,18 +194,45 @@ While you set up, the **☀︎ brightness limiter** in the toolbar caps every li
 A striped banner shows whenever it's on. It starts at 100 % each time the app opens; set it back to
 100 % for the show.
 
+### A real LED wall
+
+The LED wall's animations can play on a real wall: connect the LED processor (NovaStar and the like) to the Mac
+over HDMI or DisplayPort, as a second display set to **Extend**, not Mirror. Then **Show › LED Wall Output…**
+(⇧⌘L):
+
+1. Choose that display and turn on **Play the LED Wall**. The picture fills it, over its menu bar and Dock.
+   Amadeus DMX never covers the display its own window is on.
+2. Turn off **Whole Display** and type the wall's rectangle in pixels, as the processor reads it: its start
+   position and the wall's size (**From Panels** works it out: 6 across, 3 high of 128 px is 768 × 384).
+   Everything around it stays black. Give the rig its wall's pixels too (**Rigs** › the rig › **LED wall
+   pixels**): the wall then has its real shape on the stage, the animations lay themselves out for it (a long
+   ribbon or a tall pillar as well as 16:9), and **Use the Rig's Wall** fills in the size here.
+3. Turn on the **Test Card** and check it on the wall: each corner has its own colour (top left red, top right
+   green, bottom left blue, bottom right yellow), every panel shows its column and row, and the circle must
+   look round. A bar crosses every two seconds: if it stutters or tears, frames are being dropped.
+4. Set the **Brightness**: a dark club wants far less than daylight. The processor holds the picture a frame
+   or two: set **Ahead of the Lights** (about 20–50 ms) until the wall and the lights land on the same beat.
+
+Use the display's own resolution (not a scaled one in System Settings › Displays), or the wall's pixels won't
+line up one to one. The output keeps the display awake, plays in Perform Only mode too, goes black when the
+show stops, and comes back by itself when the display is plugged in again. **In a Window** shows the same
+picture in a window, to try it without a second display or to capture it.
+
 ## 9. Run the night: the show arc
 
-Start a live show and open the **night card** at the top of the stage. The **show arc** reads your night from
+Start a live show and open the **night card** at the top of the stage. Until you start the night the show
+plays in full, in one stage (a festival's Headliner, unless you pick another). Click **Start Night** and the
+**show arc** takes over: it goes to the first stage, the clock starts, and from there it reads your night from
 the music: warm-up, building the floor, peak, deep middle, grand finale, outro, in whatever order you play
 them. The big effects stay in the box until the moments that earn them.
 
 <img src="screenshots/guide/night-card.png" alt="The night card: the stages, the music's heat, and the knobs (light groups, special effects, LED wall, smoke, movement, look changes, colour variety, beat response, drops, flashes, intensity), the event type and the length" width="100%">
 
-- Set the **Event** (DJ set / club night, wedding, party, Latin night) and the night's **Length**. One hour or
+- Set the **Event** (festival, DJ set / club night, wedding, party, Latin night) and the night's **Length**. One hour or
   ten, it scales.
 - Every knob is on **Auto**. Drag one to take it over, and click **Auto** to give it back to the arc.
-- Click a stage to force it, or **Hold** to stay in it. **New Night** starts the arc over.
+- Click a stage to force it, or **Hold** to stay in it. **End Night** stops the clock: the show stays in
+  one stage until you start a night again.
 
 That's it: press play and enjoy the show. Something not working, or looking wrong on your lights? Please
 [send a beta report](https://github.com/mathijs-b2m/AmadeusDMX/issues/new?template=beta-report.yml). That's

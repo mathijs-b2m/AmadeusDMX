@@ -1,10 +1,9 @@
 // Adding fixtures to the set: search a model (our library, QLC+, Open Fixture Library, DMXControl DDF), choose its mode and how
 // many. No start addresses: you give each the one set on the fixture (in the inspector). Where they hang is done
-// on the Rigs page.
+// on the Rigs page. A fixture in no library is made here: from its manual (a PDF or a pasted screenshot of its DMX
+// chart, read with AI), its GDTF file, or a common layout.
 import AmadeusKit
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AddToSetSheet: View {
     @Environment(AppModel.self) private var model
@@ -19,8 +18,9 @@ struct AddToSetSheet: View {
     @State private var count = 4
     @State private var busy = false
     @State private var error: String?
-    @State private var showNew = false
-    @State private var madeKey: String?   // a fixture just made from a template
+    @State private var madeKey: String?   // a fixture just made from a template, a GDTF file or a manual
+    @State private var madeFrom = ""      // what it was made from, for the note
+    @State private var fromSets = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -53,15 +53,9 @@ struct AddToSetSheet: View {
             }
             .frame(minHeight: 200)
             .onChange(of: chosen) { Task { await prepare() } }
-            HStack {
-                Text(madeKey == nil ? "Not in any library? Import the maker's GDTF file, or make it from a common layout." : "Made for you: once added, give it its start address and check its channels on the fixture once.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button("Import GDTF…", systemImage: "square.and.arrow.down") { Task { await importGDTF() } }
-                    .help("Convert a .gdtf file from the maker's site or your own GDTF Share account into your fixtures")
-                Button("New Fixture…", systemImage: "plus") { showNew = true }
-                    .help("Make it from a common channel layout, then check it channel by channel on the real fixture")
-            }
+            FixtureSources(brand: query.count >= 2 && results.isEmpty ? query : "",
+                           madeNote: madeKey == nil ? nil : "Made for you\(madeFrom): once added, give it its start address and check its channels on the fixture once.",
+                           error: $error, busy: $busy) { k, m, from in use(k, mode: m, from: from) }
             if let definition {
                 Form {
                     Picker("DMX mode", selection: $mode) {
@@ -80,6 +74,10 @@ struct AddToSetSheet: View {
             }
             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
             HStack {
+                if model.sets.contains(where: { !$0.isExample && $0.name != model.editingSet }) {
+                    Button("From My Other Sets…", systemImage: "link") { fromSets = true }
+                        .help("The lights you have in another set: the same lights (linked), or copies")
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(key == nil ? "Add to the Set" : "Add \(count) to the Set") { Task { await add() } }  // a number once one is chosen
@@ -89,42 +87,22 @@ struct AddToSetSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 560, height: 600)
-        .sheet(isPresented: $showNew) {
-            NewFixtureSheet(brand: query.count >= 2 && results.isEmpty ? query : "") { k, m in use(k, mode: m) }
-                .environment(model)
+        .frame(width: 580, height: 640)
+        .sheet(isPresented: $fromSets) {
+            CopyInSheet(target: model.editingSet) { onDone(); dismiss() }.environment(model)
         }
     }
 
-    /// A fixture just made from a template: chosen, in its only mode.
-    private func use(_ k: String, mode m: String) {
+    /// A fixture just made (from a template, a GDTF file or a manual): chosen, in its mode.
+    private func use(_ k: String, mode m: String, from: String) {
         chosen = nil
         key = k
         madeKey = k
+        madeFrom = from
         definition = model.workspace?.definition(k)
         mode = m
         count = 2
         error = definition == nil ? "Couldn’t read \(k)" : nil
-    }
-
-    /// A .gdtf file you have, converted on this Mac into your fixtures, then chosen like a search result.
-    private func importGDTF() async {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = false
-        p.allowedContentTypes = [UTType(filenameExtension: "gdtf") ?? .zip]
-        p.message = "Choose a GDTF file: from the fixture maker's website or your own GDTF Share account"
-        p.prompt = "Import"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
-            let r = try await model.api.importGDTF(name: url.lastPathComponent, data: try Data(contentsOf: url))
-            guard let k = r.key, let m = r.mode else { throw SetupAPIError.server("Couldn’t import \(url.lastPathComponent)") }
-            use(k, mode: m)
-        } catch {
-            self.error = error.localizedDescription
-        }
     }
 
     private func icon(_ e: CatalogEntry) -> String {
@@ -132,6 +110,8 @@ struct AddToSetSheet: View {
         case "moving head": "light.overhead.right"
         case "laser": "rays"
         case "par": "light.recessed"
+        case "led bar", "moving bar": "light.strip.2"
+        case "led tube": "capsule.portrait"
         case "blinder": "light.panel"
         case "smoke": "cloud.fog"
         default: "lightbulb"
@@ -156,7 +136,7 @@ struct AddToSetSheet: View {
     }
 
     private func add() async {
-        guard let key, let definition, let ws = model.workspace else { return }
+        guard let key, definition != nil, let ws = model.workspace else { return }
         busy = true
         defer { busy = false }
         let set = model.editingSet

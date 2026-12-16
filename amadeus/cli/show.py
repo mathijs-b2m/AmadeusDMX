@@ -31,7 +31,8 @@ def add_commands(sub) -> dict:
             "--director",
             default="auto",
             help="auto | openai | rules | ollama (local decision model nimble) | ollama:<decision model> | lightshow "
-            "(a show piece: every hit played, building up layer by layer)",
+            "(a show piece: every hit played, building up layer by layer) | timecode (a show written for the song "
+            "ahead of time, every part on lights of its own: see `amadeus timecode`)",
         )
         p.add_argument("--redo", action="store_true", help="re-run the director even if a plan is cached")
         if name == "play":
@@ -83,6 +84,13 @@ def add_commands(sub) -> dict:
     p.add_argument("--emit", metavar="HOST:PORT", help="send the decks on in the plugin's format (127.0.0.1:9123)")
     p.add_argument("--record", type=Path, metavar="FILE", help="keep every reading (JSON lines) for --source replay")
 
+    p = sub.add_parser("timecode", help="write a timecode show for a track on the set and rig: every cue ahead of time")
+    p.add_argument("wav", type=Path, metavar="TRACK")
+    add_set_args(p)
+    p.add_argument("--tempo", choices=["half", "double"], help="the song is half / double as fast as detected")
+    p.add_argument("--rebuild", action="store_true", help="write it again even if a show for it is saved")
+    p.add_argument("--bake", action="store_true", help="also render every frame's DMX into a .dmx.npz beside it")
+
     p = sub.add_parser("monitor", help="watch VirtualDJ + live mode: CPU, memory, threads, GPU, crashes")
     p.add_argument("--interval", type=float, default=1.0)
 
@@ -96,6 +104,11 @@ def add_commands(sub) -> dict:
     p.add_argument("--seconds", type=float, default=200.0, help="listen this long (the track is three minutes)")
     p.add_argument("--ws-port", type=int, default=8765, help="the running show's feed")
     p.add_argument("--lead-ms", type=float, default=None, help="the show's light lead (default: the active rig's)")
+
+    p = sub.add_parser("looks", help="count the looks the live show played: how often each movement, head light…")
+    p.add_argument("--hours", type=float, help="only the last this many hours (default: everything counted)")
+    p.add_argument("--field", action="append", help="count this field too (movement, head_light, grouping, …)")
+    p.add_argument("--reset", action="store_true", help="start counting afresh (the old count is kept aside)")
     return {
         "genre": genre_command,
         "analyze": analyze,
@@ -106,7 +119,31 @@ def add_commands(sub) -> dict:
         "probe": probe,
         "synctest": synctest,
         "instruments": instruments_command,
+        "timecode": timecode_command,
+        "looks": looks_command,
     }
+
+
+def looks_command(args):
+    import time
+
+    from amadeus.show import looklog
+
+    path = looklog.log_path()
+    if args.reset:
+        if path.exists():
+            path.rename(path.with_suffix(f".{time.strftime('%Y%m%d-%H%M%S')}.jsonl"))
+        print("Counting afresh from the next phrase played.")
+        return
+    since = time.time() - args.hours * 3600 if args.hours else None
+    fields = ("movement", "head_light", "formation", "aim", "beam_fx", *(args.field or []))
+    print(looklog.summary(looklog.read(since=since), fields))
+
+
+def timecode_command(args):
+    from amadeus.timecode import build
+
+    build.run(args.wav, args.show, tempo=args.tempo, rebuild=args.rebuild, bake=args.bake)
 
 
 def instruments_command(args):
@@ -177,7 +214,12 @@ def genre_command(args):
         genre.set_override(a, None if args.genre == "auto" else args.genre)
         a = run(args.wav, paths.CACHE, verbose=False)
     program = genre.PROGRAMS.get(a.genre)
-    sources = {"you": "your choice", "ai": "Decisions API, from the artist and title", "tag": "the file's tag"}
+    sources = {
+        "you": "your choice",
+        "ai": "Decisions API, from the artist and title",
+        "tag": "the file's tag",
+        "sound": "its sound (EffNet-Discogs)",
+    }
     print(f"{a.genre}  (from {sources.get(a.genre_source, 'the audio')})")
     print(f"  measured: {a.genre_facts}")
     if program:
@@ -201,6 +243,10 @@ def direct_or_play(args):
     director = pick_director(args.director, args.wav, args.redo, args.tempo)
     rig = load_rig(args.show) if args.cmd == "play" else None
     separate_now(args.wav)
+    if director == "timecode" and args.cmd == "play":  # the show is written (and saved) before it plays
+        from amadeus.timecode import build
+
+        build.run(args.wav, args.show, tempo=args.tempo, quiet=True)
     a, plan = get_plan(args.wav, director, args.redo, args.tempo, rig=rig, style_genre=args.style)
     if a.style:
         print(f"Style: {a.style}" + ("" if a.style == a.genre else f" (the track is {a.genre})"))

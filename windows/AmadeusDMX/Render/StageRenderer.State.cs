@@ -7,13 +7,13 @@ using System.Runtime.InteropServices;
 using SkiaSharp;
 
 using Frame = AmadeusKit.Frame;   // not WinUI's Frame (the app's global usings)
+using Cam = AmadeusDMX.ShowCam;   // (StageRenderer.ShowCam is the switch)
 namespace AmadeusDMX;
 
 /// What one frame draws, worked out on the CPU (reused frame to frame: the lists are cleared, not reallocated).
 public sealed class StageFrame
 {
     public Uniforms U;
-    public WallParams Wp;
     public readonly List<BeamInstance> Beams = [];
     public readonly List<SpriteInstance> Sprites = [];
     public readonly List<DecalInstance> Decals = [];
@@ -25,8 +25,10 @@ public sealed class StageFrame
     public readonly List<(int Start, int Count)> SceneryRanges = [];
     /// The camera is behind the LED wall: it isn't drawn.
     public bool ScreenCut;
-    /// The wall's picture changed this frame (upload it to the wall texture).
-    public bool WallPictureChanged;
+    /// The LED wall plays (a show on a rig with one): 1, else 0. Its picture is WallSource's.
+    public float WallOn;
+    /// The LED wall's shape, width over height (its LED grid).
+    public float WallAspect = (float)ScreenShape.DefaultAspect;
     /// The scene's size in pixels (the window's, times the adaptive render scale).
     public int Width, Height;
     public float Dt;
@@ -35,10 +37,25 @@ public sealed class StageFrame
     internal void Clear()
     {
         Beams.Clear(); Sprites.Clear(); Decals.Clear(); Lines.Clear(); GoboBeams.Clear(); GoboDecals.Clear(); Parts.Clear();
-        WallPictureChanged = false;
+        WallOn = 0;
+        WallAspect = (float)ScreenShape.DefaultAspect;
         Show = null;
-        Wp = default;
     }
+}
+
+/// The room button: walls and ceiling shown and the camera kept inside them, the same in the show and the rig editor,
+/// and remembered (Swift: @AppStorage("stageInRoom") in CameraButtons).
+public sealed class StageRoom : Observable
+{
+    public static readonly StageRoom Shared = new();
+    bool _on = Defaults.Standard.Bool("stageInRoom");
+    public bool On
+    {
+        get => _on;
+        set { if (Set(ref _on, value)) Defaults.Standard.Set("stageInRoom", value); }
+    }
+
+    public static string Help => L("Inside the room: show the walls and the ceiling and keep the camera between them (Plan still looks from above; an open-air stage has neither). The room's size is in the rig editor, under Venue.");
 }
 
 public sealed partial class StageRenderer
@@ -71,12 +88,6 @@ public sealed partial class StageRenderer
     internal readonly Dictionary<string, float> BeeRoll = [];   // each bee eye's front, turned this far (radians)
     float _exposure = 1.0f;
     public float Exposure { get => _exposure; set { _exposure = value; Wake(); } }
-
-    public const double WallInterval = 0.05;
-    WallOutput? _wallOut;
-    double _wallAt;
-    double? _wallShowT;
-    float _wallDt;
 
     /// Every frame's GPU time (seconds), for the power meter.
     public static Action<double>? OnGPUTime { get; set; }
@@ -161,15 +172,26 @@ public sealed partial class StageRenderer
 
     bool _autoOrbit;
     public bool AutoOrbit { get => _autoOrbit; set { _autoOrbit = value; Wake(); } }
+    bool _showCam;
+    /// Show Cam: the camera moves from shot to shot by itself (ShowCam). Moving the camera by hand ends it.
+    public bool ShowCam { get => _showCam; set { _showCam = value; Wake(); _cam.Reset(); } }
+    public Action? OnShowCamEnd { get; set; }
+    readonly Cam _cam = new();
+    (string Key, List<Cam.Shot> Shots)? _camShots;
+    /// A Show Cam dissolve begins this frame: the Direct3D half keeps the old shot's last picture to fade away.
+    internal bool HoldNow;
+    /// The camera moved by hand: Show Cam lets go.
+    void HandHeld()
+    {
+        if (!ShowCam) return;
+        ShowCam = false;
+        OnShowCamEnd?.Invoke();
+    }
     float _workLight;
     /// Light the room so the rig is easy to see (rig pages, no show).
     public float WorkLight { get => _workLight; set { _workLight = value; Wake(); } }
-    readonly WallRenderer _wall = new();
-    public WallScene WallScene { get => _wall.Force; set { _wall.Force = value; Wake(); } }
     /// What the wall shows right now (for the UI).
     public WallScene WallNow { get; private set; } = WallScene.Off;
-    /// The wall's picture (BGRA, WallRenderer.W × H), for the texture upload.
-    internal WallRenderer Wall => _wall;
 
     // camera
     public CameraPose Pose { get; private set; } = new(new(3, -1, 2), 0, 0.15f, 12);
@@ -200,17 +222,61 @@ public sealed partial class StageRenderer
     public void SetPreset(CameraPreset p, bool animated = true)
     {
         Wake();
+        if (animated) HandHeld();
+        Pose = Shown;
         Preset = p;
         if (Scenery is not { } s) return;
         var target = p.Pose(s.Room.Width, s.Top, s.Room.Back, s.Room.Ceiling, s.Room.Deck);
+        if (RoomBox is { } box) target = target.Fitted(box);
         if (animated) Goal = target; else { Pose = target; Goal = null; }
+    }
+
+    bool _inRoom;
+    /// Show the room's walls and ceiling and keep the camera inside them. Plan keeps looking from above, through the
+    /// ceiling: from under it there would be no plan to see.
+    public bool InRoom
+    {
+        get => _inRoom;
+        set
+        {
+            if (_inRoom == value) return;
+            _inRoom = value;
+            Wake();
+            if (!Fly) SetPreset(Preset);
+        }
+    }
+
+    /// Follows the button (StageRoom), every frame: the show and the rig editor; other stages show no room.
+    public bool FollowsRoom { get; set; }
+
+    /// Where the camera has to stay right now, if anywhere.
+    CameraBox? RoomBox => InRoom && (Fly || Preset != CameraPreset.Plan) ? Scenery?.Room.CameraBox : null;
+
+    /// What the camera shows: `Pose`, seen from inside the room. Orbiting keeps `Pose` itself as it is, so the view
+    /// swings out to its old distance again once the wall is no longer behind it. Gliding to a preset goes straight.
+    public CameraPose Shown => Goal is null && !Fly && RoomBox is { } box ? Pose.Inside(box) : Pose;
+
+    /// Walking and flying stop at the walls.
+    void KeepInside()
+    {
+        if (Goal is not null || RoomBox is not { } box) return;
+        if (Fly)
+        {
+            var eye = Pose.Eye;
+            Pose = Pose with { Target = Pose.Target + box.Clamp(eye) - eye };
+        }
+        else
+        {
+            Pose = Pose with { Target = box.Targets.Clamp(Pose.Target) };
+        }
     }
 
     /// The ray through a point of the view (in points, origin bottom-left like AppKit), for picking.
     public (Vector3 Origin, Vector3 Dir) Ray(Vector2 p, Vector2 size)
     {
-        var eye = Pose.Eye;
-        var f = Vector3.Normalize(Pose.Target - eye);
+        var pose = Shown;
+        var eye = pose.Eye;
+        var f = Vector3.Normalize(pose.Target - eye);
         var right = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
         var up = Vector3.Cross(right, f);
         var aspect = MathF.Max(1, size.X) / MathF.Max(1, size.Y);
@@ -219,10 +285,28 @@ public sealed partial class StageRenderer
         return (eye, Vector3.Normalize(f + right * (nx * t * aspect) + up * (ny * t)));
     }
 
+    /// Where a point of the stage shows in the view (points, origin bottom-left like `Ray`); null behind the camera.
+    public Vector2? Project(Vector3 p, Vector2 size)
+    {
+        var pose = Shown;
+        var eye = pose.Eye;
+        var f = Vector3.Normalize(pose.Target - eye);
+        var right = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
+        var up = Vector3.Cross(right, f);
+        var aspect = MathF.Max(1, size.X) / MathF.Max(1, size.Y);
+        var t = MathF.Tan(0.75f / 2);
+        var v = p - eye;
+        var z = Vector3.Dot(v, f);
+        if (!(z > 0.05f)) return null;
+        float nx = Vector3.Dot(v, right) / (z * t * aspect), ny = Vector3.Dot(v, up) / (z * t);
+        return new Vector2((nx + 1) / 2 * MathF.Max(1, size.X), (ny + 1) / 2 * MathF.Max(1, size.Y));
+    }
+
     public void Orbit(float dx, float dy)
     {
         Wake();
         Goal = null;
+        HandHeld();
         if (Fly) { Look(dx, dy); return; }
         Pose = Pose with { Yaw = Pose.Yaw - dx * 0.005f, Pitch = MathF.Min(1.45f, MathF.Max(-0.05f, Pose.Pitch + dy * 0.004f)) };
     }
@@ -231,8 +315,9 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         if (Fly) { Move(forward: (1 - factor) * 6); return; }
-        Pose = Pose with { Distance = MathF.Min(120, MathF.Max(0.6f, Pose.Distance * factor)) };
+        Pose = Pose with { Distance = MathF.Min(120, MathF.Max(0.6f, Shown.Distance * factor)) };
     }
 
     // MARK: flying
@@ -249,8 +334,13 @@ public sealed partial class StageRenderer
             Wake();
             Goal = null;
             // keep the eye where it is; only the point it turns around changes: right in front of you while flying
-            // (looking around turns your head), a stage-sized step ahead again when orbiting
-            SetDistance(_fly ? FlyReach : MathF.Max(6, (Pose.Target - Pose.Eye).Length()));
+            // (looking around turns your head), a stage-sized step ahead again when orbiting (inside the room: as
+            // far as there is room ahead)
+            if (_fly && RoomBox is { } box) Pose = Pose.Inside(box);
+            var eye = Pose.Eye;
+            var ahead = Vector3.Normalize(Pose.Target - eye);
+            var room = RoomBox is { } b ? MathF.Max(FlyReach, b.Exit(b.Clamp(eye), ahead) - 0.6f) : float.MaxValue;
+            SetDistance(_fly ? FlyReach : MathF.Min(room, MathF.Max(6, (Pose.Target - eye).Length())));
         }
     }
     public const float FlyReach = 1;
@@ -284,6 +374,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         Vector3 fwd = new(-MathF.Sin(Pose.Yaw), -MathF.Cos(Pose.Yaw), 0), r = new(-MathF.Cos(Pose.Yaw), MathF.Sin(Pose.Yaw), 0);
         Pose = Pose with { Target = Pose.Target + fwd * forward + r * right + new Vector3(0, 0, up) };
         const float floor = 0.15f;  // never below the floor
@@ -326,6 +417,7 @@ public sealed partial class StageRenderer
     {
         Wake();
         Goal = null;
+        HandHeld();
         var eye = Pose.Eye;
         var f = Vector3.Normalize(Pose.Target - eye);
         var r = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
@@ -349,8 +441,9 @@ public sealed partial class StageRenderer
         out_.Dt = dt;
         var (inp, frame) = Input?.Invoke() ?? (null, null);
         out_.Show = frame;
+        out_.WallAspect = (float)(inp?.ScreenAspect ?? ScreenShape.DefaultAspect);
         if (frame is not null && frame.T != _lastShowT) { _lastShowT = frame.T; _lastActive = now; }  // the show moves
-        if (Goal is not null || AutoOrbit || _heldKeys.Count > 0 || (inp is not null && inp.Key != SceneryKey)) { _lastActive = now; _lastInteraction = now; }
+        if (Goal is not null || AutoOrbit || ShowCam || _heldKeys.Count > 0 || (inp is not null && inp.Key != SceneryKey)) { _lastActive = now; _lastInteraction = now; }
         PreferredFramesPerSecond = FramesPerSecond(now, _lastActive, _lastInteraction);
         if (GpuStats && frame is not null && frame.T != LastFrameT) { LastFrameT = frame.T; NewFrames += 1; }
         if (inp is not null && inp.Key != SceneryKey) RebuildScenery(inp);
@@ -361,18 +454,29 @@ public sealed partial class StageRenderer
         }
         if (_heldKeys.Count > 0 && HasKeyFocus is { } focus && !focus()) _heldKeys = [];  // keyUp went elsewhere
         ApplyHeldKeys(dt);
-        if (AutoOrbit && Goal is null && !Fly) Pose = Pose with { Yaw = Pose.Yaw + dt * 0.05f };
+        if (AutoOrbit && Goal is null && !Fly && !ShowCam) Pose = Pose with { Yaw = Pose.Yaw + dt * 0.05f };
+        if (ShowCam && !Fly && Scenery is { } cs)
+        {
+            if (_camShots?.Key != SceneryKey) _camShots = (SceneryKey, Cam.Shots(cs));
+            _cam.Deck = cs.Room.Deck;
+            Goal = null;
+            Pose = _cam.Pose(now, frame?.Bp, Pose, _camShots?.Shots ?? []);
+            if (_cam.Change == Cam.Changes.Dissolve && _cam.ChangeAt == now) HoldNow = true;
+        }
+        if (FollowsRoom) InRoom = StageRoom.Shared.On;
+        KeepInside();
 
         AdaptScale(now);
         out_.Width = Math.Max(1, (int)Math.Round(drawable.X * RenderScale));
         out_.Height = Math.Max(1, (int)Math.Round(drawable.Y * RenderScale));
 
         // camera
-        var eye = Pose.Eye;
+        var shown = Shown;
+        var eye = shown.Eye;
         var aspect = MathF.Max(1, drawable.X) / MathF.Max(1, drawable.Y);
-        var viewM = Float4x4.LookAt(eye, Pose.Target, new(0, 0, 1));
+        var viewM = Float4x4.LookAt(eye, shown.Target, new(0, 0, 1));
         var proj = Float4x4.Perspective(0.75f, aspect, 0.1f, 300);
-        var f = Vector3.Normalize(Pose.Target - eye);
+        var f = Vector3.Normalize(shown.Target - eye);
         var right = Vector3.Normalize(Vector3.Cross(f, new(0, 0, 1)));
         var up = Vector3.Cross(right, f);
 
@@ -380,7 +484,7 @@ public sealed partial class StageRenderer
         var ambient = Vector3.Zero;
         var t = (float)(now - _startTime);
         if (inp?.Hello?.Gobos is { } pics && (GoboPictures is null || !pics.Select(p => p.Key).SequenceEqual(GoboKeys))) SetGobos(pics);
-        if (Scenery is { } sc0) { sc0.VisibleRanges(eye, out_.SceneryRanges); out_.ScreenCut = sc0.ScreenCut(eye); }
+        if (Scenery is { } sc0) { sc0.VisibleRanges(eye, out_.SceneryRanges, InRoom); out_.ScreenCut = sc0.ScreenCut(eye); }
         else { out_.SceneryRanges.Clear(); out_.ScreenCut = false; }
         if (inp is not null && Scenery is { } s)
             BuildLights(inp, frame, s, eye, t, out_.Beams, out_.Sprites, out_.Decals, out_.Lines, out_.GoboBeams, out_.GoboDecals,
@@ -393,29 +497,13 @@ public sealed partial class StageRenderer
             Params = new(t, Haze * (1 + RoomFog), Exposure, 0.9f), Ambient = new(ambient, WorkLight),
         };
 
-        // the wall's picture
-        if (inp is { Hello: { } h } && frame is not null && Scenery?.Wall is not null)
+        // the wall's picture: drawn once for the app (WallSource, the 40 show frames a second; the LED Wall Output
+        // shows the same), here only put on the stage's wall
+        if (inp is { Hello: { } h } && frame is not null && Scenery?.Wall is not null && WallSource.Shared.Update(frame, h, now) is { } wo)
         {
-            // the wall's picture is drawn on the CPU, once per show frame (the engine's 40 a second: its figures move
-            // with the music as fluently as the lights); while the show stands still, WallInterval keeps it alive
-            _wallDt += dt;
-            if (_wallOut is null || frame.T != _wallShowT || now - _wallAt >= WallInterval)
-            {
-                var o = _wall.Update(frame, h, _wallDt);
-                _wallOut = o;
-                _wallAt = now;
-                _wallShowT = frame.T;
-                _wallDt = 0;
-                if (!o.Psychedelic) out_.WallPictureChanged = true;
-            }
-            var wo = _wallOut.Value;
+            out_.WallOn = wo.Level;   // its light, on the stage's wall
             WallNow = wo.Scene;
             var p = wo.Palette.Concat(Enumerable.Repeat(wo.Palette.Length > 0 ? wo.Palette[^1] : Vector3.One, Math.Max(0, 4 - wo.Palette.Length))).ToArray();
-            out_.Wp = new WallParams
-            {
-                Info = new(wo.Level, wo.Psychedelic ? 1 : 0, t, 0), Bands = wo.Bands,
-                Pal0 = new(p[0], 1), Pal1 = new(p[1], 1), Pal2 = new(p[2], 1), Pal3 = new(p[3], 1),
-            };
             // the wall lights the stage around it a little
             ambient += (wo.Psychedelic ? (p[0] + p[1]) * 0.5f : new Vector3(0.4f)) * wo.Level * 0.08f;
             u.Ambient = new(ambient, WorkLight);
@@ -462,7 +550,7 @@ public sealed partial class StageRenderer
     void RebuildScenery(StageInput inp)
     {
         var first = Scenery is null;
-        var s = new Scenery(inp.Fixtures, inp.Stage, inp.Screen, inp.Trusses, inp.Selected);
+        var s = new Scenery(inp.Fixtures, inp.Stage, inp.Screen, inp.Trusses, inp.Selected, inp.ScreenAspect);
         Scenery = s;
         SceneryKey = inp.Key;
         BuildZones(inp);

@@ -25,10 +25,17 @@ def f32(data: bytes, value: float) -> bytes:
     return data + struct.pack("<f", value)
 
 
-def location(title, artist, uri, isrc, length) -> bytes:
+def f64(data: bytes, value: float) -> bytes:
+    """A double as djay Pro 6 for Windows writes it: 0x14, zero padding to an 8-byte boundary, the double."""
+    data += b"\x14"
+    data += b"\x00" * (-len(data) % 8)
+    return data + struct.pack("<d", value)
+
+
+def location(title, artist, uri, isrc, length, number=f32) -> bytes:
     d = b"TSAF\x03\x00\x03\x00" + s8("ADCMediaItemLocation") + s8("ab12") + s8("uuid") + b"\x05\x02"
     d += s8(title) + s8("title") + s8(artist) + s8("artist")
-    d = f32(d, length) + s8("duration")
+    d = number(d, length) + s8("duration")
     return d + s8(isrc) + s8("isrc") + s8(uri) + s8("sourceURIs")
 
 
@@ -36,6 +43,17 @@ def test_a_record():
     f = _fields(location("Toxic", "Britney Spears", "spotify:track:6I9VzX", "USJI10301102", 198.8))
     assert f["title"] == "Toxic" and f["artist"] == "Britney Spears" and f["isrc"] == "USJI10301102"
     assert abs(f["duration"] - 198.8) < 1e-3 and f["uris"] == ["spotify:track:6I9VzX"]
+
+
+def test_a_windows_record_with_doubles():
+    """djay Pro 6 for Windows writes lengths and tempos as doubles (seen: Cirez D – On Off, 547.064 s)."""
+    f = _fields(location("On Off", "Cirez D", "spotify:track:abc", "GB6CP0900022", 547.0640258789062, f64))
+    assert f["duration"] == 547.0640258789062 and f["isrc"] == "GB6CP0900022"
+    for artist in ("Cirez D", "Cirez", "A"):  # whatever the padding comes to, none included
+        assert _fields(location("On Off", artist, "spotify:track:abc", "X", 230.163, f64))["duration"] == 230.163
+    # as copied from the VM's library: 0x14 straight before the double, no padding
+    raw = s8("artist") + b"\x14" + struct.pack("<d", 205.44) + s8("duration")
+    assert _fields(raw)["duration"] == 205.44
 
 
 def test_a_missing_artist_is_not_a_key():
@@ -163,7 +181,7 @@ def test_a_track_just_loaded_is_found_by_title_and_kept_once_the_library_knows_i
     link = fetcher.folder / "Britney Spears - Toxic [spotify-6I9].webm"
     assert link.read_bytes() == Path(copy).read_bytes()  # found by its own name next time
     assert link.is_symlink() or sys.platform == "win32"  # (Windows without the right: a hard link or a copy)
-    assert fetcher.file(TOXIC) == str(link)
+    assert fetcher.file(TOXIC) == copy  # the path the deck's show was made from: not decoded, analysed, planned again
 
 
 def test_a_guess_that_is_another_version_is_fetched_again_by_isrc(fetcher):
@@ -172,12 +190,51 @@ def test_a_guess_that_is_another_version_is_fetched_again_by_isrc(fetcher):
     guess = streamed.guessed("Toxic", "Britney Spears", 200.0)
     fetcher.file(guess)
     wait(fetcher, guess)
-    assert fetcher.file(guess)  # taken: the clocks can't tell 200.4 from 200
+    old = fetcher.file(guess)
+    assert old  # taken: the clocks can't tell 200.4 from 200
+    gate = []
+    search = fetcher._search
+
+    def slow(s):
+        while not gate:
+            time.sleep(0.01)
+        return search(s)
+
     fake(fetcher, {"same": 198.82}, calls)
-    assert fetcher.file(TOXIC) == ""  # 1.6 s off the exact length: another version, fetched again
+    search, fetcher._search = fetcher._search, slow
+    assert fetcher.file(TOXIC) == old  # 1.6 s off the exact length: fetched again, the guess's show lights it meanwhile
+    assert fetcher.file(TOXIC) == old and fetcher.state[TOXIC.id] in ("waiting", "running")
+    gate.append(1)
     wait(fetcher, TOXIC)
     assert fetcher.file(TOXIC).endswith("[spotify-6I9].webm")
-    assert not list(fetcher.folder.glob("*streamed-*"))
+    assert not list(fetcher.folder.glob("*streamed-*"))  # the other version is gone once the exact copy is in
+
+
+def test_a_guess_that_found_no_exact_copy_keeps_its_own(fetcher):
+    fake(fetcher, {"edit": 200.4}, [])
+    guess = streamed.guessed("Toxic", "Britney Spears", 200.0)
+    fetcher.file(guess)
+    wait(fetcher, guess)
+    old = fetcher.file(guess)
+    fake(fetcher, {"extended": 260.0}, [])
+    fetcher.file(TOXIC)
+    wait(fetcher, TOXIC)
+    assert fetcher.state[TOXIC.id] == "failed" and fetcher.file(TOXIC) == old  # better than a dark deck
+
+
+def test_a_guess_looks_further_than_the_clocks_slack(fetcher):
+    """A copy 1.9 s off the deck's clock is within a guess's slack, but too far to be sure: the next candidate
+    is tried, and the closer one kept (else djay's exact length throws the first one out once it plays)."""
+    calls = []
+    fake(fetcher, {"other": 198.1, "label": 199.8}, calls)
+    guess = streamed.guessed("Toxic", "Britney Spears", 200.0)
+    fetcher.file(guess)
+    wait(fetcher, guess)
+    assert [c for c in calls if c[0] == "download"] == [("download", "other"), ("download", "label")]
+    assert sorted(p.name for p in fetcher.folder.iterdir()) == [
+        f"Britney Spears - Toxic [streamed-{guess.id}].json",
+        f"Britney Spears - Toxic [streamed-{guess.id}].webm",
+    ]
 
 
 def test_saved_settings_and_the_command_line(tmp_path):

@@ -7,7 +7,7 @@
 
 See the [system requirements](https://github.com/mathijs-b2m/AmadeusDMX/blob/main/docs/system-requirements.md) for the hardware we recommend.
 
-**New here? Follow the [Mac setup guide](https://github.com/mathijs-b2m/AmadeusDMX/blob/main/docs/mac-setup.md)**
+**New here? Follow the [Mac setup guide](https://github.com/mathijs-b2m/AmadeusDMX/blob/main/docs/mac-setup.md) or the [Windows setup guide](https://github.com/mathijs-b2m/AmadeusDMX/blob/main/docs/windows-setup.md)**
 to switch everything on: the AI director's OpenAI key, the instrument analysis models, lighting Spotify tracks,
 your DJ software, your rig and your lights.
 

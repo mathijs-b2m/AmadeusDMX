@@ -18,24 +18,28 @@ import threading
 import time
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import aikey, paths
 from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
 from amadeus.engine.realism import Realism
 from amadeus.library import fixtures as fxlib
+from amadeus.rig import group_settings
 from amadeus.show import feed as feedlib
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
+from amadeus.show.looklog import LookLog
 from amadeus.show.mixer import Mixer
+from amadeus.show.padlive import PadTaps
 from amadeus.show.sources.base import PhaseLock
 from amadeus.show.standin import NAME as STANDIN
 from amadeus.show.standin import StandIns
-from amadeus.show.tracks import TrackShows
+from amadeus.show.tracks import SHOW_PIECE, TrackShows
 from amadeus.show.vdj import UDP_PORT, Listener
 from amadeus.web.server import serve as serve_http
 
 DEFAULT_LINK_PORT = 7123
-HANDOVER_S = 0.6  # a deck's stand-in groove crossfades into the track's own show over this long
+SILENT_GRACE_S = 4.0  # the DJ software's readings late this long (a busy computer): the decks play on, never dark
+HANDOVER_S = 1.5  # a deck's stand-in groove, or the show a new plan replaces, crossfades into its new show this long
 DJ_LOOKUP_TRIES = 5  # × 3 s: how long to look for a DJ laptop by name before giving up
 
 
@@ -95,22 +99,28 @@ def open_listener(remote: str | None, code: str | None, cache: Path, source: str
 
 
 class DirectorFollower:
-    """Without --director, the show uses the set's decision model and follows changes the setup page saves."""
+    """Follows what the apps save while the show runs: each group's ceiling on the rig, and without --director the
+    set's decision model."""
 
-    def __init__(self, show, shows: TrackShows):
-        self.show, self.shows = show, shows
+    def __init__(self, show, shows: TrackShows, director: bool = True):
+        self.show, self.shows, self.director = show, shows, director
         self.mtime = show.mtime()
         self.checked = 0.0
 
     def poll(self, now: float):
-        if now - self.checked < 1.0:
+        if now - self.checked < 0.3:
             return
         self.checked = now
         try:
             m = self.show.mtime()
             if m != self.mtime:
                 self.mtime = m
-                self.shows.set_director(self.show.load().get("director", "rules"))
+                doc = self.show.load()
+                if self.director:
+                    self.shows.set_director(doc.get("director", "rules"))
+                group_settings.follow(
+                    doc.get("groups"), doc.get("main_character")
+                )  # each group's ceiling, set by eye while the show runs
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -230,10 +240,12 @@ async def run(
     director = director or rig.get("director", "rules")
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
     shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig))
-    follower = DirectorFollower(show, shows) if follow_set else None
+    follower = DirectorFollower(show, shows, follow_set)
     standins = StandIns(rig, shows.real_output, lambda: shows.named or shows.set_genre.current or "")
-    handover: dict[int, tuple] = {}  # per deck: (when its own show took over, the stand-in it fades out of)
+    handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
+    own: dict[int, tuple] = {}  # per deck: (file, its own show last played)
     on_standin: set[int] = set()  # decks playing their stand-in groove
+    grooves: dict[int, tuple] = {}  # per deck: the stand-in it played last (another part of the track: a fade)
     universes = sorted({f["universe"] for f in rig["fixtures"]})
     ids = [e["id"] for e in rig["elements"]]
     period = 1.0 / rig["artnet"].get("fps", 40)
@@ -242,7 +254,16 @@ async def run(
     feed = feedlib.Feed(rig, real, period)
     mixer, bands = Mixer(rig), Bands()
     arc = ShowArc(rig)  # the night: its stages and the operator's knobs
-    feed.on_message = lambda m: arc.control(m) if m.get("type") == "arc" else None
+    pad_taps = PadTaps(shows)  # the expressive pads: taps that train the song's show (show/padlive.py)
+    looks = LookLog(listener=shows.repertoire.played)  # every phrase played, written down; the repertoire counts
+
+    def on_message(m: dict):
+        if m.get("type") == "arc":
+            arc.control(m)
+        elif m.get("type") in ("pad", "feel"):
+            pad_taps.message(m)
+
+    feed.on_message = on_message
     locks: dict[int, PhaseLock] = {}  # per deck: its position locked to Ableton Link's beat, when it sends one
     aligned: dict[str, float] = {}  # per streamed track's copy: how much later in it the music comes (s)
     showing = None  # (deck, file, director, plan) the visualiser's hello describes
@@ -259,7 +280,7 @@ async def run(
     if sender:
         print(f"{sender.describe()}, universes {universes}")
     hs = {"t0": time.monotonic(), "frames": 0, "worst": 0.0, "packets": 0}
-    next_tick, was_alive = time.monotonic(), False
+    next_tick, was_alive, last_up = time.monotonic(), False, -1e9
     async with serve(feed.handler, "127.0.0.1", ws_port):
         try:
             while True:
@@ -274,7 +295,11 @@ async def run(
                     next_tick = now
                 if follower:
                     follower.poll(now)
-                alive = listener.alive()
+                up = listener.alive()
+                if up:
+                    last_up = now
+                # readings late for a moment: the decks play on where they would be (Deck.now) instead of a blackout
+                alive = up or (was_alive and now - last_up < SILENT_GRACE_S)
                 if alive != was_alive:
                     print(f"  {dj} connected" if alive else f"  {dj} silent: lights dark")
                     was_alive = alive
@@ -284,11 +309,19 @@ async def run(
                 for deck in sorted(listener.decks.values(), key=lambda d: d.deck) if alive else []:
                     show = shows.get(deck.file) if deck.file else None  # no file: a track not on this computer
                     # not prepared yet (loaded late, a streamed copy on its way): a groove on its tempo meanwhile
-                    standin = standins.get(deck) if show is None and (deck.file or deck.bpm > 1) else None
+                    # (any track on the deck: no copy of a streamed one either; its tempo, else the night's: standin.py)
+                    known = deck.file or deck.bpm > 1 or deck.title or deck.stream
+                    standin = standins.get(deck) if show is None and known else None
                     if show is not None and deck.deck in on_standin:  # its own show is ready: fade over to it
-                        handover[deck.deck] = (now, standins.get(deck))
-                    if show is None:
+                        handover[deck.deck] = (now, standins.get(deck), True)
+                    elif show is not None and own.get(deck.deck, (None, show))[0] == deck.file:
+                        before = own[deck.deck][1]
+                        if before is not show and deck.play:  # a new plan for the playing track: fade, never a cut
+                            handover[deck.deck] = (now, before, False)  # (separated instruments, the AI, the arc)
+                    if show is None and standin is None:
                         handover.pop(deck.deck, None)
+                    else:
+                        own[deck.deck] = (deck.file, show)
                     on_standin.discard(deck.deck)
                     decks.append(
                         {
@@ -314,27 +347,40 @@ async def run(
                         continue
                     a, _, engine, _ = show
                     engine.colour_variety, engine.drop_strength = arc.colour_variety(), arc.drop_strength()
+                    engine.uncle_joe = arc.uncle_joe  # (the uplighting never dark: engine/uplights.py)
                     pos = locks.setdefault(deck.deck, PhaseLock()).at(deck, now, a.beats, deck.file)
+                    bar_beat = deck.bar_beat_at(now + lead)  # the DJ software's bars (djay), for a groove
                     if standin:  # the groove loops on the track's beat grid
                         on_standin.add(deck.deck)
-                        t = standins.position(show, pos + lead)
-                        i, states = engine.render(t)
-                        parts.append((weight, states, deck, show, t, i))
-                        continue
-                    if deck.stream_info is not None:  # a copy of a streamed track: lined up with the stream
-                        if deck.file not in aligned and getattr(deck.stream_info, "grid", None):
-                            aligned[deck.file] = _copy_offset(a, deck)
-                        pos += aligned.get(deck.file, 0.0)
-                    t = min(max(pos + lead, 0.0), a.duration - 0.05)  # the lights a little ahead (clock.py)
+                        t = standins.position(show, pos + lead, bar_beat)
+                        before = grooves.get(deck.deck)
+                        if before is not None and before is not show and deck.play:  # another part: fade over
+                            handover[deck.deck] = (now, before, True)
+                        grooves[deck.deck] = show
+                    else:
+                        grooves.pop(deck.deck, None)
+                        if deck.stream_info is not None:  # a copy of a streamed track: lined up with the stream
+                            if deck.file not in aligned and getattr(deck.stream_info, "grid", None):
+                                aligned[deck.file] = _copy_offset(a, deck)
+                            pos += aligned.get(deck.file, 0.0)
+                        t = min(max(pos + lead, 0.0), a.duration - 0.05)  # the lights a little ahead (clock.py)
                     i, states = engine.render(t)
-                    since, old = handover.get(deck.deck, (0.0, None))
-                    if old is not None and now - since < HANDOVER_S:  # still fading out of the stand-in groove
-                        k = (now - since) / HANDOVER_S
-                        _, was = old[2].render(standins.position(old, pos + lead))
-                        states = {eid: was[eid].blend(s, k) for eid, s in states.items()}
+                    since, old, groove = handover.get(deck.deck, (0.0, None, False))
+                    if old is not None and now - since < HANDOVER_S:  # still fading out of the show before
+                        x = (now - since) / HANDOVER_S
+                        k = x * x * (3 - 2 * x)  # eased: no step as the fade starts or ends
+                        end = old[0].duration - 0.05
+                        was_t = standins.position(old, pos + lead, bar_beat) if groove else min(t, end)
+                        _, was = old[2].render(was_t)
+                        states = {eid: was[eid].blend(s, k) if eid in was else s for eid, s in states.items()}
                     elif old is not None:
                         del handover[deck.deck]
-                        print(f"  ♪ deck {deck.deck}: its own show took over from the {old[0].bpm:.1f} BPM groove")
+                        came = f"the {old[0].bpm:.1f} BPM groove" if groove else f"its {old[3]} show before"
+                        if not standin:
+                            print(f"  ♪ deck {deck.deck}: its new show took over from {came}")
+                    if standin:
+                        parts.append((weight, states, deck, show, t, i))
+                        continue
                     if phrase_of.get(deck.deck) != (deck.file, i):  # the log: where the show is vs the DJ software
                         phrase_of[deck.deck] = (deck.file, i)
                         d = show[1][i]
@@ -351,26 +397,43 @@ async def run(
                     states, dom = mixer.mix(parts)
                     _, _, deck, show, t, i = dom
                     a, plan, engine, used = show
+                    pad_taps.playing(deck.file if used != STANDIN else None, t - lead, deck.speed, i, now)
+                    looks.playing(  # the look counter (`amadeus looks`): a stand-in's groove is no director's pick
+                        (deck.deck, deck.file, id(plan), i),
+                        lambda deck=deck: feedlib.track_title(deck.file, deck.deck),
+                        used,
+                        plan[i] if used != STANDIN and 0 <= i < len(plan) else None,
+                    )
                     key = (deck.deck, deck.file, used, id(plan))
                     if key != showing:
                         showing = key
                         title = feedlib.track_title(deck.file, deck.deck)
                         cd = None if used == STANDIN else arc.countdown(deck.file, a, plan, time.time())
+                        engine.surprise = cd  # the night's surprise: the wall uplighters lean in (engine/uplights.py)
                         feed.set_hello(feedlib.hello(a, plan, rig, real, title=title, director=used, countdown=cd))
-                        print(f"  ▶ heads follow deck {deck.deck}: {Path(deck.file).name}")
+                        name = Path(deck.file).name or f"{deck.artist} – {deck.title}".strip(" –")
+                        print(f"  ▶ heads follow deck {deck.deck}: {name}")
                 else:
                     states, i, t = {eid: State() for eid in ids}, 0, 0.0
+                    pad_taps.playing(None, 0.0, 1.0, 0, now)
+                    looks.playing(None, "", "", None)
                 wall = time.time()
+                shows.repertoire.set_night(arc.started)  # Start Night: the repertoire's memory starts again
                 shows.set_shape(arc.plan_shape())  # calmer heads, fewer look changes (rebuilt in the background)
                 shows.set_lightshow(arc.lightshow)  # the operator's show piece (every track rebuilt in the background)
                 shows.set_named(arc.named)  # the DJ's named show (every track rebuilt in its style, in the background)
                 if parts:
                     bpm = deck.bpm or a.bpm * deck.speed
+                    if used != STANDIN and bpm > 1:
+                        standins.last_bpm = bpm  # a track nobody knows the tempo of grooves on this one
                     arc.observe(wall, *((plan[i], bpm) if used != STANDIN else ()))  # a stand-in tells nothing
                     arc.apply(states, engine, t, period)
                 else:
                     arc.observe(wall)
                 arc.haze(states, engine, t, period)  # the operator's haze push, with or without music
+                arc.joe(states)  # Uncle Joe: the uplighting stays lit, whatever plays (or nothing)
+                if engine is not None:
+                    engine._caps(states)  # (again: nothing the night adds may lift a group past its ceiling)
 
                 if sender:
                     unis: dict[int, bytearray] = {}
@@ -388,7 +451,10 @@ async def run(
                         "arc": arc.snapshot(wall),
                         **({"link": listener.status()} if remote else {}),
                         **({"guard": guard} if guard else {}),
+                        **({"ai_key": aikey.problem()} if aikey.problem() else {}),
                     }
+                    if parts and used == SHOW_PIECE:  # the timecode show: the pads and the feel dial
+                        status["pads"] = pad_taps.status(deck.file, engine)
 
                     def fixtures(engine=engine, states=states, t=t, parts=parts):
                         lasers = engine.laser_beams(states, t) if engine and engine.lasers else None
@@ -397,6 +463,7 @@ async def run(
                     feed.send(status, fixtures)
                 await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
         finally:
+            looks.close()
             arc.save(time.time())
             if sender:
                 sender.blackout(universes)

@@ -52,10 +52,22 @@ public struct Stage: Codable, Sendable, Equatable {
     public var roomDepthM: Double
     /// The hall's width, its side walls the same distance either side of the stage; nil: 2 m either side.
     public var roomWidthM: Double?
+    /// How far the room's back wall stands behind the stage's front edge; nil: 1.5 m behind the rig (Room).
+    public var roomBackM: Double?
     /// The stage's height above the hall floor (0: the stage is the floor). Heights count from the hall floor.
     public var deckM = 0.0
     /// The deck stands on scaffold: open tube under it, not a solid front (only how it is drawn).
     public var deckScaffold = false
+    /// The DJ stands on the floor at a lower console, no riser under them (only how it is drawn).
+    public var djFloor = false
+    /// Where the front of the DJ's booth stands (0 the stage's front edge, back negative); nil: it follows the stage.
+    public var djYM: Double?
+    /// A camera filming the show (x across the stage in metres, y towards the audience, z its height): `cameraShare` of
+    /// the heads play towards it (nil: 0.7). No cameraXM: no camera.
+    public var cameraXM: Double?
+    public var cameraYM: Double?
+    public var cameraZM: Double?
+    public var cameraShare: Double?
     /// Moving-head beams stay off the ceiling / never shine back at the stage and the DJ (on unless switched off).
     public var ceilingGuard = true
     public var backGuard = true
@@ -64,7 +76,7 @@ public struct Stage: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case widthM = "width_m", ceilingM = "ceiling_m", roomDepthM = "room_depth_m", ceilingGuard = "ceiling_guard"
-        case deckM = "deck_m", deckScaffold = "deck_scaffold", backGuard = "back_guard", outdoor, roomWidthM = "room_width_m"
+        case deckM = "deck_m", deckScaffold = "deck_scaffold", djFloor = "dj_floor", backGuard = "back_guard", outdoor, roomWidthM = "room_width_m", roomBackM = "room_back_m", djYM = "dj_y_m", cameraXM = "camera_x_m", cameraYM = "camera_y_m", cameraZM = "camera_z_m", cameraShare = "camera_share"
     }
 
     /// The room either side of the stage when the rig doesn't give the hall's width (amadeus/rig/geometry.py).
@@ -90,10 +102,17 @@ public struct Stage: Codable, Sendable, Equatable {
         roomDepthM = try c.decodeIfPresent(Double.self, forKey: .roomDepthM) ?? 6
         deckM = try c.decodeIfPresent(Double.self, forKey: .deckM) ?? 0
         deckScaffold = try c.decodeIfPresent(Bool.self, forKey: .deckScaffold) ?? false
+        djFloor = try c.decodeIfPresent(Bool.self, forKey: .djFloor) ?? false
         ceilingGuard = try c.decodeIfPresent(Bool.self, forKey: .ceilingGuard) ?? true
         backGuard = try c.decodeIfPresent(Bool.self, forKey: .backGuard) ?? true
         outdoor = try c.decodeIfPresent(Bool.self, forKey: .outdoor) ?? false
         roomWidthM = try c.decodeIfPresent(Double.self, forKey: .roomWidthM)
+        roomBackM = try c.decodeIfPresent(Double.self, forKey: .roomBackM)
+        djYM = try c.decodeIfPresent(Double.self, forKey: .djYM)
+        cameraXM = try c.decodeIfPresent(Double.self, forKey: .cameraXM)
+        cameraYM = try c.decodeIfPresent(Double.self, forKey: .cameraYM)
+        cameraZM = try c.decodeIfPresent(Double.self, forKey: .cameraZM)
+        cameraShare = try c.decodeIfPresent(Double.self, forKey: .cameraShare)
     }
 }
 
@@ -136,6 +155,8 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
     public var truss: String?
     /// A bee eye's lenses: a honeycomb on its front, a narrow beam each (nil: one lens).
     public var lenses: Int?
+    /// One light of a fixture made of several (a GigBAR's par, derby, mover): the set's fixture it belongs to.
+    public var partOf: String?
 
     public init(id: String, kind: FixtureKind, label: String, pos: SIMD3<Double>, mount: String, beamDeg: Double,
                 beamWide: Double? = nil) {
@@ -145,7 +166,7 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, kind, label, pos, mount, beamDeg = "beam_deg", beamWide = "beam_wide", flux, field
-        case fixture, body, rot, size, cells, length, dir, up, truss, lenses
+        case fixture, body, rot, size, cells, length, dir, up, truss, lenses, partOf = "part_of"
     }
 
     public init(from decoder: Decoder) throws {
@@ -170,6 +191,7 @@ public struct FixtureInfo: Codable, Sendable, Identifiable {
         if let u = try c.decodeIfPresent([Double].self, forKey: .up), u.count == 3 { up = SIMD3(u[0], u[1], u[2]) }
         truss = try c.decodeIfPresent(String.self, forKey: .truss)
         lenses = try c.decodeIfPresent(Int.self, forKey: .lenses)
+        partOf = try c.decodeIfPresent(String.self, forKey: .partOf)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -231,6 +253,8 @@ public struct Hello: Decodable, Sendable {
     public var maxFlashHz: Double
     public var energy: [Double]
     public var screen: Bool
+    /// The LED wall's pixels, when the rig gives them (its shape).
+    public var screenPx: [Int]?
     /// The phrase of the drop the LED wall counts into (3-2-1 DROP!): a rare moment, once or twice a night.
     public var countdown: Int?
     public var trusses: [Truss]
@@ -245,7 +269,7 @@ public struct Hello: Decodable, Sendable {
     public var gobos: [GoboPicture]
 
     enum CodingKeys: String, CodingKey {
-        case track, duration, bpm, director, fixtures, stage, plan, maxFlashHz = "max_flash_hz", energy, screen, countdown, trusses, zones
+        case track, duration, bpm, director, fixtures, stage, plan, maxFlashHz = "max_flash_hz", energy, screen, screenPx = "screen_px", countdown, trusses, zones
         case genre, genreSource = "genre_source", program, style, gobos
     }
 
@@ -261,6 +285,7 @@ public struct Hello: Decodable, Sendable {
         maxFlashHz = try c.decodeIfPresent(Double.self, forKey: .maxFlashHz) ?? 4
         energy = try c.decodeIfPresent([Double].self, forKey: .energy) ?? []
         screen = try c.decodeIfPresent(Bool.self, forKey: .screen) ?? false
+        screenPx = (try? c.decodeIfPresent([Int].self, forKey: .screenPx)).flatMap { $0.count == 2 && $0.allSatisfy { $0 > 0 } ? $0 : nil }
         countdown = try? c.decodeIfPresent(Int.self, forKey: .countdown)
         trusses = (try? c.decodeIfPresent([Truss].self, forKey: .trusses)) ?? []
         genre = (try? c.decodeIfPresent(String.self, forKey: .genre)) ?? ""
@@ -270,6 +295,9 @@ public struct Hello: Decodable, Sendable {
         zones = (try? c.decodeIfPresent([Zone].self, forKey: .zones)) ?? []
         gobos = (try? c.decodeIfPresent([GoboPicture].self, forKey: .gobos)) ?? []
     }
+
+    /// The LED wall's shape, width over height (16:9 without its pixels).
+    public var screenAspect: Double { ScreenShape.aspect(screenPx.map { (w: $0[0], h: $0[1]) }) }
 
     /// The track title without the "Deck A: " prefix and the file extension.
     public var title: String {
@@ -294,9 +322,18 @@ public struct TrackStatus: Decodable, Sendable, Equatable {
     public var elapsed: Int?
     public var stream: String?  // a streamed track ("spotify"): its local copy is fetched first
     public var copy: String?
+    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// is at (of `timecodeSteps`) and what that is; `timecodeFrom` "written" (now, and saved) or "saved" (stored).
+    public var timecode: String?
+    public var timecodeStep: Int?
+    public var timecodeSteps: Int?
+    public var timecodeText: String?
+    public var timecodeFrom: String?
 
     enum CodingKeys: String, CodingKey {
-        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, stream, copy
+        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, stream, copy, timecode
+        case timecodeStep = "timecode_step", timecodeSteps = "timecode_steps", timecodeText = "timecode_text"
+        case timecodeFrom = "timecode_from"
     }
 }
 
@@ -352,8 +389,11 @@ public struct LaserBeam: Sendable {
 public struct ArcStatus: Decodable, Sendable, Equatable {
     public var on: Bool
     public var length: Double
-    /// Seconds since the music first played tonight (nil: the night hasn't started).
+    /// Seconds since the operator started the night (nil: the night hasn't started).
     public var elapsed: Double?
+    /// Whether the night runs (false: the arc stands by in one stage until Start Night; nil: an older engine,
+    /// whose night starts with the music).
+    public var running: Bool?
     public var stage: String
     /// [key, name] per stage, named for the event.
     public var stages: [[String]]
@@ -361,6 +401,10 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     /// [key, title] per event type.
     public var events: [[String]]
     public var locked: Bool
+    /// The operator picked the stage the night is in (the arc carries on from there; nil: an older engine).
+    public var picked: Bool?
+    /// The stages the arc won't go back to now: the ones before the operator's pick (nil: an older engine).
+    public var closed: [String]?
     public var heat: Double
     public var trend: Double
     public var bpm: Double?
@@ -383,17 +427,28 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var named: String?
     /// The named shows the engine offers, per genre.
     public var namedShows: [NamedShow]?
+    /// The operator's intensity level, 1 … `levels` (2: the show as designed; nil: an engine without levels).
+    public var level: Int?
+    public var levels: Int?
+    /// Uncle Joe: the uplighting never goes dark (nil: an engine without it).
+    public var uncleJoe: Bool?
+    /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
+    public var uplighters: Int?
 
     enum CodingKeys: String, CodingKey {
-        case on, length, elapsed, stage, stages, event, events, locked, heat, trend, bpm, baseBpm = "base_bpm"
+        case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
         case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
-        case named, namedShows = "named_shows"
+        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters
     }
 
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }
     /// The named show that plays, if any.
     public var namedShow: NamedShow? { namedShows?.first { $0.key == named } }
     public var remaining: Double? { elapsed.map { length - $0 } }
+    /// The night waits for the operator: the stage stays where it is until Start Night.
+    public var standingBy: Bool { running == false }
+    /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
+    public var isPicked: Bool { picked == true }
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.
@@ -423,6 +478,9 @@ public struct Frame: Decodable, Sendable {
     /// Per element: [dimmer, r, g, b, white, pan, tilt]
     public var fx: [[Float]]
     public var bands: [Float]
+    /// While lights strobe: the share of the rig that does (x, 0..1) and its flash on the beat grid now (y, 0 dark ..
+    /// 1 lit). The LED wall flashes with it.
+    public var strobe: SIMD2<Float>?
     public var beam: [String?]
     public var dirs: [SIMD3<Float>?]
     public var lz: [[LaserBeam]?]
@@ -440,19 +498,23 @@ public struct Frame: Decodable, Sendable {
     public var laserGuard: [String: String]?
     /// VirtualDJ on another computer: the link's health.
     public var link: LinkStatus?
+    /// OpenAI refuses the key: the warning to show.
+    public var aiKey: String?
     /// A status frame (Perform mode): time, phrase, decks; no fixtures.
     public var lite: Bool
     /// Each smoke machine's output now, 0..1 (element id → level).
     public var fog: [String: Float]
     /// The show arc (live mode).
     public var arc: ArcStatus?
+    /// A timecode show playing live: the expressive pads and the song's feel dial (amadeus/show/padlive.py).
+    public var pads: PadStatus?
 
-    enum CodingKeys: String, CodingKey { case t, phrase, bp, fx, bands, beam, dirs, lz, gobo, zoom, ring, bee, decks, laserGuard = "guard", link, lite, fog, arc }
+    enum CodingKeys: String, CodingKey { case t, phrase, bp, fx, bands, strobe, beam, dirs, lz, gobo, zoom, ring, bee, decks, laserGuard = "guard", link, aiKey = "ai_key", lite, fog, arc, pads }
 
     /// A still frame made in the app (the rig editor's light test): fixtures lit, heads pointed.
     public init(fx: [[Float]], dirs: [SIMD3<Float>?]) {
-        t = 0; phrase = 0; bp = nil; self.fx = fx; bands = []; beam = dirs.map { $0 == nil ? nil : "open" }
-        self.dirs = dirs; lz = fx.map { _ in nil }; gobo = []; zoom = []; ring = []; bee = []; decks = nil; laserGuard = nil; link = nil; lite = false; fog = [:]; arc = nil
+        t = 0; phrase = 0; bp = nil; self.fx = fx; bands = []; strobe = nil; beam = dirs.map { $0 == nil ? nil : "open" }
+        self.dirs = dirs; lz = fx.map { _ in nil }; gobo = []; zoom = []; ring = []; bee = []; decks = nil; laserGuard = nil; link = nil; aiKey = nil; lite = false; fog = [:]; arc = nil; pads = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -462,6 +524,7 @@ public struct Frame: Decodable, Sendable {
         bp = try c.decodeIfPresent(Double.self, forKey: .bp)
         fx = try c.decodeIfPresent([[Float]].self, forKey: .fx) ?? []
         bands = try c.decodeIfPresent([Float].self, forKey: .bands) ?? []
+        strobe = ((try? c.decodeIfPresent([Float].self, forKey: .strobe)) ?? nil).flatMap { $0.count >= 2 ? SIMD2($0[0], $0[1]) : nil }
         beam = try c.decodeIfPresent([String?].self, forKey: .beam) ?? []
         dirs = (try c.decodeIfPresent([[Float]?].self, forKey: .dirs) ?? []).map { d in
             d.flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
@@ -485,9 +548,40 @@ public struct Frame: Decodable, Sendable {
         decks = try c.decodeIfPresent([DeckInfo].self, forKey: .decks)
         laserGuard = try? c.decodeIfPresent([String: String].self, forKey: .laserGuard)
         link = try? c.decodeIfPresent(LinkStatus.self, forKey: .link)
+        aiKey = try? c.decodeIfPresent(String.self, forKey: .aiKey)
         lite = try c.decodeIfPresent(Bool.self, forKey: .lite) ?? false
         fog = (try? c.decodeIfPresent([String: Float].self, forKey: .fog)) ?? [:]
         arc = try? c.decodeIfPresent(ArcStatus.self, forKey: .arc)
+        pads = try? c.decodeIfPresent(PadStatus.self, forKey: .pads)
+    }
+}
+
+/// The expressive pads of the timecode show playing live (amadeus/show/padlive.py): how many taps the song has
+/// trained, what the engine read from them in the section playing, and the song's feel dial.
+public struct PadStatus: Decodable, Sendable, Equatable {
+    /// Taps trained on this song so far.
+    public var trained: Int
+    /// Taps since the last training (trained at the next section).
+    public var fresh: Int
+    /// What the engine read from the taps here ("following the snare · every note · punchy · sweeping"), or "".
+    public var says: String
+    /// The feel dial, 0 tranquil … 1 epic (nil: Auto, heard from the song).
+    public var feel: Double?
+    /// The feel the show plays at (the dial, or what was heard); nil while it is being written.
+    public var heard: Double?
+    /// A calm show (film score, ambient): the feel shapes it.
+    public var calm: Bool
+
+    enum CodingKeys: String, CodingKey { case trained, fresh, says, feel, heard, calm }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trained = try c.decodeIfPresent(Int.self, forKey: .trained) ?? 0
+        fresh = try c.decodeIfPresent(Int.self, forKey: .fresh) ?? 0
+        says = try c.decodeIfPresent(String.self, forKey: .says) ?? ""
+        feel = try c.decodeIfPresent(Double.self, forKey: .feel)
+        heard = try c.decodeIfPresent(Double.self, forKey: .heard)
+        calm = try c.decodeIfPresent(Bool.self, forKey: .calm) ?? false
     }
 }
 

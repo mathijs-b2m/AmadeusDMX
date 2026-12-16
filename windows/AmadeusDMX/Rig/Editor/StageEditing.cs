@@ -41,4 +41,10 @@ public interface IStageEditing
     void DropEnded() { }
     /// The pointer moved over the stage (no button down).
     void Hover(Vector3 origin, Vector3 dir) { }
+    /// A selection rectangle drawn over the stage: select what `inside` says is in it (`extend`: Shift held, add to
+    /// what was selected when the rectangle started). `BandEnded` when the button goes up.
+    void Band(Func<Vector3, bool> inside, bool extend) { }
+    void BandEnded() { }
+    /// Whether a press here may start a selection rectangle instead of picking (nothing there but a zone).
+    bool BandStarts(Vector3 origin, Vector3 dir) => false;
 }

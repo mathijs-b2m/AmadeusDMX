@@ -43,6 +43,10 @@ changes to it under the same licence. The project's code stays MIT. `tools/build
 (`resources/gobos/`, MIT, © the Open Fixture Library contributors), rendered small and modified (as the light
 each lets through, outside the gobo dark); `tools/build_gobos.py` rebuilds them.
 
+**basic-pitch** (Apache License 2.0, © 2022 Spotify AB, https://github.com/spotify/basic-pitch):
+`amadeus/audio/models/basic_pitch_nmp.onnx`, its note-transcription model, unchanged; `amadeus/audio/notes.py`
+redoes its note-making step in numpy. License text: `licenses/basic-pitch-LICENSE.txt`.
+
 **Butterchurn** and **Butterchurn presets** (MIT, © 2013-2018 Jordan Berg), `web/vendor/`: the LED wall's
 MilkDrop-style visuals in the web visualiser. License texts: `licenses/butterchurn-MIT.txt`,
 `licenses/butterchurn-presets-MIT.txt`.

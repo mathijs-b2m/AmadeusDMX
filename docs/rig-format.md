@@ -32,7 +32,7 @@ every fixture hangs.
   "description": "My gear",
   "artnet": {"ip": "2.0.0.10", "port": 6454, "fps": 40},
   "output": {"type": "sacn"},
-  "safety": {"max_flash_hz": 4, "master": 1.0, "allow_fast_strobe": false},
+  "safety": {"max_flash_hz": 4, "master": 1.0},
   "director": "openai",
   "fixtures": [
     {"id": "fuze1", "fixture": "beamz/fuze75b-beam", "mode": "12ch", "universe": 1, "address": 1,
@@ -43,10 +43,14 @@ every fixture hangs.
 
 Per fixture: `id`, `fixture` (the library key, `fixtures/<brand>/<model>.json`), `mode`, `universe`, `address`,
 and calibration (`pan_invert`, `tilt_invert`, `pan_home_deg`, `tilt_home_deg`, …). `output` is optional (absent:
-Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. `safety.allow_fast_strobe` lets snare rolls and fills flash on
-every hit, faster than `max_flash_hz` (each light at most 10 Hz, the lights taking turns); `safety.strobe_free` leaves out every
-flash (`amadeus/engine/rolls.py`). `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
+Art-Net to `artnet.ip`); see `amadeus/dmx/outputs.py`. There is no flash limit unless one is switched on: in the apps' Settings ›
+General for every set (`config/flash-limit.json`), or by a set itself with `safety.limit_flashes: true` (then no light flashes
+faster than its `max_flash_hz`; see [safety.md](safety.md)). `safety.strobe_free` leaves out every flash
+(`amadeus/engine/rolls.py`). (`allow_fast_strobe`, from before, is no longer read.) `safety.max_fog` (0..1, default 0.7) caps how hazy smoke
 machines make the room ([fixture-catalog.md](fixture-catalog.md)).
+
+Discharge lamps ("Lamp on" on one of a fixture's channels) are struck for a few seconds when the show's output
+starts (`amadeus/dmx/lamps.py`); the show never switches a lamp off.
 
 ## The rig file
 
@@ -59,7 +63,7 @@ machines make the room ([fixture-catalog.md](fixture-catalog.md)).
     {"id": "front", "type": "quatro", "length_m": 8.5, "x_m": 5, "y_m": -1.0, "z_m": 4.5},
     {"id": "towerL", "type": "quatro", "length_m": 4, "x_m": 0.3, "y_m": -1.0, "z_m": 2, "vertical": true}
   ],
-  "screen": {"width_m": 5.5},
+  "screen": {"width_m": 5.5, "pixels": [768, 384], "panel_px": 128},
   "zones": [],
   "placements": {
     "my-set": {
@@ -74,6 +78,17 @@ machines make the room ([fixture-catalog.md](fixture-catalog.md)).
 truss's `z_m`, `ceiling_m`) count from the hall floor, so on a 1.5 m stage a fixture standing on it has `z_m` 1.5;
 auto-mount puts its floor rows on the deck, beams land on it, and the hang sheet gives a stage truss's height above
 the stage as well.
+
+Looks where all the beams meet (focus, cross) pass the DJ's head at least 0.8 m off: the rig's middle is where the DJ
+stands, and the meeting point would otherwise land on them. Other looks may sweep over the DJ as they like.
+
+`stage.room_back_m` says how far behind the stage's front edge the room's back wall stands; without it the wall
+stands 1.5 m behind the rig. The room's whole length is `room_back_m` plus `room_depth_m`, so a room of 6 × 8.5 m with
+a 3.4 m ceiling is `"room_width_m": 6, "room_back_m": 2.5, "room_depth_m": 6, "ceiling_m": 3.4`. The apps' room button
+(next to Fly) shows those walls and the ceiling and keeps the camera inside them. Only how it is drawn.
+
+`stage.dj_floor: true` puts the DJ on the floor at a lower, narrower console, with no riser under them (and no low
+deck on a big rig; on a raised stage they stand on the stage). It only changes how the stage is drawn.
 
 `stage.outdoor: true` is an open-air stage: there is no ceiling (`ceiling_m` and the ceiling guard are ignored),
 the sky aim goes higher and wider, the directors aim at the sky far more often (the AI is told it is an outdoor
@@ -91,6 +106,17 @@ other size works.
 
 ```json
 {"id": "bridge", "type": "bridge", "length_m": 3, "x_m": 4, "y_m": -0.8, "z_m": 3, "max_kg": 60, "max_height_m": 3}
+```
+
+**Flight cases.** A road case standing on the floor, used as a riser for moving heads, as mobile DJs and small
+stages often do: `"type": "case"`, `length_m` across, `depth_m` front to back, `z_m` the height of its lid,
+`x_m`/`y_m` its centre and `rot_deg` as on a truss. It carries one or two fixtures standing on its lid: one alone
+stands in the middle, two side by side a quarter of the case from each end. The editor offers a 1 × 0.6 m twin-head
+case (lid at 0.7 m), a 1.2 × 0.6 m trunk (0.9 m) and a 0.6 m rack case (1 m); any other size works. Auto-mount puts
+two heads of a model on each case first.
+
+```json
+{"id": "case1", "type": "case", "length_m": 1, "depth_m": 0.6, "x_m": 1.5, "y_m": -0.5, "z_m": 0.7}
 ```
 
 **Round truss.** A truss with `"shape": "circle"` hangs flat as a full circle, or as an arc of `arc_deg` (180: a
@@ -125,6 +151,13 @@ own; fewer, stacked up the sides, are columns. Heads on a scaffold play out to t
 The rig's LED wall hangs on the front of the widest scaffold that faces the audience (auto-mount keeps clear of it).
 `stage.deck_scaffold: true` draws a raised stage on open tube; the `festival` template has all of this.
 
+**LED wall.** `screen` puts an LED wall behind the DJ (`true`, or a dict). `pixels: [w, h]` is its resolution, as
+its LED processor maps it (6 × 3 panels of 128 px: `[768, 384]`): it sets the wall's shape, in the apps and for
+auto-mount, and the animations lay themselves out for it (a long ribbon or a tall pillar as well as 16:9). A wall
+taller than 16:9 stays under the ceiling. `panel_px` is one panel's size in pixels, for the hang sheet. Without
+pixels the wall is 16:9. Where the picture goes on the computer's video output is not the rig's business: that is
+the app's LED Wall Output (the display, and the wall's rectangle on it).
+
 **Carré.** A truss with `"shape": "carre"` is a rectangle of box truss standing on its own four legs (a tower in
 each corner, down to the floor), as round a DJ booth on the dance floor or at a trade-fair stand: `width_m` across
 the stage and `depth_m` up and down it (before `rot_deg` turns it), `x_m`/`y_m` its centre and `z_m` the frame's
@@ -151,6 +184,13 @@ other plays wherever the director aims. The rig editor sets it per truss (Lights
 Coordinates are metres: `x` across the stage (a fixture's `x` is a fraction of `stage.width_m`, a truss's `x_m`
 is metres), `y` towards the audience (0 = the stage's front edge, the back is negative), `z` height.
 
+**Rows of tilting bars.** Tilting bars (one tilt motor for the whole bar) of one model, side by side across the
+room at one depth and height, are one row: a group of heads of its own, played as one line of cells with tilt
+figures bar by bar. None of a row of three or more (or of a row that reaches away from the side walls) is a wall
+uplighter. A standing row points low over the floor into the room or up over the stage: `"bar_aim": "audience"` or
+`"up"` on a bar (the row takes its first bar's). Without it the row's place decides: in front of a DJ on the floor
+(`dj_floor`) it plays into the room, else up.
+
 A placement's fields: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (turned counter-clockwise
 seen from above), `aim` (`[azimuth°, elevation°]`, fixtures without motors), and on a truss `truss`,
 `truss_pos_m` (from its centre along it; from its base for a tower), `truss_side` (`under`, `top`, `front`,
@@ -161,6 +201,17 @@ stand. Tower fixtures from before tower faces stood in front of it; they are mov
 rig is loaded. `reverse`, `width` and `group` are
 placement fields too. Fixtures on a truss are positioned by `amadeus/rig/trusses.py`; the Mac editor uses the
 same rules.
+
+`"groups"` in a rig (optional) is what the user set per group of lights by eye, in the apps' Groups panel
+(`amadeus/rig/group_settings.py`): `{"overhead": {"max": 0.7}, "MAC 700": {"lead": true}}`. A group is known by the
+name the panel shows: a head group's (a hand-made `group`, else where they stand: overhead, back, …), else the other
+lights' hand-made group or their kind (pars, blinders, strobes, uplighters, lasers). `max` (0.05..1) is a ceiling on
+the group's light: it limits, it doesn't scale, and a running show follows a change within a second. `lead` makes a
+head group the main character: the calm parts are theirs alone, build-ups and grooves are led by them, drops keep the
+whole rig going with them in front, they always play towards the camera, and the rest keeps its own brightness (only
+a fixture brighter than them, by the library's lumens, comes down to their light; `amadeus/engine/lead.py`); it
+takes effect from the next track. It is kept in the rig, not the set: the same gear in another venue can play
+differently. Saving a rig from an editor leaves it as it is (`/api/groups` changes it).
 
 **DMX output.** A set says where its universes go with `"dmx"`: per universe a device from `config/devices.json`
 and which of its outputs (`{"1": {"device": "pocket", "output": 1}}`); the devices themselves (`type` artnet,
@@ -192,21 +243,36 @@ of the same name the first time the engine or the Mac app runs.
 
 ## Auto-mount
 
-`amadeus/rig/automount.py`, in this order:
+`amadeus/rig/automount.py` hangs a set the way a lighting tech would start. It reads the rig first: which
+trusses mirror each other left and right of the stage (two bridges, two towers, two side trusses: **twins**,
+also when they are turned in or stand a little out of line), and which hang over the stage or over the crowd.
 
-1. **Lasers** on top of the back-most high truss, in the middle; else high on the towers (never below 2 m);
-   else on stands at the back.
-2. **Moving heads** under the overhead trusses (front first, in proportion to their length) or on top of low
-   trusses; a fifth on the towers when there are any (the same number on each), stacked from the top; what
-   doesn't fit goes on tripods behind the booth.
-3. **Strobes** on the front face of the front truss, in the middle; **blinders** on its outer ends.
-4. **Bars** on the floor along the front edge; **pars** on the floor at the back, uplighting.
+1. **Lasers** on top of the back-most high truss over the stage, in the middle; else high on the towers (never
+   below 2 m); else on stands at the back.
+2. **Moving heads** under the overhead trusses (on top of a low one), each truss filled as far as the others
+   by its length (a truss over the crowd half as far). A head takes the width of its housing plus 45 cm
+   (75 cm at least; 50 cm on a T-bar), so a 3 m bridge carries four small heads, not seven. A model stays
+   together on one truss when it fits there: beams at the back, washes at the front. Pairs go on the towers:
+   one head on top (a short totem carries only that), more down its front face, never below 1.2 m. A set of 16
+   heads or more keeps a quarter (beams) for the stage floor, and what the trusses have no room for stands there
+   too: a row at the back of the stage, then one at its front edge. Only when the floor is full as well do the
+   heads on the trusses move closer together (their housing plus 20 cm).
+3. **Tilting bars** in a room whose side walls are within a metre of the stage: on the floor along those walls,
+   the same number left and right (wall uplighters); anywhere else they hang with the heads.
+4. **Strobes** on the front face of the front truss over the stage, in the middle; **blinders** spread over the
+   rest of it.
+5. **Pars** on the light stands that have room for them (a T-bar of pars; between the heads only where they
+   clear them), else on the floor at the back, uplighting. **Bars** on the floor along the front edge. **Smoke
+   machines** on the floor at the sides of the stage, near the back.
 
-Every row is symmetric and each model is mirrored around the middle. Each model's fixtures take its spots in name
+Everything is mirrored. Twins carry the same fixtures at mirrored places, every row is even and symmetric, and
+each model sits in mirrored pairs round the middle of the stage (an odd one out in the middle); a pair is never
+split over two trusses. Rows on the floor stay clear of the DJ's booth and in front of the back wall
+(`room_back_m`). Each model's fixtures take its spots in name
 order along the rig, the hang sheet's order (top1 at the first place from stage left, top2 at the next), so names
 count along a truss like the places do; *Auto-Mount › Put in Name Order* does the same for a rig mounted before,
 on the spots its fixtures already take. Fixtures that are already mounted keep
-their place, and their room on a truss is left free.
+their place, and new ones go between them, clear of their housings.
 
 ## Import from a venue's documents
 

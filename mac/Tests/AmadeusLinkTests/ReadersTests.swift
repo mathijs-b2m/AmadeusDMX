@@ -29,6 +29,14 @@ private func near(_ a: Double, _ b: Double, _ eps: Double = 1e-9) -> Bool { abs(
     #expect(Djay.percent("73%") == 0.73 && Djay.percent(" 100 ") == 1.0 && Djay.percent("x") == nil)
 }
 
+@Test func djay6ClockElapsedOrRemaining() {  // as position() in djay.py
+    #expect(Djay.position("02:28", length: 0, duration: nil) == 148)
+    #expect(near(Djay.position("-02:28", length: 200.4, duration: "03:20")!, 51.4))  // last crossed 200.4 - 149
+    #expect(Djay.position("-02:28", length: 0, duration: "03:20") == 51.5)  // no exact length: Duration + 0.5
+    #expect(Djay.position("-02:28", length: 0, duration: nil) == nil && Djay.position("x", length: 9, duration: nil) == nil)
+    #expect(Controls(["Time, Deck 2": [], "Duration, Deck 2": [], "Elapsed time, Deck 1": []]).decks == [1, 2])
+}
+
 @Test func djayLibraryRecordStrings() {
     var blob = Data("junk\u{8}file:///Users/x/Music/A%20B.mp3\u{0}\u{8}Song\u{0}\u{8}title\u{0}\u{8}Art\u{0}\u{8}artist\u{0}\u{8}".utf8)
     blob.append(Data(repeating: UInt8(ascii: "z"), count: 1001))
@@ -38,6 +46,9 @@ private func near(_ a: Double, _ b: Double, _ eps: Double = 1e-9) -> Bool { abs(
 
 @Test func titleWords() {
     #expect(Resolver.words("Café del Mar – Energy 52 (Original_Mix)") == ["cafe", "del", "mar", "energy", "52", "original", "mix"])
+    // "My My My" by Promise Land: "07 My My My" is it, Anyma's "02 Voices In My Head" is not
+    #expect(Resolver.named(["07", "my"], as: ["my"], by: ["promise", "land"]))
+    #expect(!Resolver.named(["02", "voices", "in", "my", "head"], as: ["my"], by: ["promise", "land"]))
 }
 
 @Test func mixxxDeckMessage() throws {
@@ -87,6 +98,23 @@ private func location(_ title: String, _ artist: String, _ uri: String, _ isrc: 
     #expect(s.service == "spotify" && s.id == "6I9VzX" && s.isrc == "USJI10301102")
     #expect(s.title == "Toxic" && s.artist == "Britney Spears" && abs(s.length - 198.8) < 1e-3)
     #expect(DjayStreams.stream(Data(s8("file:///x.mp3") + s8("Local") + s8("title"))) == nil)  // a file: not streamed
+}
+
+private func f64(_ data: [UInt8], _ value: Double) -> [UInt8] {
+    var d = data + [0x14]
+    d += [UInt8](repeating: 0, count: (8 - d.count % 8) % 8)
+    return d + withUnsafeBytes(of: value.bitPattern.littleEndian) { Array($0) }
+}
+
+@Test func djayWindowsRecordWithDoubles() throws {
+    // djay Pro 6 for Windows writes lengths and tempos as doubles (seen: Cirez D – On Off, 547.064 s)
+    for artist in ["Cirez D", "Cirez", "A"] {  // whatever the padding comes to
+        let d = Array("TSAF".utf8) + s8("On Off") + s8("title") + s8(artist) + s8("artist")
+        let rec = f64(d, 547.064) + s8("duration") + s8("spotify:track:abc") + s8("sourceURIs")
+        #expect(try #require(DjayStreams.stream(Data(rec))).length == 547.064)
+    }
+    let raw = s8("artist") + [0x14] + withUnsafeBytes(of: (205.44).bitPattern.littleEndian) { Array($0) } + s8("duration")
+    #expect(DjayStreams.fields(Data(raw)).floats["duration"] == 205.44)  // no padding, as in the VM's library
 }
 
 @Test func djayMissingArtistIsNotAKey() {

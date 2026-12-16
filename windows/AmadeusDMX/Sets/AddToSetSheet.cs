@@ -1,7 +1,8 @@
 // Adding fixtures to the set: search a model (our library, QLC+, Open Fixture Library, DMXControl DDF), choose its mode and how
 // many. No start addresses: you give each the one set on the fixture (in the inspector). Where they hang is done
 // on the Rigs page (mac/Sources/AmadeusDMX/Sets/AddToSetSheet.swift). A sheet: a ContentDialog here. A fixture no
-// library knows is imported from its maker's GDTF file, or made from a common layout with New Fixture…
+// library knows is made from its manual (a PDF, or a pasted screenshot of its DMX chart, read with AI and the user's
+// own OpenAI key), imported from its maker's GDTF file, or made from a common layout with New Fixture…
 // (NewFixtureSheet.cs, shown in this dialog).
 namespace AmadeusDMX;
 
@@ -10,7 +11,7 @@ public sealed class AddToSetSheet
     readonly AppModel _model;
     readonly Action _onDone;
     readonly ContentDialog _dialog = new();
-    readonly TextBox _query = new() { PlaceholderText = "e.g. sharpy, fuze, katana, pixbar, atomic, laserworld", BorderThickness = new Thickness(0) };
+    readonly TextBox _query = new() { PlaceholderText = L("e.g. sharpy, fuze, katana, pixbar, atomic, laserworld"), BorderThickness = new Thickness(0) };
     readonly ProgressRing _busyRing = UI.Spinner();
     readonly ListView _results = new() { SelectionMode = ListViewSelectionMode.Single, MinHeight = 200, Height = 220 };
     readonly ContentControl _options = Host(), _note = Host(), _error = Host();
@@ -22,10 +23,12 @@ public sealed class AddToSetSheet
     int _count = 4;
     bool _busy;
     CancellationTokenSource? _search;
-    string? _madeKey;                    // a fixture just made from a template
+    string? _madeKey;                    // a fixture just made from a template, a GDTF file or a manual
+    string _madeFrom = "";               // the manual it was made from, for the note
     NewFixtureSheet? _new;               // New Fixture… is showing (in this dialog: one ContentDialog at a time)
+    bool _fromSets;                      // From My Other Sets… chosen: this dialog closes, CopyInSheet opens
     UIElement? _main;
-    readonly TextBlock _madeNote = UI.Text("", Font.Callout).Secondary().Wrap();
+    FixtureSources _sources = null!;
 
     static ContentControl Host() => new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
 
@@ -44,9 +47,9 @@ public sealed class AddToSetSheet
     async Task Show(XamlRoot root)
     {
         _dialog.XamlRoot = root;
-        _dialog.Title = $"Add Fixtures to {_model.EditingSet}";
+        _dialog.Title = L("Add Fixtures to {0}", _model.EditingSet);
         _dialog.Resources["ContentDialogMaxWidth"] = 640.0;
-        _dialog.CloseButtonText = "Cancel";
+        _dialog.CloseButtonText = L("Cancel");
         _dialog.DefaultButton = ContentDialogButton.Primary;
         _dialog.PrimaryButtonClick += async (_, e) =>
         {
@@ -76,38 +79,47 @@ public sealed class AddToSetSheet
         {
             Child = search, CornerRadius = new CornerRadius(9), Background = Theme.Brush("ControlFillColorSecondaryBrush"),
         };
-        var newFixture = UI.HStack(8,
-            _madeNote.Grow(),
-            UI.Button("Import GDTF…", ImportGDTF, "square.and.arrow.down")
-                .Tooltip("Convert a .gdtf file from the maker's site or your own GDTF Share account into your fixtures"),
-            UI.Button("New Fixture…", ShowNew, "plus")
-                .Tooltip("Make it from a common channel layout, then check it channel by channel on the real fixture"));
+        _sources = new FixtureSources(_model, () => _query.Text.Length >= 2 && _found.Count == 0 ? _query.Text : "",
+                                      Use, ShowError, Refresh, ShowNew, () => _new is not null);
+        _dialog.Closed += (_, _) => _sources.Cancel();
+        var newFixture = _sources.Build();
+        // the lights you have in another set (one ContentDialog at a time: this one closes for it)
+        var fromSets = _model.Sets.Any(s => !s.IsExample && s.Name != _model.EditingSet)
+            ? UI.Button(L("From My Other Sets…"), () => { _fromSets = true; _dialog.Hide(); }, "link")
+                .Tooltip(L("The lights you have in another set: the same lights (linked), or copies"))
+            : null;
         _dialog.Content = _main = UI.VStack(14,
-            UI.Text("Search by brand or model. Then give each its start address (the one set on the fixture) on the right; where they hang is set on the Rigs page.").Secondary().Wrap(),
+            UI.Text(L("Search by brand or model. Then give each its start address (the one set on the fixture) on the right; where they hang is set on the Rigs page.")).Secondary().Wrap(),
             field,
             _results,
             newFixture,
             _options,
             _note,
-            _error).MinWidth(520);
+            _error,
+            fromSets).MinWidth(520);
+        _sources.WatchPaste(_main!, _query, root);
         Refresh();
         _query.Loaded += (_, _) => _query.Focus(FocusState.Programmatic);
         await Dialogs.Show(_dialog);
+        if (_fromSets) await CopyInSheet.Show(_model, root, _model.EditingSet, _onDone);
     }
 
     void Refresh()
     {
         if (_new is { } n)
         {
-            _dialog.PrimaryButtonText = "Make Fixture";
+            _dialog.PrimaryButtonText = L("Make Fixture");
             _dialog.IsPrimaryButtonEnabled = n.CanMake;
             return;
         }
-        _busyRing.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
-        _dialog.PrimaryButtonText = _key is null ? "Add to the Set" : $"Add {_count} to the Set";  // a number once a fixture is chosen
+        _dialog.PrimaryButtonText = _key is null ? L("Add to the Set") : L("Add {0} to the Set", _count);  // a number once a fixture is chosen
         _dialog.IsPrimaryButtonEnabled = _key is not null && _mode.Length > 0 && !_busy;
-        _madeNote.Text = _madeKey is null ? "Not in any library? Import the maker's GDTF file, or make it from a common layout."
-            : "Made for you: once added, give it its start address and check its channels on the fixture once.";
+        _busyRing.Visibility = _busy || _sources.Busy ? Visibility.Visible : Visibility.Collapsed;
+        _sources.MadeNote = _madeKey is null ? null
+            : _madeFrom.Length > 0 ? L("Made for you from {0}: once added, give it its start address and check its channels on the fixture once.", _madeFrom)
+            : L("Made for you: once added, give it its start address and check its channels on the fixture once.");
+        _sources.Refresh(_busy);
+        if (_sources.Reading || _sources.Busy) _dialog.IsPrimaryButtonEnabled = false;
         _note.Content = _definition?.AddingNote is { } note
             ? UI.Text(note, Font.Callout).Foreground(_definition.Warning is null ? Theme.Brush("TextFillColorSecondaryBrush") : Tint.Brush(Tint.Red)).Wrap()
             : null;
@@ -135,7 +147,7 @@ public sealed class AddToSetSheet
                     UI.Icon(Icon(e)).Secondary().Frame(width: 22),
                     UI.VStack(1,
                         UI.Text($"{e.Manufacturer} {e.Model}"),
-                        UI.Text(string.Join(" · ", new[] { e.Type, e.Look, e.IsLocal ? "in your library" : e.Source?.ToUpperInvariant() }.OfType<string>().Where(t => t.Length > 0)),
+                        UI.Text(string.Join(" · ", new[] { e.Type, e.Look, e.IsLocal ? L("in your library") : e.Source?.ToUpperInvariant() }.OfType<string>().Where(t => t.Length > 0)),
                                 Font.Caption).Secondary())),
             });
     }
@@ -145,38 +157,12 @@ public sealed class AddToSetSheet
         "moving head" => "light.overhead.right",
         "laser" => "rays",
         "par" => "light.recessed",
+        "led bar" or "moving bar" => "light.strip.2",
+        "led tube" => "capsule.portrait",
         "blinder" => "light.panel",
         "smoke" => "cloud.fog",
         _ => "lightbulb",
     };
-
-    // MARK: Import GDTF…
-
-    /// A .gdtf file you have, converted on this computer into your fixtures, then chosen like a search result.
-    async void ImportGDTF()
-    {
-        if (_main is null || Dialogs.WindowOf(_main) is not { } id) return;
-        var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(id) { CommitButtonText = "Import" };
-        picker.FileTypeFilter.Add(".gdtf");
-        if (await picker.PickSingleFileAsync() is not { } file) return;
-        _busy = true;
-        Refresh();
-        try
-        {
-            if (!await _model.EnsureSetupService()) throw SetupAPIException.NotRunningError();
-            var name = Path.GetFileName(file.Path);
-            var r = await _model.Api.ImportGDTF(name, await File.ReadAllBytesAsync(file.Path));
-            if (r.Key is not { } k || r.Mode is not { } m) throw SetupAPIException.Server($"Couldn’t import {name}");
-            _busy = false;
-            Use(k, m);
-        }
-        catch (Exception x) when (SetView.IsApiError(x) || x is IOException) { ShowError(x.Message); }
-        finally
-        {
-            _busy = false;
-            Refresh();
-        }
-    }
 
     // MARK: New Fixture…
 
@@ -192,15 +178,18 @@ public sealed class AddToSetSheet
     void CloseNew()
     {
         _new = null;
-        _dialog.Title = $"Add Fixtures to {_model.EditingSet}";
+        _dialog.Title = L("Add Fixtures to {0}", _model.EditingSet);
         _dialog.Content = _main;
         Refresh();
     }
 
-    /// A fixture just made from a template: chosen, in its only mode.
-    void Use(string k, string m)
+    /// A fixture just made (from a template, a GDTF file or a manual): chosen, in its mode.
+    void Use(string k, string m) => Use(k, m, "");
+
+    void Use(string k, string m, string from)
     {
         CloseNew();
+        _madeFrom = from;
         _chosen = null;
         _results.SelectedItem = null;
         _key = k;
@@ -208,7 +197,7 @@ public sealed class AddToSetSheet
         _definition = _model.Workspace?.Definition(k);
         _mode = m;
         _count = 2;
-        ShowError(_definition is null ? $"Couldn’t read {k}" : null);
+        ShowError(_definition is null ? L("Couldn’t read {0}", k) : null);
         ShowOptions();
         Refresh();
     }
@@ -226,7 +215,7 @@ public sealed class AddToSetSheet
             _definition = _model.Workspace?.Definition(k);
             _mode = _definition?.DefaultMode ?? "";
             _count = _definition?.IsMoving == true ? 4 : 2;
-            ShowError(_definition is null ? $"Couldn’t read {k}" : null);
+            ShowError(_definition is null ? L("Couldn’t read {0}", k) : null);
         }
         catch (Exception x) when (SetView.IsApiError(x)) { ShowError(x.Message); }
         finally
@@ -243,8 +232,8 @@ public sealed class AddToSetSheet
         var modes = d.Modes.Keys.OrderByDescending(d.ChannelCount).ToList();
         _options.Content = Form.Section(null,
         [
-            Form.Row("DMX mode", UI.Picker(modes, _mode, m => $"{m} · {d.ChannelCount(m)} channels", m => { _mode = m; Refresh(); })),
-            Form.Stepper(_count, 1, 96, v => $"How many: {v}", v => { _count = v; Refresh(); }),
+            Form.Row(L("DMX mode"), UI.Picker(modes, _mode, m => L("{0} · {1} channels", m, d.ChannelCount(m)), m => { _mode = m; Refresh(); })),
+            Form.Stepper(_count, 1, 96, v => L("How many: {0}", v), v => { _count = v; Refresh(); }),
         ]);
     }
 

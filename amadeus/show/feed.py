@@ -19,10 +19,13 @@ import numpy as np
 
 from amadeus.audio.model import Analysis
 from amadeus.director import Decision
-from amadeus.dmx import limiter
+from amadeus.dmx import flashlimit, limiter
+from amadeus.engine import party_lasers
 from amadeus.engine.engine import program_of
 from amadeus.library import fixtures as fxlib
+from amadeus.library import strobe
 from amadeus.rig import geometry
+from amadeus.rig.trusses import screen_pixels
 
 LITE_HZ = 5  # status frames per second for lite clients
 
@@ -46,14 +49,27 @@ def element_info(rig: dict, e: dict, real=None) -> dict:
         "beam_deg": defn["physical"].get("beam_deg", 25),
         # how to draw it: the fixture it belongs to, its housing, how it is turned, where a static one shines
         "fixture": fx["id"],
-        "body": "curve_bar" if fxlib.cell_motors(defn, fx["mode"]) else defn["kind"],  # cells tilting on their own
+        # cells tilting on their own; a party effect light (a box with a dome lens, not a par can)
+        "body": (
+            "curve_bar"
+            if fxlib.cell_motors(defn, fx["mode"])
+            else "effect"
+            if fxlib.effect_light(defn)
+            else "tube"  # an LED tube: a stick that glows all round (upright when standing)
+            if fxlib.tube(defn)
+            else defn["kind"]
+        ),
         "rot": fx.get("rot_deg", 0.0),
         "truss": fx.get("truss"),
         "size": [round(v / 1000, 3) for v in defn["physical"].get("size_mm", [])] or None,
     }
-    if "offset_m" in e:
+    if e.get("part_of"):  # one light of a fixture made of several (a GigBAR's par, derby, mover…)
+        info["part_of"] = e["part_of"]
+    elif "offset_m" in e:
         info["cells"] = len(fxlib.heads(defn, fx["mode"]))
         info["length"] = round(fxlib.bar_length_m(fx, defn), 3)
+    if e.get("upright"):  # a standing tube: its cells stacked from its base (geometry.position)
+        info["upright"], info["length"] = True, e["length_m"]
     if e["kind"] == "head":
         info["up"] = [round(float(v), 3) for v in geometry.mount_up(fx)]
         if lenses := fxlib.bee_eye(defn):  # a honeycomb of lenses, a beam each
@@ -91,9 +107,10 @@ def hello(
             "trusses": rig.get("trusses", []),
             "zones": [z for z in rig.get("zones", []) if z.get("enabled", True)],
             "plan": [asdict(d) for d in plan],
-            "max_flash_hz": rig["safety"]["max_flash_hz"],
+            "max_flash_hz": flashlimit.limit(rig["safety"]) or strobe.DIMMER_MAX_HZ,
             "energy": energy_curve(a),
             "screen": bool(rig.get("screen")),
+            "screen_px": list(px) if (px := screen_pixels(rig)) else None,  # the wall's pixels: its shape
             "countdown": countdown,
             # what kind of music, where that came from, and the program it gets (if any: cinematic, lightshow)
             "genre": getattr(a, "genre", ""),
@@ -136,6 +153,14 @@ class Feed:
         }
         # bee eyes: which of their lenses are lit and how fast the front turns
         self.bees = {e: n for e, (_, defn) in self.head_fk.items() if (n := fxlib.bee_eye(defn))}
+        # effect lights with a party laser the show plays: where they shine and their lasers' colours (drawn as a
+        # laser's beams while the show lights them, engine/party_lasers.py)
+        self.party = {}
+        for n, e in enumerate(rig["elements"]):
+            f = by_id[e["fixture"]]
+            defn = fxlib.get(f["fixture"])
+            if fxlib.party_laser(defn) and (cols := party_lasers.colours(defn, f["mode"])):
+                self.party[e["id"]] = (party_lasers.aim(f, e["kind"]), cols, n)
         self.lite_every = max(1, round(1.0 / (period * LITE_HZ)))
         self.tick = 0
         self.on_message: Callable[[dict], None] | None = None  # what a client asks for (the operator's controls)
@@ -199,7 +224,7 @@ class Feed:
         fx = []
         for e in self.ids:
             s = states[e]
-            dim, r, g, b, w = shown.get(e, (s.dimmer, s.r, s.g, s.b, s.white))
+            dim, r, g, b, w = shown.get(e, (s.lit, s.r, s.g, s.b, s.white))
             if e in self.dark:
                 dim = w = 0.0
             fx.append([round(v, 3) for v in (dim, r, g, b, w, s.pan, s.tilt)])
@@ -213,12 +238,27 @@ class Feed:
                 for e in self.ids
             ],
         }
+        # the lights strobe: how much of the rig does, and its flash on the beat grid now (0 dark .. 1 lit). The LED
+        # wall flashes with it: whatever holds a strobe back (the flash limit, a strobe-free set, the arc) holds this
+        gates = [
+            states[e].gate
+            for e in self.ids
+            if e not in self.dark and states[e].strobe_hz > 0 and states[e].dimmer > 0.05
+        ]
+        if gates:
+            lights = max(1, len(self.ids) - len(self.dark))
+            out["strobe"] = [round(len(gates) / lights, 2), round(sum(gates) / len(gates), 2)]
         if any(b[1] for b in beams.values()):  # a gobo in a beam: [picture, next, wheel turn, rotation, shake, prism]
             out["gobo"] = [beams[e][1] if e in beams else None for e in self.ids]
         if any(b[2] is not None for b in beams.values()):  # zoom 0 (tightest) .. 1 (widest), lights that have one
             out["zoom"] = [round(beams[e][2], 3) if e in beams and beams[e][2] is not None else None for e in self.ids]
-        if lasers:
-            out["lz"] = [lasers.get(e) for e in self.ids]
+        party = {
+            e: party_lasers.beams(d, cols, self.tick * self.period, seed)
+            for e, (d, cols, seed) in self.party.items()
+            if e in states and states[e].laser >= 0.5
+        }
+        if lasers or party:  # a laser's beams; an effect light's party laser drawn the same way
+            out["lz"] = [party.get(e) or (lasers or {}).get(e) for e in self.ids]
         if self.rings:  # each head's LED ring: its colour [r, g, b] (None: off, or no ring)
             slots = {e: fxlib.ring_slot(defn, fid, states[e]) for e, (fid, defn) in self.rings.items()}
             out["ring"] = [[round(v, 3) for v in slots[e]["rgb"]] if slots.get(e) else None for e in self.ids]

@@ -3,9 +3,30 @@ const PALETTES = {
   cool: [[0,.3,1],[0,.8,1],[.45,0,1],[.1,.1,.9]],
   neon: [[1,0,.8],[.4,1,0],[0,1,.9],[.8,0,1]],
   fire: [[1,0,0],[1,.35,0],[1,.9,.7],[.8,.05,0]],
-  ice:  [[.85,.95,1],[.3,.8,1],[.1,.35,1],[1,1,1]],
+  ice: [[.85,.95,1],[.3,.8,1],[.1,.35,1],[1,1,1]],
+  sunset: [[1,.1,.45],[1,.4,0],[.5,0,.9],[1,.6,.1]],
+  ocean: [[0,.7,.65],[0,.25,.9],[0,1,.85],[.3,.9,1]],
+  ultraviolet: [[.45,0,1],[.9,0,.7],[.1,0,.85],[.7,.2,1]],
+  emerald: [[0,.85,.3],[0,.7,.6],[.85,1,.9],[.2,1,.2]],
+  aurora: [[.1,1,.5],[0,.75,1],[.55,0,1],[.9,0,.6]],
+  crimson: [[.85,0,.1],[1,0,.5],[1,.8,.85],[.55,0,.2]],
+  citrus: [[1,.85,0],[.5,1,0],[1,.45,0],[1,1,.4]],
+  candy: [[1,.3,.7],[.3,.7,1],[.75,.45,1],[1,.6,.85]],
+  miami: [[1,0,.6],[0,.85,1],[.6,0,1],[1,.3,.8]],
+  royal: [[.05,.15,.9],[1,.7,.1],[.3,0,.8],[1,.85,.4]],
+  rose: [[1,.25,.45],[.9,0,.15],[1,.75,.7],[1,.45,.6]],
+  tungsten: [[1,.5,.05],[1,.7,.3],[1,.95,.8],[.85,.35,0]],
+  contrast: [[1,0,.05],[.05,.15,1],[1,1,1],[.6,0,.9]],
   gold: [[1,.65,.1],[.55,0,.9],[1,.85,.45],[.9,.3,.6]],
+  disco: [[1,0,.55],[.55,0,1],[1,.7,.05],[0,.85,.8]],
+  rave: [[1,0,.5],[0,.55,1],[1,.85,0],[.3,1,0]],
+  fiesta: [[1,0,.45],[0,.8,.75],[1,.8,0],[.2,.9,0],[1,.35,0],[.55,0,1]],
+  tropical: [[0,.75,.8],[1,.3,.25],[1,.6,0],[.45,1,.1],[1,0,.5]],
+  toxic: [[.35,1,0],[.55,0,1],[0,.9,1],[1,0,.6]],
   stage: [[1,.85,.65],[1,.55,.1],[.1,.2,.9],[1,1,1]],
+  prydz: [[1,0,0],[.75,0,.02],[1,1,1],[1,.05,.05]],
+  prydz_blue: [[0,.06,.55],[1,0,0],[1,1,1],[0,.1,.8]],
+  prydz_green: [[0,.55,.12],[1,0,0],[1,1,1],[0,.7,.2]],
 };
 const SECTIONS = ["intro","groove","buildup","drop","breakdown","outro","verse","chorus","bridge"];
 const BANDS = ["sub","bass","mid","high","air"];
@@ -66,6 +87,7 @@ function onHello(msg) {
     : t.shape === "carre" ? t.y_m - Math.hypot(t.width_m || 3, t.depth_m || 3) / 2  // (a carré: round its corners)
     : t.y_m - Math.abs(Math.sin((t.rot_deg || 0) * Math.PI / 180)) * (t.length_m || 2) / 2);
   show.ext = {top: Math.max(2, ...ps.map(p => p[2])), back: Math.min(-1, ...ps.map(p => p[1]), ...trussBack) - 1.5};
+  if (msg.stage.room_back_m != null) show.ext.back = -msg.stage.room_back_m;  // the rig says where the back wall stands
   $("waiting").style.display = "none";
   $("track").textContent = msg.track;
   $("bpm").textContent = `${msg.bpm} BPM`;
@@ -176,6 +198,21 @@ function camera(W, H) {
   };
 }
 
+// what stands in the room and stops a beam (the DJ booth, its riser): [lo, hi] boxes, set as the scenery is drawn
+let solids = [];
+
+// where a ray enters the box lo..hi: [t, "floor" for its top, else "wall"], or null (misses, or starts inside)
+function enterBox(lo, hi, pos, d) {
+  let tIn = -Infinity, tOut = Infinity, axis = -1;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(d[i]) < 1e-6) { if (pos[i] < lo[i] || pos[i] > hi[i]) return null; continue; }
+    const a = (lo[i] - pos[i]) / d[i], b = (hi[i] - pos[i]) / d[i];
+    if (Math.min(a, b) > tIn) { tIn = Math.min(a, b); axis = i; }
+    tOut = Math.min(tOut, Math.max(a, b));
+  }
+  return tIn > 0 && tIn <= tOut ? [tIn, axis === 2 && d[2] < 0 ? "floor" : "wall"] : null;
+}
+
 function beamEnd(pos, d, st, nearCam = 4) {
   // the room: floor, ceiling, far wall (audience side), back wall and side walls: beams stop where they would
   const W = st.width_m, depth = st.room_depth_m || 6, side = Math.max(0, ((st.room_width_m || W + 4) - W) / 2);
@@ -188,6 +225,7 @@ function beamEnd(pos, d, st, nearCam = 4) {
   if (d[1] < -1e-3) hits.push([(Math.min(-2.5, show.ext?.back ?? -2.5) - pos[1]) / d[1], "wall"]);
   if (d[0] > 1e-3) hits.push([(W + side - pos[0]) / d[0], "wall"]);
   if (d[0] < -1e-3) hits.push([(-side - pos[0]) / d[0], "wall"]);
+  for (const [lo, hi] of solids) { const h = enterBox(lo, hi, pos, d); if (h) hits.push(h); }
   const [t, surf] = hits.reduce((a, b) => (b[0] < a[0] ? b : a), [12, "air"]);
   return { p: [pos[0] + d[0] * t, pos[1] + d[1] * t, pos[2] + d[2] * t], t, surf };
 }
@@ -267,16 +305,27 @@ function drawScenery(P, st) {
     const wc = wallView.getContext("2d");
     wc.globalAlpha = 1; wc.fillStyle = "#000"; wc.fillRect(0, 0, wallView.width, wallView.height);
     wc.globalAlpha = Math.max(0, Math.min(1, wall.level));
-    wc.drawImage(wall.canvas, 0, 0, wallView.width, wallView.height);
+    // fitted, its shape kept (the rig's screen_px), black bars aside
+    const k = Math.min(wallView.width / wall.canvas.width, wallView.height / wall.canvas.height);
+    const dw = wall.canvas.width * k, dh = wall.canvas.height * k;
+    wc.drawImage(wall.canvas, (wallView.width - dw) / 2, (wallView.height - dh) / 2, dw, dh);
   }
   if (wall) {
-    const sw = big ? Math.min(10, st.width_m * 0.55) : 2.6, sh = sw * 9 / 16;
+    let sw = big ? Math.min(10, st.width_m * 0.55) : 2.6;
     // a scaffold wall carries it on its front (the widest facing the audience: Truss.screenWall)
     const carrier = (show.trusses || []).filter(t => t.type === "scaffold" && !t.vertical && Math.abs(t.rot_deg || 0) < 1)
       .sort((a, b) => b.length_m - a.length_m)[0];
     const sy = carrier ? carrier.y_m + (carrier.depth_m ?? 1) / 2 + 0.37
+      : st.room_back_m != null ? Math.max(big ? Math.min(-4.5, -st.room_back_m + 1.5) - 2.2 : -2.0, -st.room_back_m + 0.45)
       : big ? Math.min(-4.5, (show.ext?.back ?? -6) + 1.5) - 2.2 : -2.0;
     const sz = (big ? 1.4 : 1.15) + (carrier ? st.deck_m || 0 : 0);
+    // its shape from the rig's pixels (trusses.screen_rect): a wall taller than 16:9 stays under the ceiling
+    const px = show.screen_px, aspect = px?.[0] > 0 && px?.[1] > 0 ? Math.min(6, Math.max(0.25, px[0] / px[1])) : 16 / 9;
+    let sh = sw / aspect;
+    if (aspect < 16 / 9 && !st.outdoor && st.ceiling_m) {
+      const room = Math.max(1, st.ceiling_m - sz - 0.3);
+      if (sh > room) { sh = room; sw = room * aspect; }
+    }
     // the picture's left edge goes on the corner that appears on the left (seen from the audience; else mirrored)
     let lx = cx - sw / 2, rx = cx + sw / 2;
     const a = P([lx, sy, sz]), b = P([rx, sy, sz]);
@@ -311,29 +360,36 @@ function drawScenery(P, st) {
     }
   }
 
-  let booth;  // where the DJ stands: [y of the booth front, z of the floor under it]
+  // where the DJ stands: by the y of the booth front, bz the floor under it. A DJ on the floor (stage.dj_floor) has no
+  // deck or riser and a lower, narrower console; bh the console's height
+  const onFloor = !!st.dj_floor;
+  let by = st.dj_y_m ?? -1.3, bz = 0;
+  solids = [];
   if (big) {
     const back = Math.min(-3, (show.ext?.back ?? -6) + 1.0);
-    box(-0.5, st.width_m + 0.5, back, -0.2, 0, 0.15, "#0c0d12", "#101219", "#1d2029");       // stage deck
-    const ry = Math.max(back + 0.5, -4.5), rd = 2.2, rw = Math.min(5, st.width_m * 0.3);
-    box(cx - rw / 2, cx + rw / 2, ry - rd, ry, 0.15, 0.95, "#11131a", "#161922", "#262a35");  // DJ riser
-    booth = [ry - 0.4, 0.95];
-  } else {
-    booth = [-1.3, 0];
+    const ry = st.dj_y_m != null ? st.dj_y_m + 0.4 : Math.max(back + 0.5, -4.5), rd = 2.2, rw = Math.min(5, st.width_m * 0.3);
+    by = ry - 0.4;
+    if (!onFloor) {
+      box(-0.5, st.width_m + 0.5, back, -0.2, 0, 0.15, "#0c0d12", "#101219", "#1d2029");       // stage deck
+      box(cx - rw / 2, cx + rw / 2, ry - rd, ry, 0.15, 0.95, "#11131a", "#161922", "#262a35");  // DJ riser
+      solids.push([[cx - rw / 2, ry - rd, 0.15], [cx + rw / 2, ry, 0.95]]);
+      bz = 0.95;
+    }
   }
-  const [by, bz] = booth, bw = big ? 2.4 : 1.6;
+  const bw = big && !onFloor ? 2.4 : 1.6, bh = onFloor ? 0.85 : 1.05;
   // the DJ (behind the booth): body and head
   const dy = by - 0.55;
   poly([[cx - 0.25, dy, bz + 0.9], [cx + 0.25, dy, bz + 0.9], [cx + 0.22, dy, bz + 1.5], [cx - 0.22, dy, bz + 1.5]], "#07080b");
   const hp = P([cx, dy, bz + 1.68]);
   if (hp) { ctx.fillStyle = "#07080b"; ctx.beginPath(); ctx.arc(hp[0], hp[1], 0.12 * hp[3], 0, 7); ctx.fill(); }
   // the booth: a table with a front panel, decks on top with a few lit controls
-  box(cx - bw / 2, cx + bw / 2, by - 0.7, by, bz, bz + 1.05, "#14161e", "#1b1e28", "#2a2e3a");
+  box(cx - bw / 2, cx + bw / 2, by - 0.7, by, bz, bz + bh, "#14161e", "#1b1e28", "#2a2e3a");
+  solids.push([[cx - bw / 2, by - 0.7, bz], [cx + bw / 2, by, bz + bh]]);  // beams stop on it, not the floor past it
   for (const off of [-0.55, 0, 0.55]) {
     const w = off === 0 ? 0.35 : 0.42;
-    box(cx + off * (bw / 2.4) - w / 2, cx + off * (bw / 2.4) + w / 2, by - 0.55, by - 0.12, bz + 1.05, bz + 1.1,
+    box(cx + off * (bw / 2.4) - w / 2, cx + off * (bw / 2.4) + w / 2, by - 0.55, by - 0.12, bz + bh, bz + bh + 0.05,
         "#0d0e13", "#22252f", null);
-    const led = P([cx + off * (bw / 2.4), by - 0.3, bz + 1.11]);
+    const led = P([cx + off * (bw / 2.4), by - 0.3, bz + bh + 0.06]);
     if (led) { ctx.fillStyle = off === 0 ? "rgba(255,204,51,.8)" : "rgba(122,162,255,.75)";
                ctx.beginPath(); ctx.arc(led[0], led[1], Math.max(1.2, 0.025 * led[3]), 0, 7); ctx.fill(); }
   }
@@ -344,7 +400,7 @@ function drawScenery(P, st) {
     c = [0, 1, 2].map(m => pars.reduce((t, [, x]) => t + x[1 + m] * x[0], 0) / pars.length);
     const mx = Math.max(...c, 1e-3); c = c.map(v => v / mx); k = Math.min(1, 0.25 + pars.reduce((t, [, x]) => t + x[0], 0) / pars.length);
   }
-  const a = P([cx - bw / 2, by, bz + 0.95]), b = P([cx + bw / 2, by, bz + 0.95]);
+  const a = P([cx - bw / 2, by, bz + bh - 0.1]), b = P([cx + bw / 2, by, bz + bh - 0.1]);
   if (a && b) { ctx.strokeStyle = rgb(c, 0.8 * k); ctx.lineWidth = Math.max(1.5, 0.02 * a[3]);
                 ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
 }
@@ -356,6 +412,18 @@ function drawTruss(P, t, line) {
     const z0 = 0, z1 = (t.z_m || 0) + L / 2;
     for (const [dx, dy] of [[-h, -h], [h, -h], [h, h], [-h, h]]) line([t.x_m + dx, t.y_m + dy, z0], [t.x_m + dx, t.y_m + dy, z1], col);
     for (let z = 0.25; z < z1; z += 0.5) line([t.x_m - h, t.y_m - h, z], [t.x_m + h, t.y_m - h, z + 0.25], "#2a2e3a");
+    return;
+  }
+  if (t.type === "case") {  // a flight case on the floor: its box, the lid at z_m, corner edges darker
+    const w = L / 2, d = (t.depth_m || 0.6) / 2, z = t.z_m || 0.7, c = Math.cos(r), s = Math.sin(r);
+    const at = (lx, ly, zz) => [t.x_m + c * lx - s * ly, t.y_m + s * lx + c * ly, zz];
+    const cs = [[-w, -d], [w, -d], [w, d], [-w, d]];
+    for (let k = 0; k < 4; k++) {
+      const [ax, ay] = cs[k], [bx, by] = cs[(k + 1) % 4];
+      line(at(ax, ay, z), at(bx, by, z), col);
+      line(at(ax, ay, 0), at(bx, by, 0), "#2a2e3a");
+      line(at(ax, ay, 0), at(ax, ay, z), col);
+    }
     return;
   }
   if (t.shape === "carre") {  // a carré: four straight trusses round it, a tower under each corner (to the floor)
@@ -401,11 +469,20 @@ function drawTruss(P, t, line) {
   }
   if (t.type === "bridge" || t.type === "tbar") {  // a light stand: the bar, a tripod under each end (a T-bar: the middle)
     const z = t.z_m, on = u => [t.x_m + ax[0] * u, t.y_m + ax[1] * u, z];
-    line(on(-L / 2), on(L / 2), col);
+    if (t.bar === "deco") {  // a triangle of deco truss, point up, laced
+      const pts = [[-0.11, -0.095], [0.11, -0.095], [0, 0.095]];
+      const de = (u, [sv, sz]) => [t.x_m + ax[0] * u + nx[0] * sv, t.y_m + ax[1] * u + nx[1] * sv, z + sz];
+      for (const p of pts) line(de(-L / 2, p), de(L / 2, p), col);
+      const bays = Math.max(1, Math.round(L / 0.22));
+      for (let i = 0; i < 3; i++) for (let k = 0; k < bays; k++) {
+        const a = pts[i], b = pts[(i + 1) % 3], u = -L / 2 + L * k / bays;
+        line(de(u, k % 2 ? b : a), de(u + L / bays, k % 2 ? a : b), "#2a2e3a");
+      }
+    } else line(on(-L / 2), on(L / 2), col);
     const spread = Math.min(0.75, 0.25 + z * 0.15), hub = Math.min(0.7, z * 0.3);
     for (const u of t.type === "tbar" ? [0] : [-(L / 2 - 0.05), L / 2 - 0.05]) {
       const [fx, fy] = on(u);
-      line([fx, fy, 0], [fx, fy, z], col);
+      line([fx, fy, 0], [fx, fy, t.bar === "deco" ? z - 0.095 : z], col);
       // a bridge's tripods with one leg in along the bar (they stick out least past its ends), a T-bar's to the crowd
       const first = t.type === "tbar" ? r + Math.PI / 2 : Math.atan2(t.y_m - fy, t.x_m - fx);
       for (let k = 0; k < 3; k++) {
@@ -500,7 +577,7 @@ function draw() {
   trusses.forEach(t => drawTruss(P, t, line));
   if (new URLSearchParams(location.search).has("zones")) (show.zones || []).forEach(z => drawZone(P, z));
   show.fixtures.forEach(fx => {
-    if (fx.kind !== "head" || trusses.length) return;
+    if (fx.kind !== "head" || trusses.length || fx.part_of) return;  // (a GigBAR's movers: its own stand, below)
     if (fx.mount === "hang") line([fx.pos[0], fx.pos[1], fx.pos[2] + 0.15], [fx.pos[0], fx.pos[1], fx.pos[2] + 0.6], "#2a2e3a");
     else line([fx.pos[0], fx.pos[1], 0], [fx.pos[0], fx.pos[1], fx.pos[2] - 0.15], "#2a2e3a");
   });
@@ -515,9 +592,32 @@ function draw() {
   const density = Math.min(1, 3 / Math.sqrt(Math.max(nHeads, 1)));
   const now = performance.now(), gdt = Math.min(0.2, (now - goboClock) / 1000);
   goboClock = now;
+  const laserBeams = (fx, beams, dim) => {
+    const s = P(fx.pos); if (!s) return;
+    const thin = 1 / Math.sqrt(Math.max(1, beams.length / 6));  // dense fans: thinner, fainter lines
+    let hot = [0, 0, 0];
+    beams.forEach(b => {
+      const rd = [b[0], b[1], b[2]], col = [b[3], b[4], b[5]], a = b[6] * dim;
+      if (a <= 0.02) return;
+      const end = beamEnd(fx.pos, rd, st, 1.2), e = P(end.p); if (!e) return;
+      for (const [w, al] of [[5, 0.08], [1.8, 0.35], [0.7, 0.9]]) {
+        ctx.strokeStyle = rgb(col, al * a * (w > 1 ? thin : 1)); ctx.lineWidth = w * devicePixelRatio * (w > 1 ? thin : 1);
+        ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+      }
+      hot = hot.map((x, m) => x + col[m] * a / beams.length);
+      if (end.surf !== "air") spots.push({ e, rEnd: 2.5 * devicePixelRatio, c: col, dim: a * 0.7, surf: end.surf, d: rd });
+    });
+    const hm = Math.max(...hot, 0.01), r = 9 * devicePixelRatio;
+    const g = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
+    g.addColorStop(0, `rgba(255,255,255,${Math.min(1, dim)})`); g.addColorStop(0.3, rgb(hot.map(x => x / hm), 0.8 * dim));
+    g.addColorStop(1, rgb(hot.map(x => x / hm), 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 7); ctx.fill();
+  };
   show.fixtures.forEach((fx, i) => {
     const f = frame.fx[i]; if (!f) return;
     const { c, dim } = colourOf(f);
+    // an effect light's party laser, while the show lights it: its dots, whatever its LEDs do (dark or not)
+    if (fx.kind !== "laser" && frame.lz?.[i]?.length) laserBeams(fx, frame.lz[i], 1);
     if (dim <= 0.01) return;
     if (fx.kind === "head") {
       const d = frame.dirs?.[i]; if (!d) return;
@@ -588,26 +688,7 @@ function draw() {
     } else if (fx.kind === "laser") {
       // lasers: razor-thin beams, each with its own colour and brightness (fans, sheets, tunnels, ripples),
       // reaching out over the crowd almost to the viewer; a hot spot at the aperture
-      const beams = frame.lz?.[i]; if (!beams) return;
-      const s = P(fx.pos); if (!s) return;
-      const thin = 1 / Math.sqrt(Math.max(1, beams.length / 6));  // dense fans: thinner, fainter lines
-      let hot = [0, 0, 0];
-      beams.forEach(b => {
-        const rd = [b[0], b[1], b[2]], col = [b[3], b[4], b[5]], a = b[6] * dim;
-        if (a <= 0.02) return;
-        const end = beamEnd(fx.pos, rd, st, 1.2), e = P(end.p); if (!e) return;
-        for (const [w, al] of [[5, 0.08], [1.8, 0.35], [0.7, 0.9]]) {
-          ctx.strokeStyle = rgb(col, al * a * (w > 1 ? thin : 1)); ctx.lineWidth = w * devicePixelRatio * (w > 1 ? thin : 1);
-          ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
-        }
-        hot = hot.map((x, m) => x + col[m] * a / beams.length);
-        if (end.surf !== "air") spots.push({ e, rEnd: 2.5 * devicePixelRatio, c: col, dim: a * 0.7, surf: end.surf, d: rd });
-      });
-      const hm = Math.max(...hot, 0.01), r = 9 * devicePixelRatio;
-      const g = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
-      g.addColorStop(0, `rgba(255,255,255,${Math.min(1, dim)})`); g.addColorStop(0.3, rgb(hot.map(x => x / hm), 0.8 * dim));
-      g.addColorStop(1, rgb(hot.map(x => x / hm), 0));
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 7); ctx.fill();
+      const beams = frame.lz?.[i]; if (beams) laserBeams(fx, beams, dim);
     } else if (fx.kind === "blinder") {
       // stage blinder: two warm lamp faces and a wide, short blast of light into the audience
       const p = P(fx.pos); if (!p) return;
@@ -630,6 +711,13 @@ function draw() {
       g.addColorStop(1, "rgba(200,220,255,0)");
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
       ctx.fillStyle = `rgba(255,255,255,${0.02 * dim})`; ctx.fillRect(0, 0, cv.width, cv.height);  // the room lights up
+    } else if (fx.body === "tube") {  // an LED tube glows all round, no beam: a soft halo along the cell
+      const p = P(fx.pos);
+      if (p) {
+        const r = Math.max(0.12, 1.5 * (fx.length || 1) / (fx.cells || 1)) * p[3], g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+        g.addColorStop(0, rgb(c, 0.45 * dim)); g.addColorStop(1, rgb(c, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+      }
     } else {
       const d = fx.dir || [0, 0.18, 1], end = beamEnd(fx.pos, d, st);  // up-lighter, slightly towards the crowd
       // the cells of a bar share its light: many small beams, not many full-strength ones
@@ -664,19 +752,48 @@ function draw() {
   // housings of bars (LED bars, moving bars, Sunstrips): one box along the bar, behind its cells
   ctx.globalCompositeOperation = "source-over";
   const bars = {};
-  show.fixtures.forEach(fx => { if (fx.cells > 1) (bars[fx.fixture] ||= []).push(fx); });
+  show.fixtures.forEach(fx => { if (fx.cells > 1 || fx.body === "tube") (bars[fx.fixture] ||= []).push(fx); });
   Object.values(bars).forEach(cells => {
     const f = cells[0], L = f.length || 1, r = (f.rot || 0) * Math.PI / 180;
     const cx = cells.reduce((t, c) => t + c.pos[0], 0) / cells.length, cy = cells.reduce((t, c) => t + c.pos[1], 0) / cells.length;
-    const a = P([cx - Math.cos(r) * L / 2, cy - Math.sin(r) * L / 2, f.pos[2]]), b = P([cx + Math.cos(r) * L / 2, cy + Math.sin(r) * L / 2, f.pos[2]]);
+    const cz = cells.reduce((t, c) => t + c.pos[2], 0) / cells.length;
+    // a standing tube: upright from its base; a bar (or a hung tube): along its rotation
+    const a = f.upright ? P([cx, cy, cz - L / 2]) : P([cx - Math.cos(r) * L / 2, cy - Math.sin(r) * L / 2, f.pos[2]]);
+    const b = f.upright ? P([cx, cy, cz + L / 2]) : P([cx + Math.cos(r) * L / 2, cy + Math.sin(r) * L / 2, f.pos[2]]);
     if (!a || !b) return;
-    ctx.strokeStyle = "#2a2e3a"; ctx.lineCap = "round"; ctx.lineWidth = Math.max(3, 0.14 * (a[3] + b[3]) / 2);
+    const tube = f.body === "tube";  // a slim frosted stick, not a box
+    ctx.strokeStyle = tube ? "#4a4e58" : "#2a2e3a"; ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(tube ? 2 : 3, (tube ? 0.05 : 0.14) * (a[3] + b[3]) / 2);
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineCap = "butt";
+  });
+
+  // a GigBAR (several lights on one bar, part_of): the black rail under its lights, a T-bar post down to the floor
+  const gigs = {};
+  show.fixtures.forEach(fx => { if (fx.part_of) (gigs[fx.part_of] ||= []).push(fx); });
+  Object.values(gigs).forEach(parts => {
+    const f = parts[0], r = (f.rot || 0) * Math.PI / 180, ux = Math.cos(r), uy = Math.sin(r);
+    const cx = parts.reduce((t, q) => t + q.pos[0], 0) / parts.length, cy = parts.reduce((t, q) => t + q.pos[1], 0) / parts.length;
+    const reach = Math.max(...parts.map(q => Math.abs((q.pos[0] - cx) * ux + (q.pos[1] - cy) * uy))) + 0.08;
+    const z = f.pos[2] + (f.mount === "hang" ? 0.1 : -0.1);
+    const a = P([cx - ux * reach, cy - uy * reach, z]), b = P([cx + ux * reach, cy + uy * reach, z]);
+    if (!a || !b) return;
+    ctx.strokeStyle = "#2a2e3a";
+    if (f.mount === "stand" && !f.truss) {  // its stand
+      const top = P([cx, cy, z]), foot = P([cx, cy, 0]);
+      if (top && foot) {
+        ctx.lineWidth = Math.max(1, 0.03 * top[3]);
+        ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(foot[0], foot[1]); ctx.stroke();
+      }
+    }
+    ctx.lineWidth = Math.max(2, 0.06 * (a[3] + b[3]) / 2);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   });
 
   // fixture bodies and lenses on top
   show.fixtures.forEach((fx, i) => {
-    const p = P(fx.pos), f = frame.fx[i]; if (!p || !f) return;
+    const p0 = P(fx.pos), f = frame.fx[i]; if (!p0 || !f) return;
+    // a light on a GigBAR is small: ~11 cm apart along its bar
+    const p = fx.part_of ? [p0[0], p0[1], p0[2], p0[3] * 0.45] : p0;
     const { c, dim } = colourOf(f);
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = "#2a2e3a";
@@ -686,6 +803,26 @@ function draw() {
       ctx.fillStyle = "#3a3f4e"; ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.45, 0, 7); ctx.fill();
       ctx.fillStyle = out > 0 ? "rgba(255,170,60,0.95)" : "rgba(80,200,120,0.6)";
       ctx.beginPath(); ctx.arc(p[0] + s * 1.2, p[1] - s * 0.35, Math.max(1.2, s * 0.12), 0, 7); ctx.fill();
+      return;
+    }
+    if (fx.body === "effect") {  // a party effect light: a box, the dome lens in its middle, LED windows either side
+      const s = 0.12 * p[3];
+      ctx.fillRect(p[0] - s * 1.3, p[1] - s, s * 2.6, s * 2);
+      ctx.fillStyle = "#3a3f4e"; ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.75, 0, 7); ctx.fill();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = rgb(c, Math.min(1, dim * 1.2));
+      ctx.beginPath(); ctx.arc(p[0], p[1], s * 0.62, 0, 7); ctx.fill();
+      for (const x of [-1, 1]) for (const y of [-1, 1]) ctx.fillRect(p[0] + x * s * 1.05 - s * 0.15, p[1] + y * s * 0.45 - s * 0.15, s * 0.3, s * 0.3);
+      return;
+    }
+    if (fx.body === "tube") {  // its stretch of the stick, lit in its colour
+      const L = (fx.length || 1) / (fx.cells || 1) / 2, r = (fx.rot || 0) * Math.PI / 180;
+      const ax = fx.upright ? [0, 0, L] : [Math.cos(r) * L, Math.sin(r) * L, 0];
+      const a = P(fx.pos.map((v, k) => v - ax[k])), b = P(fx.pos.map((v, k) => v + ax[k]));
+      if (!a || !b || dim <= 0.01) return;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = rgb(c, Math.min(1, dim * 1.3)); ctx.lineWidth = Math.max(1.5, 0.045 * p[3]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
       return;
     }
     const size = (fx.cells > 1 ? 0.05 : fx.kind === "head" ? 0.16 : fx.kind === "strobe" ? 0.2 : 0.1) * p[3];
@@ -730,6 +867,7 @@ function rulesNote() {
            `It takes over as soon as it is done.`;
   if (st.stems === "running")
     return "Quick plan for now: the instruments are being separated first; then the AI decides this track.";
+  if (st.ai === "failed") return "OpenAI refused the API key: the rule-based director lights this track.";
   return "The rule-based director has no probabilities. Choose OpenAI or a local decision model on the " +
          "<a href='/setup.html' style='color:inherit'>setup page</a> to let the AI decide.";
 }
@@ -759,6 +897,8 @@ function onFrame(msg) {
   const lim = msg.limit ?? 1;  // the brightness limiter: the visualiser shows the show, the lights get at most this
   $("limitBar").hidden = lim >= 1;
   if (lim < 1) $("limitText").textContent = `⚠ Brightness limited to ${Math.round(lim * 100)}% · the lights get at most this; set it to 100% for a show`;
+  $("keyBar").hidden = !msg.ai_key;
+  if (msg.ai_key) $("keyText").textContent = `⚠ ${msg.ai_key}`;
   if (msg.decks) $("decks").innerHTML = msg.decks.map(deckLine).join("");
   const rn = document.getElementById("rulesNote");
   if (rn) { const t = rulesNote(); if (rn.innerHTML !== t) rn.innerHTML = t; }

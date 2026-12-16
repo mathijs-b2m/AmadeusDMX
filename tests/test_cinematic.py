@@ -36,6 +36,19 @@ def test_the_model_may_not_call_a_grooving_track_cinematic(monkeypatch):
     assert genre.detect(a).genre == "techno"
 
 
+def test_a_sung_film_score_without_a_beat_is_cinematic(monkeypatch):
+    """Gladiator's "Now We Are Free" is sung (a song by its voice) but has no beat: the model's "cinematic" holds;
+    a sung track with a slow beat (a ballad) stays a song."""
+    a = synthetic_analysis()
+    monkeypatch.setattr(genre, "overrides", lambda: {})
+    monkeypatch.setattr(genre, "from_model", lambda artist, title: ("cinematic", 1.0))
+    base = genre.facts(a)
+    monkeypatch.setattr(genre, "facts", lambda a: {**base, "groove": 0.1})
+    assert genre.detect(a, song={"song": True}).genre == "cinematic"
+    monkeypatch.setattr(genre, "facts", lambda a: {**base, "groove": 0.3})
+    assert genre.detect(a, song={"song": True}).genre != "cinematic"
+
+
 def cinematic_analysis(seed: int = 3):
     """The synthetic track, as a film score: hits at irregular times in eight voices, a few impacts."""
     a = synthetic_analysis()

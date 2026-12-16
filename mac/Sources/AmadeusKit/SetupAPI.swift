@@ -12,6 +12,12 @@ public struct CatalogEntry: Decodable, Sendable, Identifiable, Hashable {
     public var modes: [String: Int]?
     public var id: String { key }
     public var isLocal: Bool { source == "local" || !key.contains(":") }
+
+    public init(key: String, manufacturer: String, model: String, source: String? = "local", type: String? = nil,
+                look: String? = nil, modes: [String: Int]? = nil) {
+        self.key = key; self.manufacturer = manufacturer; self.model = model; self.source = source
+        self.type = type; self.look = look; self.modes = modes
+    }
 }
 
 public struct CatalogDetails: Decodable, Sendable {
@@ -64,10 +70,101 @@ public struct DirectorOption: Decodable, Sendable, Identifiable, Hashable {
     public var id: String { value }
 }
 
+/// A model's favourites (GET /api/fixture/favorites): its colour-wheel slots (the open slot left out) and the gobos
+/// its gobo effect plays, each marked. The show prefers favourites; it isn't limited to them.
+public struct Favorites: Decodable, Sendable {
+    public struct Colour: Decodable, Sendable, Identifiable, Equatable {
+        public var index: Int
+        public var name: String
+        public var rgb: [Double]
+        public var favorite: Bool
+        public var id: Int { index }
+    }
+    public struct Gobo: Decodable, Sendable, Identifiable, Equatable {
+        public var number: Int
+        public var name: String
+        public var picture: String      // base64 PNG/JPEG ("" for a bee eye's lens patterns)
+        public var style: String
+        public var favorite: Bool
+        public var id: Int { number }
+    }
+    public var key: String
+    public var model: String
+    public var colors: [Colour]
+    public var gobos: [Gobo]
+}
+
 public struct SaveResult: Decodable, Sendable {
     public var saved: Bool?
     public var problems: [String]?
     public var error: String?
+    public var warnings: [String]?
+    /// The other sets that share a light with the saved one (amadeus/rig/links.py).
+    public var linkedSets: [String]?
+
+    enum CodingKeys: String, CodingKey { case saved, problems, error, warnings, linkedSets = "linked_sets" }
+
+    /// Overlaps a linked light now has in the other sets it is in ("in big: …").
+    public var elsewhere: [String] { (warnings ?? []).filter { $0.hasPrefix("in ") } }
+}
+
+/// Fixtures of another set brought in (POST /api/links "from").
+public struct CopyInResult: Decodable, Sendable {
+    public var added: [String]
+    public var skipped: [String]
+    public var warnings: [String]
+}
+
+/// A light that looks copied between sets by hand (GET /api/links/duplicates).
+public struct DuplicateLight: Decodable, Sendable, Identifiable {
+    public struct Member: Decodable, Sendable, Hashable {
+        public var set: String
+        public var linked: Bool
+        public var mode: String?
+        public var universe: Int?
+        public var address: Int?
+    }
+    public var id: String
+    public var fixture: String
+    public var members: [Member]
+    public var differs: [String]
+}
+
+/// What combining sets would make (POST /api/sets/combine, preview).
+public struct CombinePlan: Decodable, Sendable {
+    public struct Spot: Codable, Sendable, Hashable { public var universe: Int; public var address: Int }
+    public struct Row: Decodable, Sendable, Identifiable, Hashable {
+        public var set: String
+        public var id: String
+        public var fixture: String?
+        public var mode: String?
+        public var universe: Int
+        public var address: Int?
+        public var end: Int?
+        public var linked: Bool
+        public var sameAs: String?
+        public var newID: String?
+        public var clashWith: String?
+        public var suggest: Spot?
+        public var key: String { "\(set)/\(id)" }
+
+        enum CodingKeys: String, CodingKey {
+            case set, id, fixture, mode, universe, address, end, linked, suggest
+            case sameAs = "same_as", newID = "new_id", clashWith = "clash_with"
+        }
+    }
+    public var sets: [String]
+    public var fixtures: [Row]
+    public var same: [String]
+    public var candidates: [String]
+    public var overlaps: [String]
+}
+
+public struct CombineResult: Decodable, Sendable {
+    public var name: String
+    public var fixtures: Int
+    public var rigs: [String]
+    public var warnings: [String]
 }
 
 public enum SetupAPIError: LocalizedError {
@@ -167,6 +264,13 @@ public struct SetupAPI: Sendable {
 
     public func directors() async throws -> [DirectorOption] { try await get("api/directors") }
 
+    /// The warning when OpenAI refuses the key in use, else nil: no key, or no answer from OpenAI, is no problem here.
+    public func aiKeyProblem() async throws -> String? {
+        struct R: Decodable { var problem: String? }
+        let r: R = try await get("api/ai-key")
+        return r.problem
+    }
+
     /// The decision model of a set (on a rig; the active ones by default). A live show follows the change.
     public func setDirector(_ value: String, rig: String? = nil, set: String? = nil) async throws {
         let _: SaveResult = try await post("api/director", ["director": value], query: pair(rig, set))
@@ -182,10 +286,11 @@ public struct SetupAPI: Sendable {
 
     /// Creates a set and makes it the active one. `grid`: a generated test rig (`layout: "concert"` with
     /// model/count/width/height/depth/lasers; its positions become a rig of the same name), or an empty set.
-    public func createSet(name: String, grid: [String: Any]? = nil, copyOf: String? = nil) async throws {
+    /// `linked`: a copy of the same lights (a change to one changes it in both sets).
+    public func createSet(name: String, grid: [String: Any]? = nil, copyOf: String? = nil, linked: Bool = false) async throws {
         var body: [String: Any] = ["name": name]
         if let grid { body["grid"] = grid }
-        if let copyOf { body["copy"] = copyOf }
+        if let copyOf { body["copy"] = copyOf; body["linked"] = linked }
         let _: [String: JSONValue] = try await post("api/sets", body)
     }
 
@@ -229,10 +334,49 @@ public struct SetupAPI: Sendable {
         let _: [String: JSONValue] = try await post("api/fixture/rename", ["set": set, "from": old, "to": new])
     }
 
-    /// Saves a set alone (its fixtures, patch, output): no rig is touched.
-    public func saveSet(_ layout: [String: Any], set: String) async throws {
+    /// Saves a set alone (its fixtures, patch, output): no rig is touched (a linked light changes in its other sets too).
+    @discardableResult
+    public func saveSet(_ layout: [String: Any], set: String) async throws -> SaveResult {
         let r: SaveResult = try await post("api/rig", layout, query: ["set": set, "setonly": "1"])
         if r.saved == false { throw SetupAPIError.server((r.problems ?? []).joined(separator: "\n")) }
+        return r
+    }
+
+    // MARK: linked fixtures (amadeus/rig/links.py)
+
+    /// The fixture becomes a light of its own: changes to it no longer reach the other sets.
+    public func unlink(_ id: String, in set: String) async throws {
+        let _: [String: JSONValue] = try await post("api/links", ["set": set, "unlink": id])
+    }
+
+    /// Fixtures of `from` brought into `set`: the same lights (linked) or copies.
+    public func copyIn(_ ids: [String], from: String, into set: String, linked: Bool) async throws -> CopyInResult {
+        try await post("api/links", ["set": set, "from": from, "ids": ids, "linked": linked])
+    }
+
+    public func duplicates() async throws -> [DuplicateLight] {
+        struct R: Decodable { var duplicates: [DuplicateLight] }
+        let r: R = try await get("api/links/duplicates")
+        return r.duplicates
+    }
+
+    /// Links fixtures `ids` of `sets` as one light each, with the values `truth` has.
+    public func join(_ ids: [String], sets: [String], truth: String) async throws {
+        let _: [String: JSONValue] = try await post("api/links", ["join": ids, "sets": sets, "truth": truth], timeout: 120)
+    }
+
+    public func combinePreview(base: String, others: [String], same: [String]?) async throws -> CombinePlan {
+        var body: [String: Any] = ["base": base, "others": others, "preview": true]
+        if let same { body["same"] = same }
+        return try await post("api/sets/combine", body)
+    }
+
+    public func combine(name: String, base: String, others: [String], same: [String]?,
+                        moves: [String: CombinePlan.Spot]) async throws -> CombineResult {
+        var body: [String: Any] = ["name": name, "base": base, "others": others,
+                                   "moves": moves.mapValues { ["universe": $0.universe, "address": $0.address] }]
+        if let same { body["same"] = same }
+        return try await post("api/sets/combine", body, timeout: 120)
     }
 
     /// Saves a rig's structure alone (stage, trusses, zones, LED wall), no set placed on it.
@@ -414,7 +558,59 @@ public struct SetupAPI: Sendable {
         try await post("api/test-light", ["fixture": fixture, "rig": layout, "on": on, "point": "front"])
     }
 
+    /// The calibration on the Sets page: one fixture of a layout lit, a moving head pointed `point` ("front": straight
+    /// out to the audience, "pan": from there turning to one side and back (the reply's `to` and `side`), "check": the
+    /// check after hanging's way, nil: centred), with `cells` a bar's cells red,
+    /// green, blue, white along it (the reply's `order` says which end red should be at).
+    public func testLight(fixture: String, on: Bool, layout: [String: Any], point: String?, cells: Bool) async throws -> LightTest {
+        var body: [String: Any] = ["fixture": fixture, "rig": layout, "on": on, "cells": cells]
+        if let point { body["point"] = ["front", "pan"].contains(point) ? point as Any : true as Any }
+        return try await post("api/test-light", body)
+    }
+
+    /// A lit fixture's minute started again (the calibration: someone is still looking at it). False: it had gone
+    /// dark already.
+    public func keepLight(fixture: String) async throws -> Bool {
+        struct R: Decodable { var on: Bool }
+        let r: R = try await post("api/test-light", ["fixture": fixture, "keep": true])
+        return r.on
+    }
+
     /// The check after hanging for a layout: its fixtures in the hang sheet's order, with what to see.
+    /// The rig's groups of lights and what is set for each (amadeus/rig/group_settings.py).
+    public func lightGroups(rig: String, set: String) async throws -> [LightGroup] {
+        struct R: Decodable { var groups: [LightGroup] }
+        let r: R = try await get("api/groups", query: ["rig": rig, "set": set])
+        return r.groups
+    }
+
+    /// The groups of lights on a layout as the rig editor has it, saved or not, and how each was formed.
+    public func layoutGroups(layout: [String: Any]) async throws -> [LightGroup] {
+        struct R: Decodable { var groups: [LightGroup] }
+        let r: R = try await post("api/groups/layout", ["rig": layout])
+        return r.groups
+    }
+
+    /// One group as the main character, or its ceiling (0.05...1), saved in the rig; a running show follows.
+    public func setLightGroup(rig: String, set: String, name: String, lead: Bool? = nil, max: Double? = nil) async throws {
+        var body: [String: Any] = ["name": name]
+        if let lead { body["lead"] = lead }
+        if let max { body["max"] = max }
+        let _: [String: JSONValue] = try await post("api/groups", body, query: ["rig": rig, "set": set])
+    }
+
+    /// What the show can be built around on this rig (a model, a hand-made group), and what it is ("" nobody).
+    public func mainCharacter(rig: String, set: String) async throws -> (current: String, choices: [MainChoice]) {
+        struct R: Decodable { var current: String; var choices: [MainChoice] }
+        let r: R = try await get("api/main-character", query: ["rig": rig, "set": set])
+        return (r.current, r.choices)
+    }
+
+    /// The rig's one main character ("model:<key>", "group:<name>", "" nobody), saved in the rig.
+    public func setMainCharacter(rig: String, set: String, choice: String) async throws {
+        let _: [String: JSONValue] = try await post("api/main-character", ["choice": choice], query: ["rig": rig, "set": set])
+    }
+
     public func hangCheck(layout: [String: Any]) async throws -> [HangCheckStep] {
         struct R: Decodable { var steps: [HangCheckStep] }
         let r: R = try await post("api/hangcheck", ["rig": layout])
@@ -437,16 +633,21 @@ public struct SetupAPI: Sendable {
     /// every channel was checked on the fixture; `wheel`, `ring`: the colour wheel's or the ring's colours were named
     /// (saved with it, as they are after a check too).
     public func saveMapping(_ m: FixtureMapping, checked: Bool = false, wheel: Bool = false, ring: Bool = false) async throws -> [String] {
-        let chans = m.channels.map { ["role": $0.role, "cell": $0.cell, "value": $0.value, "attr": $0.attr] as [String: Any] }
-        var body: [String: Any] = ["key": m.key, "mode": m.mode, "kind": m.kind, "channels": chans, "checked": checked]
-        if checked || wheel, m.channels.contains(where: { $0.role == "color_wheel" }), !m.wheel.isEmpty {
-            body["wheel"] = m.wheel.map { ["name": $0.name, "from": $0.from, "to": $0.to, "rgb": $0.rgb] as [String: Any] }
-        }
-        if checked || ring, m.channels.contains(where: { $0.role == "ring_color" }), !m.ring.isEmpty {
-            body["ring"] = m.ring.map { ["name": $0.name, "from": $0.from, "to": $0.to, "rgb": $0.rgb] as [String: Any] }
-        }
-        let r: SaveResult = try await post("api/fixture/map", body)
+        let r: SaveResult = try await post("api/fixture/map", m.saveBody(checked: checked, wheel: wheel, ring: ring))
         return r.problems ?? []
+    }
+
+    /// Reads a fixture's manual (a PDF) with AI, your own OpenAI key: the mode's mapping filled from the manual's
+    /// DMX chart, to check and save in the mapper. Nothing is saved by it. Takes up to a few minutes.
+    public func readManual(key: String, mode: String, name: String, data: Data) async throws -> FixtureMapping {
+        try await post("api/fixture/manual", ["key": key, "mode": mode, "name": name, "data": data.base64EncodedString()],
+                       timeout: 300)
+    }
+
+    /// A new fixture in your library made from its manual (a PDF, or a picture of its DMX chart), read with AI and
+    /// your own OpenAI key: the manual's largest mode. Its key and mode, or the problems. Takes up to a few minutes.
+    public func fixtureFromManual(name: String, data: Data) async throws -> NewFixture {
+        try await post("api/fixture/manual", ["name": name, "data": data.base64EncodedString()], timeout: 300)
     }
 
     /// A fixture's lens and light as its manual gives them, into your copy of it; returns the problems (nothing saved if any).
@@ -455,6 +656,21 @@ public struct SetupAPI: Sendable {
         if let zoomTo { body["beam_deg_max"] = zoomTo }
         if let lumens { body["lumens"] = lumens }
         let r: SaveResult = try await post("api/fixture/lens", body)
+        return r.problems ?? (r.error.map { [$0] } ?? [])
+    }
+
+    /// A model's colour-wheel slots and gobos, each marked favourite or not.
+    public func favorites(key: String) async throws -> Favorites {
+        try await get("api/fixture/favorites", query: ["key": key])
+    }
+
+    /// Marks a model's favourite colours (wheel slot indices) and gobos (gobo numbers), into your copy of it: the
+    /// show prefers them on every fixture of that model. A list given replaces that kind's; nil leaves it as it is.
+    public func saveFavorites(key: String, colors: [Int]?, gobos: [Int]?) async throws -> [String] {
+        var body: [String: Any] = ["key": key]
+        if let colors { body["colors"] = colors }
+        if let gobos { body["gobos"] = gobos }
+        let r: SaveResult = try await post("api/fixture/favorites", body)
         return r.problems ?? (r.error.map { [$0] } ?? [])
     }
 
@@ -608,10 +824,31 @@ public struct FixtureMapping: Decodable, Sendable {
         public var attr: String
         public var role: String          // a Role's role, "hold" (held at value) or "keep" (as converted)
         public var cell: Int             // 0: the whole fixture
+        public var light: Int?           // a party bar's light it belongs to: 1… into `lights`; 0 or nil the whole fixture
         public var value: Int
         public var name: String
         public var ranges: [Range]
         public var id: Int { n }
+
+        /// A laser in an effect light (its name or what it is says so, or the show plays it as one): a setting
+        /// that needs the user's attention (amadeus/engine/party_lasers.py).
+        public var isLaser: Bool {
+            role == "party_laser" || attr.contains("laser") || name.range(of: "laser", options: .caseInsensitive) != nil
+        }
+        /// What the mapper says about it: nil for a channel that isn't a laser; `warn` when it lights.
+        public var laserNote: (text: String, warn: Bool)? {
+            guard isLaser else { return nil }
+            if role == "party_laser" {
+                return ("The show lights this laser in drops and the heaviest moments. A party laser has no scan safety: aim the fixture above the audience’s heads, never into eyes.", true)
+            }
+            if role == "hold" && value > 0 {
+                return ("This laser is on for the whole show, whatever the music. Hold it at 0, or choose Laser so the show lights it in the big moments only.", true)
+            }
+            if role == "hold" {
+                return ("Laser: off. Choose Laser to let the show light it in drops and the heaviest moments.", false)
+            }
+            return nil
+        }
     }
     public var key: String
     public var name: String
@@ -628,9 +865,32 @@ public struct FixtureMapping: Decodable, Sendable {
     public var check: [Answer]
     public var wheel: [Slot]
     public var ring: [Slot]              // the colours of an LED ring or strip round the lens (a ring_color channel)
+    /// Filled from the fixture's manual, read with AI (amadeus/library/manual.py): which file, and which of the
+    /// manual's modes was used. Saved with the mapping: the chart's names and ranges are kept with the fixture.
+    public struct Manual: Decodable, Sendable, Hashable {
+        public struct Mode: Decodable, Sendable, Hashable {
+            public var name: String
+            public var channels: Int
+        }
+        public var file: String
+        public var mode: String
+        public var modes: [Mode]
+    }
+    public var manual: Manual?
+    /// A party bar's lights (a GigBAR: pars, derbies, a strobe, a laser, small moving heads on one address), said
+    /// here or read from its manual: each channel's `light` says which it belongs to. Saved as the fixture's parts
+    /// (amadeus/library/parts.py from_lights): the show plays each as what it is. Empty: it is one light.
+    public struct Light: Codable, Sendable, Hashable {
+        public var name: String
+        public var kind: String          // moving_head, par, effect, strobe, laser (lightKinds)
+        public init(name: String, kind: String) { self.name = name; self.kind = kind }
+    }
+    public var lights: [Light]
+    public var lightKinds: [String: String]
 
     enum CodingKeys: String, CodingKey {
-        case key, name, mode, kind, kinds, roles, channels, plays, mapped, refusal, made, checked, check, wheel, ring
+        case key, name, mode, kind, kinds, roles, channels, plays, mapped, refusal, made, checked, check, wheel, ring, manual
+        case lights, lightKinds = "light_kinds"
     }
 
     public init(from decoder: Decoder) throws {
@@ -650,6 +910,51 @@ public struct FixtureMapping: Decodable, Sendable {
         check = try c.decodeIfPresent([Answer].self, forKey: .check) ?? []
         wheel = try c.decodeIfPresent([Slot].self, forKey: .wheel) ?? []
         ring = try c.decodeIfPresent([Slot].self, forKey: .ring) ?? []
+        manual = try c.decodeIfPresent(Manual.self, forKey: .manual)
+        lights = try c.decodeIfPresent([Light].self, forKey: .lights) ?? []
+        lightKinds = try c.decodeIfPresent([String: String].self, forKey: .lightKinds)
+            ?? ["moving_head": "Moving head", "par": "Par", "effect": "Derby / effect", "strobe": "Strobe", "laser": "Laser"]
+    }
+
+    /// The name a light is shown by in the channels' Light picker.
+    public func lightName(_ k: Int) -> String {
+        guard k >= 1, k <= lights.count else { return "Whole fixture" }
+        let n = lights[k - 1].name.trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "Light \(k)" : n
+    }
+
+    /// A light removed: its channels go to the whole fixture, the later lights move up one.
+    public mutating func removeLight(_ k: Int) {
+        guard k >= 1, k <= lights.count else { return }
+        lights.remove(at: k - 1)
+        for i in channels.indices {
+            let l = channels[i].light ?? 0
+            channels[i].light = l == k ? 0 : l > k ? l - 1 : l
+        }
+    }
+
+    /// What saving sends (POST /api/fixture/map). `checked`: every channel was checked on the fixture; `wheel`,
+    /// `ring`: the colour wheel's or the ring's colours were named. A mapping read from a manual sends the wheel
+    /// and the chart's names and ranges along: the gobos, the prism and the strobe are read from those.
+    public func saveBody(checked: Bool = false, wheel: Bool = false, ring: Bool = false) -> [String: Any] {
+        let chans = channels.map {
+            ["role": $0.role, "cell": $0.cell, "light": $0.light ?? 0, "value": $0.value, "attr": $0.attr] as [String: Any]
+        }
+        var body: [String: Any] = ["key": key, "mode": mode, "kind": kind, "channels": chans, "checked": checked,
+                                   "lights": lights.map { ["name": $0.name, "kind": $0.kind] }]
+        if checked || wheel || manual != nil, channels.contains(where: { $0.role == "color_wheel" }), !self.wheel.isEmpty {
+            body["wheel"] = self.wheel.map { ["name": $0.name, "from": $0.from, "to": $0.to, "rgb": $0.rgb] as [String: Any] }
+        }
+        if checked || ring || manual != nil, channels.contains(where: { $0.role == "ring_color" }), !self.ring.isEmpty {
+            body["ring"] = self.ring.map { ["name": $0.name, "from": $0.from, "to": $0.to, "rgb": $0.rgb] as [String: Any] }
+        }
+        if let manual {
+            body["manual"] = [
+                "file": manual.file,
+                "channels": channels.map { ["name": $0.name, "ranges": $0.ranges.map { [$0.lo, $0.hi, $0.what] as [Any] }] as [String: Any] },
+            ] as [String: Any]
+        }
+        return body
     }
 
     /// The values sent while channel `probe` is checked at `value`: the others hold the light on and the head in
@@ -693,6 +998,46 @@ public struct FixtureMapping: Decodable, Sendable {
 }
 
 /// Where a tested fixture's DMX goes.
+/// A group of lights on a rig: a head group (where they hang, or a hand-made group) or the other lights by kind.
+/// Something the show can be built around: the heads of one model, or a hand-made group.
+public struct MainChoice: Decodable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var label: String
+    public var kind: String
+    public var ids: [String]
+}
+
+public struct LightGroup: Decodable, Sendable, Identifiable, Hashable {
+    public var name: String
+    public var heads: Bool
+    public var ids: [String]
+    public var lead: Bool
+    public var max: Double
+    /// Formed by where the lights stand or what they are (false: grouped by hand), and why, in words.
+    public var auto: Bool
+    public var how: String
+    public var id: String { name }
+
+    public init(name: String, heads: Bool, ids: [String], lead: Bool = false, max: Double = 1, auto: Bool = true,
+                how: String = "") {
+        self.name = name; self.heads = heads; self.ids = ids; self.lead = lead; self.max = max
+        self.auto = auto; self.how = how
+    }
+
+    enum CodingKeys: String, CodingKey { case name, heads, ids, lead, max, auto, how }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        heads = try c.decode(Bool.self, forKey: .heads)
+        ids = try c.decode([String].self, forKey: .ids)
+        lead = try c.decodeIfPresent(Bool.self, forKey: .lead) ?? false
+        max = try c.decodeIfPresent(Double.self, forKey: .max) ?? 1
+        auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? true
+        how = try c.decodeIfPresent(String.self, forKey: .how) ?? ""
+    }
+}
+
 /// One step of the check after hanging (amadeus/rig/hangsheet.py check_steps).
 public struct HangCheckStep: Decodable, Sendable, Identifiable, Hashable {
     public struct Fault: Decodable, Sendable, Hashable {
@@ -719,9 +1064,14 @@ public struct LightTest: Decodable, Sendable {
     public var wireUniverse: Int?       // the Art-Net / sACN universe it goes out as
     public var channels: [Int]          // first and last DMX channel (empty: no start address)
     public var dir: SIMD3<Float>?       // a pointed head: where its beam goes (world, as the feed's)
+    public var pos: SIMD3<Float>?       // a pointed head: where it is (metres, as the feed's)
+    public var stage: SIMD2<Float>?     // the stage's width and height, metres
+    public var order = ""               // a bar's cells lit in colours: which end red should be at, in words
+    public var to: SIMD3<Float>?        // the pan test: where its beam turns to from `dir`, and back
+    public var side = ""                // the pan test: that turn is to the audience's "left" or "right" ("": none)
 
     enum CodingKeys: String, CodingKey {
-        case on, seconds, output, universe, wireUniverse = "wire_universe", channels, dir
+        case on, seconds, output, universe, wireUniverse = "wire_universe", channels, dir, pos, stage, order, to, side
     }
 
     public init(from decoder: Decoder) throws {
@@ -733,6 +1083,11 @@ public struct LightTest: Decodable, Sendable {
         wireUniverse = try c.decodeIfPresent(Int.self, forKey: .wireUniverse)
         channels = try c.decodeIfPresent([Int].self, forKey: .channels) ?? []  // null: a fixture without an address
         dir = try c.decodeIfPresent([Float].self, forKey: .dir).flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
+        pos = try c.decodeIfPresent([Float].self, forKey: .pos).flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
+        stage = try c.decodeIfPresent([Float].self, forKey: .stage).flatMap { $0.count >= 2 ? SIMD2($0[0], $0[1]) : nil }
+        order = try c.decodeIfPresent(String.self, forKey: .order) ?? ""
+        to = try c.decodeIfPresent([Float].self, forKey: .to).flatMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
+        side = try c.decodeIfPresent(String.self, forKey: .side) ?? ""
     }
 
     /// "universe 1, channels 43–50 · Art-Net → 192.168.2.18:6454 (universe 1 on the wire)"

@@ -19,13 +19,13 @@ public static class Symbols
         ["exclamationmark.shield"] = "", ["xmark.octagon.fill"] = "",
         // modes and the toolbar
         ["cube.transparent"] = "", ["light.beacon.max"] = "", ["square.stack.3d.up"] = "",
-        ["square.stack.3d.up.slash"] = "", ["list.bullet.rectangle"] = "", ["sparkles"] = "",
+        ["square.stack.3d.up.slash"] = "", ["list.bullet.rectangle"] = "", ["sparkles"] = "", ["flame"] = "\uE945",
         ["play.fill"] = "", ["stop.fill"] = "", ["pause.fill"] = "", ["sidebar.trailing"] = "",
         ["laptopcomputer"] = "", ["laptopcomputer.and.arrow.down"] = "", ["music.note"] = "",
         ["music.note.list"] = "", ["music.quarternote.3"] = "", ["music.mic"] = "",
         ["sun.max"] = "", ["sun.max.trianglebadge.exclamationmark.fill"] = "",
         ["cable.connector"] = "", ["cable.connector.slash"] = "", ["shippingbox"] = "", ["shippingbox.fill"] = "",
-        ["link.circle.fill"] = "",
+        ["link.circle.fill"] = "", ["link"] = "\uE71B", ["link.badge.plus"] = "\uE71B", ["square.on.square.dashed"] = "\uE8C8",
         // common actions
         ["plus"] = "", ["plus.circle"] = "\uECC8", ["minus"] = "", ["minus.circle"] = "", ["minus.circle.fill"] = "",
         ["checkmark"] = "", ["checkmark.circle"] = "", ["checkmark.circle.fill"] = "", ["checkmark.seal.fill"] = "",
@@ -36,7 +36,7 @@ public static class Symbols
         ["plus.square.on.square"] = "", ["arrow.counterclockwise"] = "", ["arrow.triangle.2.circlepath"] = "",
         ["arrow.down.circle"] = "", ["arrow.up.circle"] = "", ["arrow.down.to.line"] = "", ["arrow.up.to.line"] = "",
         ["arrow.right"] = "", ["arrow.up.right"] = "", ["arrow.down.right"] = "", ["arrow.left.and.right"] = "",
-        ["arrow.left"] = "\uE72B", ["arrow.uturn.down"] = "\uE7A7",
+        ["arrow.left"] = "\uE72B", ["arrow.uturn.down"] = "\uE7A7", ["arrow.left.arrow.right"] = "\uE8AB", ["scope"] = "\uE81D",
         ["arrow.up.and.down.and.arrow.left.and.right"] = "", ["rotate.right"] = "",
         ["chevron.down"] = "", ["chevron.left"] = "", ["chevron.right"] = "",
         ["pin.fill"] = "", ["cursorarrow"] = "", ["hand.draw"] = "", ["hand.raised.fill"] = "",
@@ -45,15 +45,15 @@ public static class Symbols
         ["puzzlepiece.extension"] = "", ["puzzlepiece.extension.fill"] = "",
         // the show
         ["bolt.fill"] = "", ["lightbulb.fill"] = "", ["lightbulb.max"] = "", ["light.strip.2"] = "",
-        ["light.panel"] = "", ["light.recessed"] = "", ["cloud.fog"] = "", ["cloud.fog.fill"] = "", ["timer"] = "", ["repeat"] = "", ["moon.stars"] = "",
+        ["rectangle.split.3x1"] = "\uE8A9", ["light.panel"] = "", ["light.recessed"] = "", ["cloud.fog"] = "", ["cloud.fog.fill"] = "", ["timer"] = "", ["metronome"] = "\uE916", ["externaldrive.badge.checkmark"] = "\uE74E", ["repeat"] = "", ["moon.stars"] = "",
         ["moon.zzz"] = "", ["person.2"] = "", ["person.3"] = "", ["person.3.fill"] = "",
-        ["person.3.sequence"] = "", ["figure.dance"] = "", ["figure.run"] = "", ["figure.walk.motion"] = "",
+        ["person.3.sequence"] = "", ["figure.dance"] = "", ["figure.run"] = "", ["figure.walk.motion"] = "", ["video"] = "", ["figure.walk"] = "",
         ["film.stack"] = "", ["chart.bar"] = "", ["building.2"] = "", ["building.columns"] = "",
         ["square.grid.2x2"] = "", ["square.grid.3x3"] = "", ["squareshape.split.3x3"] = "",
         ["square.3.layers.3d.down.right"] = "", ["rectangle.stack"] = "", ["rectangle.dashed"] = "",
-        ["square.dashed"] = "", ["rectangle.portrait"] = "", ["rectangle.slash"] = "",
+        ["square.dashed"] = "", ["rectangle.portrait"] = "", ["rectangle.slash"] = "", ["square.grid.3x2"] = "\uF0E2", ["rectangle.on.rectangle"] = "\uE8A7",
         ["circle.dashed"] = "", ["circle.dotted"] = "", ["circle.fill"] = "", ["largecircle.fill.circle"] = "",
-        ["circle.hexagongrid"] = "", ["line.diagonal"] = "", ["thermometer.medium"] = "", ["id.1"] = "",
+        ["triangle"] = "\uEDDB", ["barcode"] = "\uE8EF", ["mountain.2"] = "\uE9D2", ["pawprint"] = "\uE7FC", ["circle.circle"] = "\uECCB", ["circle.hexagongrid"] = "", ["line.diagonal"] = "", ["thermometer.medium"] = "", ["id.1"] = "",
         ["id.2"] = "",
         // the show page (knobs, genres, camera presets, LED wall)
         ["tv"] = "\uE7F4", ["paintpalette"] = "\uE790", ["bolt"] = "\uE945", ["cloud"] = "\uE753", ["guitars"] = "\uE8D6",
@@ -61,7 +61,11 @@ public static class Symbols
         // the Set page, the wizard
         ["rays"] = "\uE945", ["lightbulb"] = "\uEA80",
         // the rig editor
-        ["lamp.floor"] = "\uEA80", ["square"] = "\uE739",
+        ["lamp.floor"] = "\uEA80", ["capsule.portrait"] = "", ["square"] = "\uE739", ["star.circle"] = "\uE734", ["star.circle.fill"] = "\uE735",
+        // the groups panel
+        ["star"] = "\uE734", ["star.fill"] = "\uE735", ["square.3.layers.3d"] = "\uE81E",
+        // the rig editor's group table
+        ["plus.rectangle.on.rectangle"] = "\uE8C8", ["ellipsis.circle"] = "\uE712",
     };
 
     public static string Glyph(string symbol) =>

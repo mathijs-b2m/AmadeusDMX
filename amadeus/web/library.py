@@ -97,18 +97,59 @@ def get_mapping(req):
 
 
 def save_mapping(req):
-    """{"key", "mode", "kind", "channels": [{"role", "cell", "value"}]}, optionally "wheel" and "ring" (the colour
-    wheel's and the ring's named colours) and "checked": save a hand mapping (nothing saved if there are problems)."""
+    """{"key", "mode", "kind", "channels": [{"role", "cell", "light", "value"}]}, optionally "wheel" and "ring" (the
+    colour wheel's and the ring's named colours), "checked", "manual" ({"file", "channels": [{"name", "ranges"}]}:
+    the chart came from the fixture's manual, kept with it) and "lights" ([{"name", "kind"}]: a party bar's lights,
+    each channel's "light" saying which): save a hand mapping (nothing saved if there are problems)."""
     from amadeus.library import mapper
 
     b = req.body()
     checked = bool(b.get("checked"))
     problems = mapper.apply(
-        b["key"], b["mode"], b.get("kind", "par"), list(b.get("channels", [])), b.get("wheel"), checked, b.get("ring")
-    )
+        b["key"], b["mode"], b.get("kind", "par"), list(b.get("channels", [])), b.get("wheel"), checked, b.get("ring"),
+        b.get("manual") or None, b.get("lights"),
+    )  # fmt: skip
     if not problems:
         event(f"{req.client} mapped {b['key']} {b['mode']} by hand{' (checked on the fixture)' if checked else ''}")
     return {"saved": not problems, "problems": problems}
+
+
+def read_manual(req):
+    """{"name", "data": base64 of the manual: a PDF, or a picture of its DMX chart (PNG, JPEG, WebP, GIF)}, or
+    "files": [{"name", "data"}] for several, and {"key", "mode"}: the mapper's view of that mode filled from
+    the manual's DMX chart, read with AI (your own OpenAI key), with "manual": {"file", "mode" (the manual's mode
+    used), "modes"}; nothing is saved. Without "key": a new fixture made from it ("channels": how many, else the
+    manual's largest mode; "manufacturer", "model" to name it): {"key", "mode", "manual"} or {"problems"}."""
+    import base64
+    import binascii
+
+    from amadeus import aikey
+    from amadeus.library import manual
+
+    b = req.body()
+    sent = b.get("files") or [{"name": b.get("name"), "data": b.get("data")}]
+    name = ", ".join(str(f.get("name") or "manual") for f in sent)[:120]
+    try:
+        answer = manual.read([(str(f.get("name") or "manual"), base64.b64decode(f.get("data") or "")) for f in sent])
+    except (ValueError, binascii.Error) as e:
+        return {"error": str(e)}, 400
+    except Exception as e:  # noqa: BLE001 - OpenAI's refusal is the app's warning, anything else is shown
+        aikey.note(e)
+        return {"error": aikey.classify(e) or f"The manual couldn't be read ({e.__class__.__name__}: {e})"}, 502
+    if not b.get("key"):
+        r = manual.create(answer, int(b.get("channels") or 0), name, str(b.get("manufacturer") or ""),
+                          str(b.get("model") or ""))  # fmt: skip
+        if "key" in r:
+            event(f"{req.client} made {r['key']} ({r['mode']}) from the manual {name}")
+        return r
+    try:
+        r = manual.mapping(b["key"], b["mode"], answer, name)
+    except SystemExit as e:  # an unknown fixture or mode
+        return {"error": str(e)}, 400
+    if "error" in r:
+        return r, 422
+    event(f"{req.client} read {name} for {b['key']} {b['mode']}: the manual's mode {r['manual']['mode']}")
+    return r
 
 
 def save_lens(req):
@@ -122,6 +163,35 @@ def save_lens(req):
         event(
             f"{req.client} set the lens of {b['key']}: {b['beam_deg']}° (zoom to {b.get('beam_deg_max')}), {lumens} lm"
         )
+    return {"saved": not problems, "problems": problems}
+
+
+def get_favorites(req):
+    """A model's colour-wheel slots and gobos, each marked favourite or not (library/favorites.py)."""
+    from amadeus.library import favorites
+
+    try:
+        return favorites.describe(req.query["key"])
+    except SystemExit as e:  # an unknown fixture
+        return {"error": str(e)}, 400
+
+
+def save_favorites(req):
+    """{"key", "colors"?: [slot index], "gobos"?: [gobo number]}: a model's favourites (a list given replaces that
+    kind's; empty clears it), saved into your copy of its definition: the show prefers them on every fixture of
+    that model."""
+    b = req.body()
+    problems: list[str] = []
+    try:
+        for kind, field in (("color", "colors"), ("gobo", "gobos")):
+            if field in b:
+                problems += fxlib.set_favorites(b["key"], kind, [int(v) for v in b[field] or []])
+    except SystemExit as e:
+        return {"error": str(e)}, 400
+    except (TypeError, ValueError):
+        return {"error": "Favourites are slot and gobo numbers"}, 400
+    if not problems:
+        event(f"{req.client} marked favourites of {b['key']}: colours {b.get('colors')}, gobos {b.get('gobos')}")
     return {"saved": not problems, "problems": problems}
 
 
@@ -187,6 +257,7 @@ GET = {
     "/api/fixture/map": get_mapping,
     "/api/label/engines": label_engines,
     "/api/fixture/templates": fixture_templates,
+    "/api/fixture/favorites": get_favorites,
 }
 POST = {
     "/api/catalog/add": add_to_library,
@@ -195,6 +266,8 @@ POST = {
     "/api/rig/add": add_to_rig,
     "/api/label": identify_label,
     "/api/fixture/map": save_mapping,
+    "/api/fixture/manual": read_manual,
     "/api/fixture/new": new_fixture,
     "/api/fixture/lens": save_lens,
+    "/api/fixture/favorites": save_favorites,
 }

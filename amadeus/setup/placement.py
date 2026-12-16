@@ -60,7 +60,7 @@ def _states(rig: dict, batch: int):
     from amadeus.engine.state import State
     from amadeus.rig.loader import load_rig_dict
 
-    full = load_rig_dict(rig)
+    full = load_rig_dict(rig, parts=False)  # (its colours are the set fixtures')
     st = geometry.stage(full)
     camera = (st["width_m"] / 2, 3.0)  # somewhere in the audience, centre
     colour = {a["fixture"]: a for a in assignments(rig)}

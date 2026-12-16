@@ -31,6 +31,7 @@ For VirtualDJ: see [Live in VirtualDJ](#live-in-virtualdj).
 | Command | What it does |
 |---|---|
 | `amadeus play TRACK [--dmx [IP]] [--mute] [--start SEC] [--tempo half\|double] [--director …] [--style GENRE]` | Play a track with lights and visualiser (audio-clocked). Blackout on Ctrl+C |
+| `amadeus timecode TRACK [--set NAME] [--rig NAME] [--rebuild] [--bake]` | Write a timecode show for the track on the set and rig, ahead of time, and save it in `config/shows/`; `--bake` also renders every frame's DMX. `play --director timecode` plays it ([timecode.md](timecode.md)) |
 | `amadeus live [--dmx [IP]] [--director …] [--remote dj:NAME --code NNNN]` | Follow a VirtualDJ mix via the AmadeusLink plugin, on this computer or on a DJ laptop (Amadeus Link) |
 | `amadeus setup` | Web setup page only (no show) |
 | `amadeus genre TRACK [GENRE\|auto]` | A track's genre (one word) and where it came from; set your own, or back to automatic |
@@ -144,7 +145,9 @@ The **setup page** (`/setup.html`) edits the active set on the active rig: pick 
 
 ## Fixture library (`fixtures/<manufacturer>/<model>.json`)
 
-Every DMX mode from the manual, safe defaults for channels the engine doesn't drive (shutter open, prism off, no programs, strobe channel never driven), plus:
+Every DMX mode from the manual, safe defaults for channels the engine doesn't drive (shutter open, prism off, no programs), plus:
+
+- **`strobe_range`, `strobe_hz`:** on a shutter or strobe channel, its steady strobe: the values from slowest to fastest, and their speeds when the manual gives them. The engine strobes the fixture on this channel.
 
 - **`motion`:** speed and acceleration per axis (measure with `amadeus motion`).
 - **`beam_fx`:** DMX values per beam effect, including rotation ranges.
@@ -165,3 +168,5 @@ Included: **beamZ Fuze75B Beam** (12ch/10ch, measured motion, named gobos and co
 6. First show with `safety.master` at about 0.5.
 
 Discovery also lists RDM fixtures and can re-address them over RDM (`--readdress`), but most budget fixtures (including the Fuze75 and ComPar) don't speak RDM, so patch them by hand. `amadeus simnode` simulates a node with RDM fixtures for testing without hardware.
+
+**Why did that light do that?** The DMX trace writes down every value that goes out, as it changes: the time (to the millisecond), the set's universe and channel, the fixture and its channel (`14:03:07.412  U1.017  mh1  pan  127 → 131`). In the apps: the Engine page → **Trace DMX**, then *DMX Trace* to watch it and filter on a fixture or a channel; it can be switched while a show runs. By hand: make the file `.cache/dmx-trace` (remove it to stop) and read `.cache/dmx-trace.log`. It covers everything that sends: a show, Identify, Check Channels. A light that holds still writes nothing; the file starts over at 32 MB (the lines before stay in `dmx-trace.log.1`).

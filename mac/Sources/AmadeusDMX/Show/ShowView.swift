@@ -2,6 +2,25 @@
 import AmadeusKit
 import SwiftUI
 
+/// OpenAI refuses the key: the show goes on with the rules, so it has to be said.
+struct AIKeyBanner: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
+    var text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label(text, systemImage: "key.slash").font(.callout).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Open Settings…") { model.settingsTab = "director"; openSettings() }
+                .help("Settings ▸ Director: enter a new OpenAI API key")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.regularMaterial, in: .rect(cornerRadius: 10))
+    }
+}
+
 struct ShowView: View {
     @Environment(AppModel.self) private var model
     @ObservedObject var stage: StageController
@@ -22,7 +41,21 @@ struct ShowView: View {
                                        description: Text("Create a set to see the rig here."))
             }
 
+            if !model.cleanStage { cards }
+        }
+        // beside the inspector this is a hosting view of its own: its minimum size, asked after every frame the
+        // feed changes, would measure the stage and every card each time (the night card opened at a crawl)
+        .minSizeWithoutMeasuring(width: 480, height: 400)
+        .inspector(isPresented: Binding(get: { model.showInspector && !model.cleanStage }, set: { model.showInspector = $0 })) {
+            DirectorInspector()
+                .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+        }
+    }
+
+    /// The glass cards over the stage (none on a Clean Stage).
+    private var cards: some View {
             VStack(spacing: 12) {
+                if let warning = model.aiKeyWarning { AIKeyBanner(text: warning) }
                 HStack(alignment: .top, spacing: 12) {
                     NowPlayingCard()
                     Spacer(minLength: 12)
@@ -33,6 +66,7 @@ struct ShowView: View {
                         DecksCard()
                     }
                 }
+                .layoutPriority(1)   // the cards take the room before the spacer: a tall night card scrolls in it
                 Spacer()
                 HStack(alignment: .bottom, spacing: 12) {
                     if let h = model.feed.hello, model.feed.state == .connected {
@@ -44,10 +78,5 @@ struct ShowView: View {
                 }
             }
             .padding(16)
-        }
-        .inspector(isPresented: $model.showInspector) {
-            DirectorInspector()
-                .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
-        }
     }
 }

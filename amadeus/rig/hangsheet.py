@@ -66,7 +66,7 @@ def facing(f: dict, defn: dict, truss: dict | None) -> str:
     if fxlib.is_moving(defn):
         return f"base front towards {toward(*_front(f))}"
     stat = "smoke" if kind == "smoke" else role(defn)
-    az, el = f.get("aim") or geometry.STATIC_AIM.get(stat, (0.0, 80.0))
+    az, el = geometry.static_aim(f, stat)
     if el >= 85:
         return "points straight up"
     if el <= -85:
@@ -292,7 +292,14 @@ def _plan_svg(merged: dict, lay: dict) -> str:
             lx, ly = cx, cy - 0.15 * s - 30
         else:
             (ax, ay), (bx, by) = P(*T.point(t, -t["length_m"] / 2)[:2]), P(*T.point(t, t["length_m"] / 2)[:2])
-            out.append(f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" class="truss"/>')
+            if T.is_case(t):  # a box seen from above
+                r, h, L2 = math.radians(t.get("rot_deg", 0.0)), T.case_depth(t) / 2, t["length_m"] / 2
+                nx, ny = -math.sin(r) * h, math.cos(r) * h
+                ends = [T.point(t, e * L2)[:2] for e in (-1, 1, 1, -1)]
+                pts4 = [P(x + k * nx, y + k * ny) for (x, y), k in zip(ends, (1, 1, -1, -1))]
+                out.append('<polygon points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts4) + '" class="tower"/>')
+            else:
+                out.append(f'<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" class="truss"/>')
             # at one end, alternating, so trusses above each other (at other heights) keep readable names
             left = (ax < bx) == (k % 2 == 0)
             lx, ly = (min(ax, bx) + 2, ay if ax < bx else by) if left else (max(ax, bx) - 2, by if ax < bx else ay)
@@ -483,6 +490,26 @@ svg.tower-svg .dim { text-anchor: start; }
 """
 
 
+def screen_text(merged: dict) -> str | None:
+    """The LED wall for the crew: where it stands, its pixels and panels, how the processor maps it. None: no wall."""
+    s = merged.get("screen")
+    if not s:
+        return None
+    wall = T.screen_wall(merged.get("trusses", []))
+    where = f"on the front of {wall['id']}" if wall else "behind the DJ"
+    px = T.screen_pixels(merged)
+    if not px:
+        return f"LED wall {where}. Its pixels aren't in the rig: add them (the wall's shape and the test card follow)."
+    out = f"LED wall {where}: {px[0]} × {px[1]} pixels"
+    panel = s.get("panel_px") if isinstance(s, dict) else None
+    if isinstance(panel, int | float) and panel > 0:
+        out += f", {math.ceil(px[0] / panel)} × {math.ceil(px[1] / panel)} panels of {int(panel)} px"
+    return (
+        out + ". Map it in the LED processor pixel for pixel from where the LED Wall Output puts it (the top left "
+        "of the input unless set otherwise), then check it with the output's test card."
+    )
+
+
 def html(merged: dict, set_name: str = "", rig_name: str = "") -> str:
     """The printable hang sheet: one HTML file (print it, or save it as PDF from the browser)."""
     lay = layout(merged)
@@ -511,6 +538,8 @@ def html(merged: dict, set_name: str = "", rig_name: str = "") -> str:
             f"({_e(', '.join(r['id'] for r in lay['waiting']))}): place them in the rig editor first.</p>"
         )
     p.append(f"<p class='legend'>{legend}</p>{_plan_svg(merged, lay)}</section>")
+    if wall := screen_text(merged):
+        p.append(f"<section><h2>LED wall</h2><p class='sub'>{_e(wall)}</p></section>")
     for st in lay["structures"]:
         if not st["fixtures"]:
             continue
@@ -521,6 +550,11 @@ def html(merged: dict, set_name: str = "", rig_name: str = "") -> str:
             what = (f"scaffold {t['length_m']:.1f} m wide and {t['z_m']:.1f} m high, {T.scaffold_bays(t)} bays, "
                     f"{T.scaffold_lifts(t)} lifts, {abs(t['y_m']):.1f} m "
                     + ("upstage of" if t["y_m"] < 0 else "in front of") + " the stage edge")  # fmt: skip
+        elif T.is_case(t):
+            what = (
+                f"flight case {t['length_m']:.1f} × {T.case_depth(t):.1f} m, its lid at {t['z_m']:.2f} m, "
+                f"{abs(t['y_m']):.1f} m " + ("upstage of" if t["y_m"] < 0 else "in front of") + " the stage edge"
+            )
         elif T.is_carre(t):
             w, d = T.carre_size(t)
             what = f"carré {w:.1f} × {d:.1f} m on four legs, the frame at {t['z_m']:.1f} m"
@@ -535,6 +569,7 @@ def html(merged: dict, set_name: str = "", rig_name: str = "") -> str:
             trim = (f"{t['z_m'] - deck:.1f} m above the stage ({t['z_m']:.1f} m above the hall floor)"
                     if deck > 0 and t["y_m"] < 0 else f"{t['z_m']:.1f} m")  # fmt: skip
             noun = {"bridge": "light bridge", "tbar": "T-bar stand"}.get(t.get("type", "")) if T.is_stand(t) else None
+            noun = f"{noun} with deco truss" if T.is_deco(t) else noun
             what = f"{noun or 'truss'} {t['length_m']:.1f} m long, at {trim}, {abs(t['y_m']):.1f} m " + (
                 "upstage of" if t["y_m"] < 0 else "in front of") + " the stage edge"  # fmt: skip
         p.append(f"<section><h2>{_e(st['id'])}</h2><p class='sub'>{_e(what)} · {_e(_load(st))}</p>")
@@ -630,6 +665,43 @@ def check_aim(fx: dict, defn: dict) -> tuple[float, float]:
     return geometry.to_dmx(fx, defn, phi, theta)
 
 
+PAN_SWEEP_DEG = 60.0  # how far the calibration's pan test turns a head from straight out
+
+
+def pan_sweep(fx: dict, defn: dict) -> tuple[tuple[float, float], tuple[float, float], str]:
+    """The calibration's pan test: the front pose (front_aim), and from there its pan alone turned PAN_SWEEP_DEG
+    towards the audience's left (stage right, +x), or their right when the motor has no room that way. Returns the
+    two poses (pan and tilt, 0..1, as DMX) and "left" or "right", as the audience sees it ("" with no room either
+    way). A head that pans the other way round goes the other way: straight out alone can't tell (on a head turned
+    a quarter, a mirrored pan looks like one turned round there)."""
+    phi, theta = geometry.ik(fx, defn, front_dir(fx), None)
+    P, _, ph, _ = geometry._ranges(fx, defn)
+    lo, hi = (-(P - ph), ph) if fx.get("pan_invert") else (-ph, P - ph)
+    a = geometry.to_dmx(fx, defn, phi, theta)
+    if P and geometry.mount_roll(fx) is None:  # (on a truss's face its pan isn't left and right)
+        for step, side in ((PAN_SWEEP_DEG, "left"), (-PAN_SWEEP_DEG, "right")):
+            if lo - 1e-6 <= phi + step <= hi + 1e-6:
+                return a, geometry.to_dmx(fx, defn, phi + step, theta), side
+    return a, a, ""
+
+
+def flip_pan(fx: dict, defn: dict) -> dict:
+    """The calibration for a head that pans the other way round than its calibration says, keeping what the front
+    pose already showed right: pan_invert the other way, and its pan home moved so the very same DMX still points
+    straight out (the head isn't moved on the rig, only told which way it turns). {} when the pan has no room."""
+    P, _, ph, _ = geometry._ranges(fx, defn)
+    if not P:
+        return {}
+    p0, _ = front_aim(fx, defn)
+    # front: s·(p0·P − ph) − rot; flipped: −s·(p0·P − ph') − rot; the same mod 360 → ph' = 2·p0·P − ph + 360k
+    base = 2 * p0 * P - ph
+    homes = [base + 360.0 * k for k in range(-4, 5) if -1e-6 <= base + 360.0 * k <= P + 1e-6]
+    if not homes:
+        return {}
+    home = min(homes, key=lambda h: abs(h - P / 2))
+    return {"pan_invert": not fx.get("pan_invert", False), "pan_home_deg": round(min(max(home, 0.0), P), 1)}
+
+
 def beam_words(d) -> str:
     return f"{'up' if d[2] > 0 else 'down'} towards {toward(float(d[0]), float(d[1]))}"
 
@@ -708,8 +780,10 @@ def fix_front(fx: dict, defn: dict, seen: str) -> dict:
 def fix(fx: dict, defn: dict, what: str) -> dict:
     """The calibration that puts a head right that the check found "mirrored" (its pan the other way), "turned"
     (turned round, or its tilt the wrong way) or "both". Returns the set's fields to change on the fixture."""
+    if what == "pan":  # the calibration's pan test: it turned the other way (straight out stays as it was)
+        return flip_pan(fx, defn)
     if what not in FIXES:
-        raise ValueError(f"fix: one of {', '.join(FIXES)}")
+        raise ValueError(f"fix: one of {', '.join(FIXES)}, pan")
     P, _, ph, _ = geometry._ranges(fx, defn)
     out: dict = {}
     if what in ("mirrored", "both") and P:
@@ -720,3 +794,32 @@ def fix(fx: dict, defn: dict, what: str) -> dict:
         else:  # not enough pan for that (or a moving bar): tilt the other way gives the same beam
             out["tilt_invert"] = not fx.get("tilt_invert", False)
     return out
+
+
+ORDER_COLORS = (
+    ("red", (1.0, 0.0, 0.0)),
+    ("green", (0.0, 1.0, 0.0)),
+    ("blue", (0.0, 0.0, 1.0)),
+    ("white", (1.0, 1.0, 1.0)),
+)
+
+
+def cell_order(rig: dict, fx: dict) -> tuple[dict[str, tuple[float, float, float]], str]:
+    """A bar's cells in colours of their own, red at one end, then green, blue, white (and round again), along the
+    bar as it is placed: the calibration sees whether the real one runs the same way or is reversed (`reverse`).
+    Returns {element id: rgb} and what to see, in crew words (a loaded rig: its `elements`). Across the stage it
+    starts at stage left (x = 0), the right end as the audience sees it; a bar running up and down the stage at its
+    upstage end."""
+    els = [e for e in rig["elements"] if e["fixture"] == fx["id"]]
+    if len(els) < 2:
+        return {}, ""
+    r = math.radians(fx.get("rot_deg", 0.0))
+    across = abs(math.cos(r)) >= abs(math.sin(r))
+    # the cells' place along the bar: offset_m turned by rot_deg (geometry.position)
+    turn = math.cos(r) if across else math.sin(r)
+    order = sorted(els, key=lambda e: e.get("offset_m", 0.0) * turn)
+    colors = {e["id"]: ORDER_COLORS[i % 4][1] for i, e in enumerate(order)}
+    names = ", ".join(ORDER_COLORS[i % 4][0] for i in range(1, min(len(order), 4)))
+    start = "stage left (your right, facing the stage)" if across else "the back of the stage"
+    other = "stage right" if across else "the audience"
+    return colors, f"Red at {start}, then {names}{', …' if len(order) > 4 else ''} towards {other}."

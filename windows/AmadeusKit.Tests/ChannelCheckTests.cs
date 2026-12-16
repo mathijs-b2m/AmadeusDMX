@@ -56,6 +56,23 @@ public class ChannelCheckTests
     }
 
     [Fact]
+    public void AMappingReadFromAManualSavesItsChartAndWheel()
+    {
+        var m = Mapping();
+        Assert.Null(m.Manual);
+        Assert.False(SetupAPI.MappingBody(m, false, false).ContainsKey("manual"));
+        var read = m with { Manual = new("mini.pdf", "9 channel", [new("9 channel", 9), new("11 channel", 11)]) };
+        var body = SetupAPI.MappingBody(read, false, false);
+        Assert.True(body.ContainsKey("wheel"));   // the manual's colours go along, unasked
+        var json = System.Text.Json.JsonSerializer.Serialize(body["manual"]);
+        Assert.Contains("\"file\":\"mini.pdf\"", json);
+        Assert.Equal(m.Channels.Count, System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("channels").GetArrayLength());
+        var decoded = J.DecodeOrThrow(J.Utf8("""{"file":"a.pdf","mode":"13CH","modes":[{"name":"13CH","channels":13}]}"""),
+                                      FixtureMapping.ManualSource.From);
+        Assert.Equal(("a.pdf", "13CH", 13), (decoded.File, decoded.Mode, decoded.Modes[0].Channels));
+    }
+
+    [Fact]
     public void NamedColoursAreSavedWithoutTheCheck()
     {
         var m = Mapping();
@@ -132,5 +149,26 @@ public class ChannelCheckTests
         Assert.False(D(""","made":{"checked":true}""").NeedsCheck);
         Assert.False(D("").NeedsCheck);
         Assert.False(D(""","made":true""").NeedsCheck);
+    }
+
+    [Fact]
+    public void APartyBarsLightsGoWithItsChannels()
+    {
+        var m = new MapperModel { Mapping = Mapping() };
+        Assert.Empty(m.Mapping!.Lights);
+        Assert.All(m.Mapping.Channels, c => Assert.Equal(0, c.Light));
+        m.SplitIntoLights();
+        m.AddLight();
+        m.SetLightPart(1, l => l with { Name = "Head", Kind = "moving_head" });
+        m.SetLight(0, 1); m.SetLight(1, 1); m.SetLight(4, 3);
+        Assert.Equal(("Head", "Light 3"), (m.Mapping!.LightName(1), m.Mapping.LightName(3)));
+        var json = System.Text.Json.JsonSerializer.Serialize(SetupAPI.MappingBody(m.Mapping, false, false));
+        Assert.Contains("\"lights\":[{\"name\":\"Head\",\"kind\":\"moving_head\"}", json);
+        Assert.Contains("\"light\":3", json);
+        m.RemoveLight(2);   // the later light moves up one
+        Assert.Equal([1, 1, 0, 0, 2], m.Mapping!.Channels.Select(c => c.Light));
+        m.OneLight();
+        Assert.Empty(m.Mapping!.Lights);
+        Assert.All(m.Mapping.Channels, c => Assert.Equal(0, c.Light));
     }
 }

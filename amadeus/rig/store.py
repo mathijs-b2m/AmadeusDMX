@@ -36,13 +36,18 @@ EXAMPLES_BEFORE_RECORD = {"showcase", "concert", "concert60", "encore60", "fuze2
 FIRST = "showcase"  # what a fresh checkout starts with
 
 # what belongs to the rig (the venue) rather than the set (the gear)
-RIG_KEYS = ("stage", "trusses", "zones", "screen")
+RIG_KEYS = ("stage", "trusses", "zones", "screen", "groups", "main_character")  # (rig/group_settings.py)
+KEPT_KEYS = (
+    "groups",
+    "main_character",
+)  # set in their own place (the group panel, the picker): a save that doesn't send them keeps them
 # a fixture's fields that say where it is on a rig (everything else is the gear: model, patch, calibration)
 PLACEMENT_KEYS = (
     "x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side", "mount_roll_deg",
-    "reverse", "width", "group",
+    "reverse", "width", "group", "bar_aim",
 )  # fmt: skip
 UNPLACED = "_unplaced"  # a fixture not mounted on this rig yet: the waiting spot it was given
+LOADED = "_loaded"  # on a combined dict a client read (get_rig): when, in ns; saving it back says how old it is
 
 
 # names Windows keeps for devices: no file may be called that, whatever its extension
@@ -90,8 +95,14 @@ class _Kind:
         p = self.path(name)
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
-    def save(self, name: str, doc: dict) -> Path:
+    def save(self, name: str, doc: dict, spread: bool = True, loaded: int | None = None) -> Path:
+        """`spread`: a set's linked fixtures carry the change into the other sets they are in (rig.links);
+        `loaded`: when the client read the set (`LOADED`), so its old copy of a spread change doesn't undo it."""
         self.folder.mkdir(parents=True, exist_ok=True)
+        if spread and self.noun == "set":
+            from amadeus.rig import links
+
+            links.spread(safe_name(name), doc, loaded)
         p = self.path(safe_name(name))
         p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         return p
@@ -133,6 +144,11 @@ def compose(set_doc: dict, rig_doc: dict, set_name: str) -> dict:
         for k in PLACEMENT_KEYS:
             f.pop(k, None)
         f.update(copy.deepcopy(places.get(f["id"], {})))
+        if f.get("mode") and f.get("fixture"):  # a GigBAR set up as DDF sub-devices: its one real mode now
+            from amadeus.library import fixtures as fxlib
+
+            if (d := fxlib.library().get(f["fixture"])) is not None:
+                f["mode"] = fxlib.joined_mode(d, f["mode"])
     deck = float(out.get("stage", {}).get("deck_m", 0.0) or 0.0)
     for f, spot in zip(waiting, waiting_row(len(waiting), deck)):
         f.update(spot)
@@ -177,7 +193,7 @@ def split(merged: dict, set_name: str, rig_doc: dict) -> tuple[dict, dict]:
     for k in RIG_KEYS:
         if k in merged:
             rig[k] = copy.deepcopy(merged[k])
-        else:
+        elif k not in KEPT_KEYS:
             rig.pop(k, None)
     places = {}
     for f in fixtures:
@@ -221,8 +237,16 @@ class Selection:
         if self.file:
             self.file.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
             return
-        set_doc, rig_doc = split(merged, self.set, rigs.load(self.rig))
-        sets.save(self.set, set_doc)
+        from amadeus.rig import links
+
+        loaded = merged.get(LOADED)
+        old_places = copy.deepcopy(rigs.load(self.rig).get("placements", {}).get(self.set, {}))
+        set_doc, _ = split(merged, self.set, {})
+        sets.save(self.set, set_doc, loaded=loaded)  # first: a rename it spreads moves other sets' places here too
+        set_doc = sets.load(self.set)
+        _, rig_doc = split(merged, self.set, rigs.load(self.rig))
+        links.keep_fresh_places(self.rig, self.set, set_doc, rig_doc, old_places, loaded)
+        links.share_placements(rig_doc, self.set, set_doc, old_places, self.rig)
         rigs.save(self.rig, rig_doc)
 
     def mtime(self) -> float:
@@ -271,6 +295,7 @@ def set_info() -> list[dict]:
                 "artnet": doc.get("artnet", {}).get("ip"),
                 "output": outputs.describe(doc),
                 "description": doc.get("description", ""),
+                "linked": sum(1 for f in doc.get("fixtures", []) if f.get("link")),
             }
         )
     return out

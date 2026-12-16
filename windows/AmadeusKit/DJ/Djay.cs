@@ -8,6 +8,8 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 
+using static AmadeusKit.Strings;
+
 namespace AmadeusKit.DJ;
 
 /// djay's labels for its deck controls: VoiceOver's on macOS, Narrator's (UI Automation names) on Windows. The
@@ -16,6 +18,7 @@ public static class DjayLabels
 {
     public const string Decks = "Decks";  // the group they are in
     public const string Elapsed = "Elapsed time", Remaining = "Remaining time", Play = "Play / Pause", Title = "Title", Artist = "Artist";
+    public const string Time = "Time", Duration = "Duration";  // djay 6: one clock, elapsed or (a click on it) remaining
     public const string Volume = "Line volume", Tempo = "Tempo", Sync = "Sync", Crossfader = "Crossfader";
     public const string Active = "Active";  // a pressed play or sync button
 
@@ -58,7 +61,7 @@ public interface IDjayWindow<T>
 }
 
 /// djay's deck controls by their labels, with what the labels themselves say: the deck numbers
-/// ("Elapsed time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
+/// ("Elapsed time, Deck 1"; djay 6: "Time, Deck 1") and each deck's tempo (its tempo button is labelled "125.0, Deck 1").
 public sealed class Controls<T>
 {
     public Dictionary<string, List<T>> Labels { get; }
@@ -75,7 +78,7 @@ public sealed class Controls<T>
             var at = k.LastIndexOf(", Deck ", StringComparison.Ordinal);
             if (at < 0 || !int.TryParse(k.AsSpan(at + 7), NumberStyles.None, CultureInfo.InvariantCulture, out var n)) continue;
             var head = k[..at];
-            if (head == DjayLabels.Elapsed) decks.Add(n);
+            if (head is DjayLabels.Elapsed or DjayLabels.Time) decks.Add(n);
             else if (double.TryParse(head, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var b)) bpm[n] = b;
         }
         Decks = [.. decks];
@@ -139,8 +142,8 @@ public sealed class DjayReader<T> : IDJReader
         {
             lock (_lock)
             {
-                if (!_found) return _window.Note is { Length: > 0 } n ? n : "Waiting for djay Pro.";
-                if (_streamed.Count > 0) return "A track on a deck is neither a file here nor a stream djay's library knows: it stays dark.";
+                if (!_found) return _window.Note is { Length: > 0 } n ? n : L("Waiting for djay Pro.");
+                if (_streamed.Count > 0) return L("A track on a deck is neither a file here nor a stream djay's library knows: it stays dark.");
                 return "";
             }
         }
@@ -198,9 +201,11 @@ public sealed class DjayReader<T> : IDJReader
             foreach (var n in c.Decks)  // what must be on time: the playhead
             {
                 var play = Value(c, DjayLabels.Label(DjayLabels.Play, n)) == DjayLabels.Active;
-                var secs = Djay.Clock(Value(c, DjayLabels.Label(DjayLabels.Elapsed, n)));
+                var clock = Value(c, DjayLabels.Label(DjayLabels.Elapsed, n)) ?? Value(c, DjayLabels.Label(DjayLabels.Time, n));
+                var duration = clock?.TrimStart().StartsWith('-') == true ? Value(c, DjayLabels.Label(DjayLabels.Duration, n)) : null;
                 lock (_lock)
                 {
+                    var secs = Djay.Position(clock, _info.TryGetValue(n, out var i) ? i.Length : 0, duration);
                     var head = Head(n);
                     head.SetPlay(play, now);
                     if (secs is { } s && s != head.Label) head.Seen(s, Clock.Monotonic());
@@ -308,6 +313,22 @@ public static class Djay
         return n == 3 ? v[0] * 3600 + v[1] * 60 + v[2] : v[0] * 60 + v[1];
     }
 
+    /// A deck's clock as the second the playhead last crossed. djay 5 shows the elapsed time ("01:07" → 67);
+    /// djay 6 one clock, elapsed or (after a click on it) remaining ("-02:28"). Both drop the fraction, so the
+    /// remaining clock turns to -02:28 when the playhead crosses length - 149 s: exact with the track's exact
+    /// length; without it djay's whole-second Duration + 0.5 (up to half a second off). As position() in djay.py.
+    public static double? Position(string? text, double length, string? duration)
+    {
+        if (Clock(text) is not { } secs) return null;
+        if (!(text ?? "").TrimStart().StartsWith('-')) return secs;
+        if (length <= 0)
+        {
+            if (Clock(duration) is not { } whole) return null;
+            length = whole + 0.5;
+        }
+        return Math.Max(0, length - secs - 1);
+    }
+
     /// "73%" → 0.73.
     public static double? Percent(string? text)
     {
@@ -329,7 +350,7 @@ public sealed class Playhead
     (double Seen, double Pos)? _coarse;
     double _frozen;
 
-    public int? Label { get; private set; }
+    public double? Label { get; private set; }
     public double Speed { get; private set; } = 1;
     public bool Play { get; private set; }
 
@@ -367,7 +388,7 @@ public sealed class Playhead
     }
 
     /// A new label value: a tick (the playhead crossed a whole second) or a jump (seek, loop).
-    public void Seen(int value, double t)
+    public void Seen(double value, double t)
     {
         var old = Label;
         Label = value;
@@ -377,7 +398,7 @@ public sealed class Playhead
             _frozen = value + 0.5;
             return;
         }
-        if (value == o + 1)
+        if (Math.Abs(value - o - 1) < 1e-6)
         {
             if (_ticks.Count > 0 && At(t) - value is var off && !(off >= -0.05 && off <= Late + 0.05)) _ticks.Clear();  // a nudge meanwhile
             _ticks.Add((t, value));
@@ -467,7 +488,8 @@ public sealed class DjayLibrary(string path)
 /// The tracks djay streams (Spotify), from its library (MediaLibrary.db, read only): which recording each is (the
 /// service's id, the ISRC, the length), by title and artist as its decks show them. A port of streamed.py's
 /// djay_streams: djay's records are a key/value archive ("TSAF"), each value followed by its key; strings as
-/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian).
+/// 0x08 + text + 0x00, 32-bit floats as 0x13, zero padding to a 4-byte boundary, then 4 bytes (little endian); 64-bit ones (djay Pro 6 for
+/// Windows) as 0x14, zero padding to an 8-byte boundary, then 8 bytes.
 public sealed class DjayStreams(string path)
 {
     public static readonly HashSet<string> TextKeys = ["title", "artist", "isrc"];
@@ -536,7 +558,7 @@ public sealed class DjayStreams(string path)
     }
 
     /// The strings and floats of one record, by key (the first of each key: the record's own, not a nested one).
-    public static (Dictionary<string, string> Text, Dictionary<string, float> Floats, List<string> Uris) Fields(byte[] b)
+    public static (Dictionary<string, string> Text, Dictionary<string, double> Floats, List<string> Uris) Fields(byte[] b)
     {
         var strings = Scan(b, 0);  // as re.finditer(rb"\x08([^\x00]{0,1000})\x00")
         Dictionary<string, string> text = [];
@@ -545,15 +567,20 @@ public sealed class DjayStreams(string path)
             var (v, k) = (strings[i], strings[i + 1]);
             if (v.End == k.Start && TextKeys.Contains(k.Text) && !Keys.Contains(v.Text)) text.TryAdd(k.Text, v.Text);  // a value directly followed by its key
         }
-        Dictionary<string, float> floats = [];
+        Dictionary<string, double> floats = [];
         foreach (var key in new[] { "duration", "bpm" })
         {
             byte[] needle = [0x08, .. System.Text.Encoding.UTF8.GetBytes(key), 0x00];
             var at = b.AsSpan().IndexOf(needle);
             if (at < 8) continue;
-            var pad = b.AsSpan(at - 8, 4);  // the float ends where its key starts
+            // the number ends where its key starts: a double (0x14, djay Pro 6 for Windows) or a float (0x13)
+            var pad8 = at >= 16 ? b.AsSpan(at - 16, 8) : [];
+            var last8 = pad8.LastIndexOfAnyExcept((byte)0);
+            var pad = b.AsSpan(at - 8, 4);
             var last = pad.LastIndexOfAnyExcept((byte)0);
-            if (last >= 0 && pad[last] == 0x13)
+            if (last8 >= 0 && pad8[last8] == 0x14)
+                floats[key] = BitConverter.Int64BitsToDouble(System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(at - 8, 8)));
+            else if (last >= 0 && pad[last] == 0x13)
                 floats[key] = BitConverter.Int32BitsToSingle(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(at - 4, 4)));
         }
         var uris = strings.Select(s => s.Text).Where(u =>

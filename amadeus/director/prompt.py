@@ -133,6 +133,54 @@ def _look_text(d: Decision) -> str:
     )
 
 
+# The assignment. The model rated the movement options by where they sit in the list (2026-12-06), so the options come
+# in an order of the track's own (`shuffled_for_track`). Variety over the night is the program's (show/repertoire.py):
+# the model says what fits each phrase, a song keeps a few looks.
+ASSIGNMENT = (
+    "You are the lighting designer for a DJ set with moving heads and LED pars, choosing the look for the CURRENT "
+    "phrase from independent layers. Match the energy of the music first; within what fits, keep the show "
+    "surprising. Every option in the questions is a finished, tested look, equally good; the order they are listed "
+    "in means nothing.\n"
+    "The heads' movements, by the energy they suit:\n"
+    "- calm and floating (intros, breakdowns, verses, quiet grooves): still, nod, sweep, pendulum, bed, spiral\n"
+    "- flowing (grooves, builds, breaks, melodic parts): circle, figure8, rose, knot, twister, scissor, sway, "
+    "spiral\n"
+    "- beat-locked (energetic grooves, choruses, drops): step_on_beat, bounce, swing, tilt_wave, zigzag, "
+    "interleave, pour, scissor\n"
+    "- peaks only: ballyhoo, and the beat-locked moves at full speed\n"
+    "A real operator keeps a song to a few looks and saves the others for later in the night (the program spreads "
+    "them over the night): choose what fits THIS phrase best, from the whole list. "
+    "Change at least one layer every phrase (a light pattern, the formation, the aim or a colour); the movement "
+    "may stay a while, and a drop or a breakdown gets a movement of its own. "
+    "Vary the formation (sync, mirror, wave, fan, focus on one point, cross) and where the beams aim (crowd, stage, "
+    "sky): sky for breakdowns and buildups, focus or cross for big moments. Contrast is good: steady beams on "
+    "moving heads, pars in one colour popping to another, sparse accents in quiet parts. The heads' default is a "
+    "plain, crisp OPEN beam, also in calm parts. Use beam effects deliberately for specific parts, not all the "
+    "time; frost is a rare exception. A rotating gobo suits calm parts and builds, a gobo (with a fitting style) "
+    "or gobo shake for a groove that needs texture, prism or rotating prism for drops. Keep the palette within a "
+    "section, and change it at each drop and each breakdown. Reserve the impact energy curve and Maximum intensity "
+    "for real drops."
+)
+KEEP_ORDER = {"section"}
+
+
+def shuffled_for_track(questions: list[dict], track: str) -> list[dict]:
+    """The questions with their options in an order of the track's own (always the same for a track), so no option
+    is always the last one the model reads. The section question keeps its order: a fact about the music, no look."""
+    import random
+    import zlib
+
+    rng = random.Random(zlib.crc32(Path(str(track)).stem.encode()))
+    out = []
+    for q in questions:
+        if q.get("type") == "choice" and q["name"] not in KEEP_ORDER:
+            choices = list(q["choices"])
+            rng.shuffle(choices)
+            q = {**q, "choices": choices}
+        out.append(q)
+    return out
+
+
 def build_prompt(
     a: Analysis,
     i: int,
@@ -150,22 +198,7 @@ def build_prompt(
     prev = phrases[i - 1] if i > 0 else None
     nxt = phrases[i + 1] if i + 1 < len(phrases) else None
     parts = [
-        "You are the lighting operator for a DJ set with moving heads and LED pars. Build the look for the "
-        "CURRENT phrase from independent layers. Think like a real operator: match the energy of the music, "
-        "but keep the show interesting. Within a section, change at least one layer every phrase (a different "
-        "trigger, accent style, movement or head colour) instead of repeating the previous look. Contrast is "
-        "good: steady beams with moving heads, pars in one colour popping to another, sparse accents in "
-        "quiet parts. Use the heads' freedom and make them rhythmic, not only slow: per-beat moves (bounce, "
-        "swing, step_on_beat) combined with flick, beat or alternate light give a sharp beat-locked look, and a "
-        "tilt wave rolling over the row of heads (light steady, or pulsing at random) is a classic for energetic "
-        "grooves and drops; vary "
-        "the path, the formation (sync, mirror, wave, fan, focus on one point, cross) and where the beams aim "
-        "(crowd, stage, sky), e.g. sky for breakdowns and buildups, focus or cross for big moments. The heads' "
-        "default is a plain, crisp OPEN beam, also in calm parts. Use beam effects deliberately for specific "
-        "parts, not all the time; frost is a rare exception. A rotating gobo suits calm parts and builds, a gobo "
-        "(with a fitting style) or gobo shake for a groove that needs texture, prism or rotating prism for drops. "
-        "Keep the palette within a section, and change it at each drop and each breakdown. "
-        "Reserve the impact energy curve and Maximum intensity for real drops.",
+        ASSIGNMENT,
         f"Set position: {fmt_time(p.start)} of {fmt_time(a.duration)} ({p.start / a.duration:.0%}).",
         f"Track: {Path(str(a.path)).stem} (the title can be a hint for the mood or the show).",
     ]

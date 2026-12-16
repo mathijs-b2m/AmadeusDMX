@@ -29,6 +29,13 @@ DEFAULT_STAGE = {
     # given, ROOM_SIDE_M either side
     "deck_m": 0.0,  # the stage's height above the hall floor (heights count from the hall floor)
     "deck_scaffold": False,  # the deck stands on scaffold (open tube under it), not on a solid front (drawing only)
+    # "room_back_m": how far the room's back wall stands behind the stage's front edge; when it isn't there, 1.5 m
+    # behind the rig (drawing only: the apps and the visualiser)
+    "dj_floor": False,  # the DJ stands on the floor at a lower console, no riser under them (drawing only)
+    # "camera_x_m", "camera_y_m", "camera_z_m": a camera filming the show (x across the stage in metres, y towards the
+    # audience, z its height): most of the heads play towards it. "camera_share": how many of them (0..1, default 0.7)
+    # "dj_y_m": where the front of the DJ's booth stands (0 the stage's front edge, back is negative); when it isn't
+    # there, it follows the stage and the rig
     "eye_safety": False,  # on: keep beams out of the audience's eye height (lasers, very bright beams)
     "audience_min_down_deg": 20.0,  # beams towards the audience must point at least this far down …
     "audience_min_up_deg": 35.0,  # … or this far up (heads below 2.5 m); 10° for higher heads
@@ -46,6 +53,7 @@ def room_side(st: dict) -> float:
 
 CEILING_RUN_M = (4.0, 10.0)  # a beam going up reaches the ceiling at least the room's depth away (in this range)
 CEILING_CLEAR_M = 0.3  # (measured from this far under the ceiling)
+UNREACHABLE_SLACK_DEG = 0.5  # aims past the tilt's end: solutions this close to the nearest count as equal (ik)
 BACK_Y = 0.2  # a beam may point back at most this much (y of the unit direction; 0.2 ≈ 12° past straight down/up)
 BACK_DOWN_DEG = -55.0  # … unless it points down steeper than this: onto the floor near the fixture
 MOUNTS = {  # default position per mount type: (y, z) in metres
@@ -61,14 +69,18 @@ def stage(rig: dict) -> dict:
 
 def position(rig: dict, element: dict, fx: dict) -> tuple[float, float, float]:
     """Where an element is. A bar's cells sit along the bar: `offset_m` from its centre, turned by the
-    fixture's `rot_deg` (0: the bar runs across the stage)."""
+    fixture's `rot_deg` (0: the bar runs across the stage). An upright tube stands on its base at `z_m`: its cells go
+    up from there."""
     st = stage(rig)
     if element["kind"] == "head":
         y, z = MOUNTS[fx.get("mount", "stand")]
     else:
         y, z = -0.3, 0.4
     y, z = fx.get("y_m", y), fx.get("z_m", z)
-    if "offset_m" in element:
+    if element.get("upright"):
+        x = element["x"] * st["width_m"]
+        z = fx.get("z_m", 0.0) + element["length_m"] / 2 + element.get("offset_m", 0.0)
+    elif "offset_m" in element:
         r = math.radians(fx.get("rot_deg", 0.0))
         x = fx["x"] * st["width_m"] + element["offset_m"] * math.cos(r)
         y += element["offset_m"] * math.sin(r)
@@ -81,10 +93,27 @@ def position(rig: dict, element: dict, fx: dict) -> tuple[float, float, float]:
 STATIC_AIM = {"par": (0.0, 80.0), "blinder": (0.0, 7.0), "strobe": (0.0, 8.0), "smoke": (0.0, 10.0)}
 
 
+# a par hanging from a truss or bar: down over the floor in front (an uplighter's aim is up)
+HUNG_PAR_AIM = (0.0, -40.0)
+# the lights on a GigBAR standing on its stand face the dance floor, the bar tilted a little down
+STANDING_PART_AIM = (0.0, -20.0)
+
+
+def static_aim(fx: dict, kind: str) -> tuple[float, float]:
+    """Where a fixture without motors shines, [azimuth°, elevation°] (0° = towards the audience, elevation 90° =
+    straight up): its own `aim`, else its kind's; a hung par shines down."""
+    if fx.get("aim"):
+        return tuple(fx["aim"])
+    if kind == "par" and fx.get("mount") == "hang":
+        return HUNG_PAR_AIM
+    if fx.get("part_of") and kind in ("par", "strobe"):
+        return STANDING_PART_AIM
+    return STATIC_AIM.get(kind, (0.0, 80.0))
+
+
 def static_dir(fx: dict, kind: str) -> np.ndarray:
-    """Where a fixture without motors shines: its `aim` [azimuth°, elevation°] (0° = towards the audience,
-    elevation 90° = straight up), turned with the fixture (`rot_deg`)."""
-    az, el = fx.get("aim") or STATIC_AIM.get(kind, (0.0, 80.0))
+    """Where a fixture without motors shines (static_aim), turned with the fixture (`rot_deg`)."""
+    az, el = static_aim(fx, kind)
     return direction(az - fx.get("rot_deg", 0.0), el)
 
 
@@ -163,16 +192,28 @@ def ik(
     # reachable phi/theta (relative to home, before inversion): DMX 0..range maps to these
     lo_p, hi_p = (-(P - ph), ph) if fx.get("pan_invert") else (-ph, P - ph)
     lo_t, hi_t = (-(T - th), th) if fx.get("tilt_invert") else (-th, T - th)
-    cands = []
+    cands, near = [], []
     for p0, t0 in ((phi, theta), (phi + 180.0, -theta)):
         for k in (-2, -1, 0, 1, 2):
             p = p0 + 360.0 * k
-            if lo_p - 1e-6 <= p <= hi_p + 1e-6 and lo_t - 1e-6 <= t0 <= hi_t + 1e-6:
-                cands.append((p, t0))
-    if not cands:  # unreachable: clamp the plain solution into range
-        cands = [(min(max(phi, lo_p), hi_p), min(max(theta, lo_t), hi_t))]
+            if lo_p - 1e-6 <= p <= hi_p + 1e-6:
+                tc = min(max(t0, lo_t), hi_t)
+                if abs(tc - t0) <= 1e-6:
+                    cands.append((p, t0))
+                near.append((p, tc, abs(tc - t0)))
+    if not cands:
+        # unreachable (a beam a little past the end of the tilt): the tilt goes as far as it can, the pan stays on a
+        # turn near the head. Clamping the plain pan instead can land a whole turn away, and a head aimed around the
+        # end of its tilt (a wave at the horizon) then spins back and forth on every beat
+        least = min((c[2] for c in near), default=None)
+        cands = [(p, t) for p, t, err in near if err <= least + UNREACHABLE_SLACK_DEG] if near else []
+        cands = cands or [(min(max(phi, lo_p), hi_p), min(max(theta, lo_t), hi_t))]
     if prev is None:
-        return min(cands, key=lambda pt: abs(pt[0]) + abs(pt[1]))
+        # no position yet: the pan's turn nearest the middle of its range. Its home may sit at an end stop (a 540°
+        # head calibrated at 540°: front again at 180°); started there, the first beam across the front would
+        # have to go a whole turn round
+        mid = (lo_p + hi_p) / 2
+        return min(cands, key=lambda pt: abs(pt[0] - mid) + abs(pt[1]))
     return min(cands, key=lambda pt: abs(pt[0] - prev[0]) * w_pan + abs(pt[1] - prev[1]) * w_tilt)
 
 
@@ -254,6 +295,117 @@ def room_safe_v(d: np.ndarray, head_pos, st: dict, sideways: bool = False) -> np
     a, e = np.radians(az), np.radians(el)
     fixed = np.stack([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)], axis=-1)
     return np.where(changed[:, None], fixed, d)
+
+
+THROW_SHARE = 0.4  # a beam towards the audience first meets the floor this share of the room's depth out
+THROW_MAX_M = 5.0  # … (at most this far past the stage's front edge): over and into the crowd, not at the DJ's feet
+THROW_WALL = (0.5, 8.0)  # … and a side wall no nearer than this share of the depth (at most this far): a narrow hall
+# keeps its beams over the crowd, not on the walls beside it
+THROW_KNEE_DEG = (12.0, 8.0)  # azimuth, elevation: the last degrees before a limit a swing past it is squeezed into
+
+
+def throw_m(st: dict, wall: bool = False) -> float:
+    """How far past the stage's front edge a beam towards the audience may first meet the floor (`wall`: a side
+    wall)."""
+    depth = float(st.get("room_depth_m", 6.0) or 6.0)
+    share, most = THROW_WALL if wall else (THROW_SHARE, THROW_MAX_M)
+    return min(most, share * depth)
+
+
+def _soft_above(x: np.ndarray, lo, knee: float, least: float) -> np.ndarray:
+    """x, but everything from `least` (the furthest a swing goes) to lo + knee scaled into [lo, lo + knee]: a swing
+    past the limit keeps moving, smaller (never parked on the limit)."""
+    top = lo + knee
+    squeezed = top - (top - x) * knee / np.maximum(top - least, knee)
+    return np.where(x < top, np.maximum(squeezed, lo), x)
+
+
+def throw_lowest_deg(head_pos, st: dict, az):
+    """The lowest elevation a beam towards the audience at azimuth `az` may have: it meets the floor at throw_m."""
+    reach = max(throw_m(st) - float(head_pos[1]), 0.5)
+    run = reach / np.maximum(np.cos(np.radians(az)), 0.2)  # the horizontal run to the throw line at this azimuth
+    return -np.degrees(np.arctan2(float(head_pos[2]), run))
+
+
+def throw_v(d: np.ndarray, head_pos, st: dict, floor: bool = True) -> np.ndarray:
+    """Beams towards the audience thrown over the crowd (rows of unit directions): sideways only so far that the beam
+    meets a side wall well out over the crowd, and down only so far that it meets the floor no nearer than throw_m
+    past the stage's edge. A narrow hall keeps its beams off the walls by the stage; a head over the DJ never lights the
+    floor at their feet. Swings past a limit are squeezed, not clipped (a head never freezes on the limit). Beams
+    the back guard turned (steeply down by the head, or back) are left alone. The walls count only where the rig
+    gives the hall's width (`room_width_m`). `floor` False: only the walls (a low head aiming up)."""
+    d = np.asarray(d, dtype=float)
+    px, py, pz = (float(v) for v in head_pos)
+    el = np.degrees(np.arcsin(np.clip(d[:, 2], -1, 1)))
+    az = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
+    # forwards and sideways, up to the back guard's own sideways limit (one rule for both: a sweep past straight
+    # sideways never jumps); not the beams the back guard turned steeply down beside the head or up behind it
+    back = math.degrees(math.acos(-BACK_Y)) + 1.0
+    fwd = (np.abs(az) <= back) & (el > BACK_DOWN_DEG)
+    if not fwd.any():
+        return d
+    new_az = az
+    if st.get("room_width_m") and not st.get("outdoor"):  # (walls only where the rig gives the hall: not a guess)
+        W, side = float(st["width_m"]), room_side(st)
+        wall = max(throw_m(st, wall=True) - py, 0.5)
+        lim_r = math.degrees(math.atan2(max(W + side - px, 0.05), wall))
+        lim_l = math.degrees(math.atan2(max(px + side, 0.05), wall))
+        k = min(THROW_KNEE_DEG[0], 0.5 * min(lim_r, lim_l))
+        new_az = -_soft_above(-_soft_above(az, -lim_l, k, -back), -lim_r, k, -back)
+    new_el = el
+    if floor and pz > 0.3:
+        new_el = _soft_above(el, throw_lowest_deg(head_pos, st, new_az), THROW_KNEE_DEG[1], BACK_DOWN_DEG)
+    changed = fwd & ((np.abs(new_az - az) > 1e-6) | (np.abs(new_el - el) > 1e-6))
+    if not changed.any():
+        return d
+    a, e = np.radians(new_az), np.radians(new_el)
+    fixed = np.stack([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)], axis=-1)
+    return np.where(changed[:, None], fixed, d)
+
+
+def _truss_rear(t: dict) -> float:
+    """The y of a truss's back edge (a ring or a carré: its whole round, to be safe)."""
+    y = float(t.get("y_m", 0.0))
+    if t.get("vertical"):
+        return y
+    if t.get("shape") == "circle":
+        return y - float(t.get("diameter_m", 4.0)) / 2
+    if t.get("shape") == "carre":
+        return y - math.hypot(float(t.get("width_m", 3.0)), float(t.get("depth_m", 3.0))) / 2
+    return y - abs(math.sin(math.radians(float(t.get("rot_deg", 0.0))))) * float(t.get("length_m", 2.0)) / 2
+
+
+def dj_head(rig: dict, ys: list[float], heads: int) -> np.ndarray:
+    """Where the DJ's head is, as the apps draw the booth (Scenery): the middle of the stage, on the riser of a big
+    rig, in front of the LED wall. `ys`: how far back every light stands; `heads`: how many moving heads the rig has."""
+    st = stage(rig)
+    trusses = rig.get("trusses", [])
+    W, raised = float(st["width_m"]), max(0.0, float(st.get("deck_m", 0.0) or 0.0))
+    big, floor = W >= 6 or heads >= 8, bool(st.get("dj_floor"))
+    walls = [
+        t for t in trusses if t.get("type") == "scaffold" and not t.get("vertical") and abs(t.get("rot_deg", 0.0)) < 1
+    ]
+    wall = max(walls, key=lambda t: t["length_m"], default=None)
+    fixed = st.get("room_back_m") is not None
+    back = -float(st["room_back_m"]) if fixed else min(-2.5, min([*ys, *map(_truss_rear, trusses)], default=-1.0) - 1.5)
+    if rig.get("screen") and wall is None and not fixed:  # the back wall stands behind the LED wall
+        back = min(back, (min(-4.5, back + 1.5) - 2.2 if big else -2.0) - 0.8)
+    front = float(wall["y_m"]) + float(wall.get("depth_m", 1.0)) / 2 if wall else None
+    deck_back = front if front is not None else back if fixed else min(-3.0, back + 1.0)
+    placed = st.get("dj_y_m")
+    booth_y, z = max(-1.3, back + 1.1) if fixed else -1.3, 0.0
+    if raised > 0 or (big and not floor):
+        z = raised if raised > 0 else 0.15
+    if big:
+        ry = max(deck_back + (0.5 if front is None else 2.8), -4.5)
+        if fixed and front is None:
+            ry = min(-0.3, max(ry, back + 2.2))
+        booth_y = ry - 0.4
+        if not floor:
+            z += 0.8
+    if placed is not None:
+        booth_y = float(placed)
+    return np.array([W / 2, booth_y - 0.9, z + 1.62])
 
 
 def beam_end(pos, d, st: dict, max_len: float = 12.0):

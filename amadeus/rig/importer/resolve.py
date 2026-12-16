@@ -176,7 +176,15 @@ def resolve(draft: Draft) -> dict[int, Choice]:
 
 def footprint_from_spacing(items: list[Item]) -> None:
     """Fill in a type's footprint from how far apart its fixtures are patched (one after the other in a
-    universe), when the documents don't say it."""
+    universe), when the documents don't say it. A fixture whose next neighbour in its universe, of any type,
+    starts one channel later has one channel: a dimmer channel ("Niethammer 1" at 1, "Niethammer 2" at 2), even
+    when each is a type of its own."""
+    starts = sorted({(it.universe, it.address) for it in items if it.address})
+    after = {a: b for a, b in zip(starts, starts[1:]) if a[0] == b[0]}
+    for it in items:
+        nxt = after.get((it.universe, it.address))
+        if it.address and not it.channels and it.count == 1 and nxt and nxt[1] == it.address + 1:
+            it.channels = 1
     by_type: dict[str, list[tuple[int, int]]] = {}
     for it in items:
         if it.address and not it.channels:

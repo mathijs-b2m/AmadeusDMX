@@ -15,17 +15,22 @@ import numpy as np
 import soundfile as sf
 
 from amadeus import paths, system
+from amadeus.audio import halftime, hardcore, hardstyle, ramps, sound
 from amadeus.audio.beats import (
     attack_offset,
     beat_kicks,
     comb_score,
     constant_grid,
     downbeats,
+    kick_double,
     local_tempo,
+    merge_kicks,
+    pumping_kicks,
     refine_beats,
     set_bpm,
     strongest_tempo,
     track_beats,
+    whole_bars,
 )
 from amadeus.audio.features import (
     BANDS,
@@ -40,7 +45,8 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis, Phrase
 from amadeus.audio.phrases import build_phrases
 from amadeus.audio.rolls import fine_envelopes, snare_rolls
 
-ANALYSIS_VERSION = 43
+ANALYSIS_VERSION = 52
+HARD_AGREE = 0.5  # a hard track takes the one-tempo grid when this share of the tracker's beats is on it
 
 
 def cache_paths(path: Path, cache_dir: Path, tempo: str | None = None):
@@ -119,6 +125,48 @@ def _no_window() -> dict:
     return {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
 
 
+# The whole-track tempo against the beat tracker's. The tracker counts its beats in whole frames (136.0 for a band
+# at 133.3 BPM), so the low end scores badly at exactly its tempo, and a track not made on a grid has no clear best
+# tempo: one at two thirds or three quarters of the real one can score a hair higher (AC/DC's "Thunderstruck",
+# 133.3 BPM: 88.9 at 0.212 against 0.214; Fleetwood Mac's "Dreams", 120: 80.4). So the best tempo close to the
+# tracker's is looked up too, and it stands when it scores about as well. On 338 cached tracks: the 13 this changes
+# score 1.05–2.16 times the other tempo there; where the other tempo is right (a reggaeton or cumbia counted double,
+# 148 BPM trance counted at two thirds) it scores 0.87 at most.
+TRACKED_NEAR = 0.04  # this close to the tracker's tempo is the tracker's tempo, measured finer
+TRACKED_AS_GOOD = 0.95  # …and it stands when the low end scores this share of the best tempo's there
+
+
+def whole_track_tempo(low_rise: np.ndarray, fps: float, tracked: float) -> tuple[float, float]:
+    """The tempo (BPM) the low end rises on most over the whole track, and its score: the best one anywhere, or
+    the best one close to the tracker's tempo when that scores about as well."""
+    bpm, score = strongest_tempo(low_rise, fps)
+    if abs(bpm / tracked - 1) > TRACKED_NEAR:  # another tempo than the tracker's: is the tracker's as good?
+        near, near_score = strongest_tempo(low_rise, fps, tracked * (1 - TRACKED_NEAR), tracked * (1 + TRACKED_NEAR))
+        if near_score >= TRACKED_AS_GOOD * score:
+            return near, near_score
+    return bpm, score
+
+
+def twice_as_fast(low_rise: np.ndarray, fps: float, bpm: float, score: float, facts: dict) -> bool:
+    """Is the track twice as fast as the comb counted? By the kick only without the style model; with it, the
+    sound says hardcore (and `analyze` searches hardcore's tempo). A band's bass in eighths rises on the lines
+    between as clearly as a hardcore kick (a steady 100 BPM pop-rock song 0.965, hardcore 0.96–0.98): on 210
+    cached tracks, every track rightly doubled sounded like hardcore."""
+    return not facts and kick_double(low_rise, fps, bpm, score)
+
+
+def hard_tempo(low_rise: np.ndarray, fps: float, bpm: float, score: float, facts: dict) -> tuple[float, float, bool]:
+    """The kick's tempo where the sound says hardcore or hardstyle and the count is below it (a kick on every beat
+    scores as well at half; a pumping bass can count it at two thirds): (bpm, score, searched). Of the cached
+    tracks that sound like hardstyle, every one counted under 135 was a 160 counted at half."""
+    for heard, (lo, hi) in ((hardcore.heard, hardcore.BPM), (hardstyle.heard, hardstyle.BPM)):  # hardcore first:
+        if heard(facts):  # hardstyle's family counts gabber's sound too
+            if bpm >= lo:
+                return bpm, score, False
+            return (*strongest_tempo(low_rise, fps, lo, hi), True)
+    return bpm, score, False
+
+
 def analyze(
     path: str | Path, cache_dir: str | Path = paths.CACHE, verbose: bool = True, tempo: str | None = None
 ) -> Analysis:
@@ -127,7 +175,10 @@ def analyze(
     path = readable_audio(path, cache_dir)
     npz_path, json_path = cache_paths(path, cache_dir, tempo)
     if npz_path.exists() and json_path.exists():
-        return _finish(_load(npz_path, json_path), path)
+        a = _load(npz_path, json_path)
+        if not tempo and halftime.heard(a):  # the separated drums play half time: the grid at half the tempo
+            return analyze(path, cache_dir, verbose, tempo="half")
+        return _finish(a, path)
 
     log = print if verbose else (lambda *a, **k: None)
     log(f"Analysing {path.name} …")
@@ -150,10 +201,14 @@ def analyze(
     beat_frames = track_beats(onset_env, bpm_curve, fps)
     low = 10 * np.log10(10 ** (feats["sub"] / 10) + 10 ** (feats["bass"] / 10))  # the low end, sub included
     low_rise = normalize(np.maximum(0, np.diff(low, prepend=low[0])))
+    facts = sound.facts(path)
     if not tempo:  # a tempo the whole track agrees on much more than the tracker's: track again from it
         tracked = 60 * fps / float(np.median(np.diff(beat_frames)))
-        bpm, score = strongest_tempo(low_rise, fps)
-        if abs(bpm / tracked - 1) > 0.03 and comb_score(low_rise, fps, tracked) < 0.8 * score:
+        bpm, score = whole_track_tempo(low_rise, fps, tracked)
+        doubled = twice_as_fast(low_rise, fps, bpm, score, facts)
+        bpm *= 2 if doubled else 1
+        bpm, score, fast = hard_tempo(low_rise, fps, bpm, score, facts)
+        if abs(bpm / tracked - 1) > 0.03 and (doubled or fast or comb_score(low_rise, fps, tracked) < 0.8 * score):
             log(f"  tempo: {tracked:.1f} BPM tracked, {bpm:.2f} BPM fits the whole track better: tracking again")
             beat_frames = track_beats(onset_env, np.full_like(bpm_curve, bpm), fps)
     if tempo == "half":  # manual: the song is half as fast as counted (e.g. hip-hop counted double)
@@ -166,24 +221,43 @@ def analyze(
         beat_frames = np.sort(np.concatenate([beat_frames, mids]))
         log(f"  tempo doubled on request: {60 * fps / np.median(np.diff(beat_frames)):.1f} BPM")
     beat_times = refine_beats(beat_frames, onset_env, fps)
-    grid = constant_grid(beat_times, low_rise, fps)
+    hard = hardcore.heard(facts) or hardstyle.heard(facts)  # a distorted kick that IS the low end
+    # (the tracker drifts in a hard track's breaks, where the low end swells and stabs: its drops decide the grid)
+    grid = constant_grid(
+        beat_times, low_rise, fps, agree=HARD_AGREE if hard else 0.7, sub=feats["sub"] if hard else None
+    )
     if grid is not None:  # a track at one tempo: one grid, on the kick
         beat_times = grid
         beat_frames = np.round(beat_times * fps).astype(int)
     log(f"  beat grid: {'one tempo' if grid is not None else 'following the tempo'}")
+    found = ramps.find(feats["flux_all"], fps, beat_times)  # a part that speeds up or slows down off the grid
+    for r in found:
+        log(f"  tempo ramp {r.start:.1f}–{r.end:.1f} s: {r.bpm_from:.0f} → {r.bpm_to:.0f} BPM")
     audio, audio_sr = sf.read(str(path), dtype="float32", always_2d=True)
-    heard = attack_offset(audio.mean(axis=1), audio_sr, beat_times)
+    # (a hard grid is on the kick's click already: the low end's gap before it would read as an early attack)
+    heard = 0.0 if hard and grid is not None else attack_offset(audio.mean(axis=1), audio_sr, beat_times)
     fine_snare, fine_db, fine_fps, fine_bands = fine_envelopes(audio.mean(axis=1), audio_sr)
     del audio
     beat_times = beat_times + heard  # onsets are noticed a little before they are loud: date them as heard
     onsets = {k: (t + heard, s) for k, (t, s) in onsets.items()}
     log(f"  beats on the attack: {heard * 1000:+.0f} ms")
-    onsets["kick"] = beat_kicks(feats["flux_kick"], beat_frames, fps, beat_times)
     accent_env = normalize(feats["flux_all"]) + normalize(
         np.maximum(0, np.diff(feats["bass"], prepend=feats["bass"][0]))
     )
-    downbeat_idx = downbeats(beat_frames, accent_env, low)
-    phrases = build_phrases(feats, fps, beat_times, downbeat_idx, onsets)
+    downbeat_idx = downbeats(beat_frames, accent_env, low, feats["chroma"], one_phase=hard and grid is not None)
+    for r in found:  # dated as heard, like the beats
+        r.start, r.end, r.beats = r.start + heard, r.end + heard, r.beats + heard
+    if found:  # the ramps' hits are the beats there; the bars elsewhere keep the phase the grid gave them
+        beat_times, bars = ramps.splice(beat_times, beat_times[downbeat_idx], found)
+        downbeat_idx = np.searchsorted(beat_times, bars)
+        beat_frames = np.round((beat_times - heard) * fps).astype(int)
+    onsets["kick"] = beat_kicks(feats["flux_kick"], beat_frames, fps, beat_times)
+    pumps = pumping_kicks(feats["sub"], beat_frames, beat_times)  # heard by the gap it leaves in the low end:
+    # every beat in a hard track (the kick IS the low end), else whole four-on-the-floor bars (a big-room kick's tail)
+    onsets["kick"] = merge_kicks(onsets["kick"], pumps if hard else whole_bars(pumps, beat_times, downbeat_idx))
+    phrases = build_phrases(feats, fps, beat_times, downbeat_idx, onsets, full_kick=hard)
+    for p in phrases:
+        p.ramp = ramps.share(found, p.start, p.end)
     # the snare rolls into the drops (looked for from the drop before) and the pauses before them, on the
     # audio's own clock (not dated as heard)
     at = [i for i, p in enumerate(phrases) if i and p.drop_score >= DROP_THRESHOLD]
@@ -226,6 +300,9 @@ def analyze(
         bar_chroma=bar_chroma,
     )
     _save(a, npz_path, json_path)
+    if not tempo and halftime.heard(a):
+        log(f"  half time: the snare on every fourth beat, the kick sparse: {a.bpm / 2:.1f} BPM")
+        return analyze(path, cache_dir, verbose, tempo="half")
     return _finish(a, path)
 
 

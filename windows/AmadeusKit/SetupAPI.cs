@@ -8,6 +8,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using static AmadeusKit.Strings;
 
 namespace AmadeusKit;
 
@@ -81,10 +82,115 @@ public sealed record DirectorOption(string Value, string Label, bool Available, 
         new(J.Req(c, "value", J.String), J.Req(c, "label", J.String), J.Req(c, "available", J.Bool), J.Ref(c, "note", J.String));
 }
 
-public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error)
+/// A group of lights on a rig (amadeus/rig/group_settings.py): a head group (where they hang, or a hand-made group) or
+/// the other lights by kind; whether it is the main character and its ceiling. `Auto`: formed by where the lights
+/// stand or what they are (false: grouped by hand), and `How`, why, in words.
+public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> Ids, bool Lead = false, double Max = 1, bool Auto = true,
+                                string How = "")
+{
+    public string Id => Name;
+
+    public static LightGroup From(JsonElement c) =>
+        new(J.Req(c, "name", J.String), J.Req(c, "heads", J.Bool), J.Req(c, "ids", J.ArrayOf(J.String)),
+            J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1, J.Val(c, "auto", J.Bool) ?? true, J.Ref(c, "how", J.String) ?? "");
+}
+
+/// Something the show can be built around: the heads of one model, or a hand-made group.
+public sealed record MainChoice(string Id, string Label, string Kind, IReadOnlyList<string> Ids)
+{
+    public static MainChoice From(JsonElement c) =>
+        new(J.Req(c, "id", J.String), J.Req(c, "label", J.String), J.Req(c, "kind", J.String), J.Req(c, "ids", J.ArrayOf(J.String)));
+}
+
+public sealed record SaveResult(bool? Saved, IReadOnlyList<string>? Problems, string? Error,
+                                IReadOnlyList<string>? Warnings = null, IReadOnlyList<string>? LinkedSets = null)
 {
     public static SaveResult From(JsonElement c) =>
-        new(J.Val(c, "saved", J.Bool), J.Ref(c, "problems", J.ArrayOf(J.String)), J.Ref(c, "error", J.String));
+        new(J.Val(c, "saved", J.Bool), J.Ref(c, "problems", J.ArrayOf(J.String)), J.Ref(c, "error", J.String),
+            J.Ref(c, "warnings", J.ArrayOf(J.String)), J.Ref(c, "linked_sets", J.ArrayOf(J.String)));
+
+    /// Overlaps a linked light now has in the other sets it is in ("in big: …").
+    public IReadOnlyList<string> Elsewhere => (Warnings ?? []).Where(w => w.StartsWith("in ", StringComparison.Ordinal)).ToList();
+}
+
+/// Fixtures of another set brought in (POST /api/links "from").
+public sealed record CopyInResult(IReadOnlyList<string> Added, IReadOnlyList<string> Skipped, IReadOnlyList<string> Warnings)
+{
+    public static CopyInResult From(JsonElement c) =>
+        new(J.Req(c, "added", J.ArrayOf(J.String)), J.Req(c, "skipped", J.ArrayOf(J.String)), J.Req(c, "warnings", J.ArrayOf(J.String)));
+}
+
+/// A light that looks copied between sets by hand (GET /api/links/duplicates).
+public sealed record DuplicateLight(string Id, string Fixture, IReadOnlyList<DuplicateLight.Member> Members, IReadOnlyList<string> Differs)
+{
+    public sealed record Member(string Set, bool Linked, string? Mode, int? Universe, int? Address)
+    {
+        public static Member From(JsonElement c) =>
+            new(J.Req(c, "set", J.String), J.Req(c, "linked", J.Bool), J.Ref(c, "mode", J.String), J.Val(c, "universe", J.Int),
+                J.Val(c, "address", J.Int));
+    }
+
+    public static DuplicateLight From(JsonElement c) =>
+        new(J.Req(c, "id", J.String), J.Req(c, "fixture", J.String), J.Req(c, "members", J.ArrayOf(Member.From)),
+            J.Req(c, "differs", J.ArrayOf(J.String)));
+}
+
+/// What combining sets would make (POST /api/sets/combine, preview).
+public sealed record CombinePlan(IReadOnlyList<string> Sets, IReadOnlyList<CombinePlan.Row> Fixtures, IReadOnlyList<string> Same,
+                                 IReadOnlyList<string> Candidates, IReadOnlyList<string> Overlaps)
+{
+    public readonly record struct Spot(int Universe, int Address)
+    {
+        public static Spot From(JsonElement c) => new(J.Req(c, "universe", J.Int), J.Req(c, "address", J.Int));
+    }
+
+    public sealed record Row(string Set, string Id, string? Fixture, string? Mode, int Universe, int? Address, int? End, bool Linked,
+                             string? SameAs, string? NewID, string? ClashWith, Spot? Suggest)
+    {
+        public string Key => $"{Set}/{Id}";
+
+        public static Row From(JsonElement c) =>
+            new(J.Req(c, "set", J.String), J.Req(c, "id", J.String), J.Ref(c, "fixture", J.String), J.Ref(c, "mode", J.String),
+                J.Req(c, "universe", J.Int), J.Val(c, "address", J.Int), J.Val(c, "end", J.Int), J.Req(c, "linked", J.Bool),
+                J.Ref(c, "same_as", J.String), J.Ref(c, "new_id", J.String), J.Ref(c, "clash_with", J.String),
+                J.Val(c, "suggest", Spot.From));
+    }
+
+    public static CombinePlan From(JsonElement c) =>
+        new(J.Req(c, "sets", J.ArrayOf(J.String)), J.Req(c, "fixtures", J.ArrayOf(Row.From)), J.Req(c, "same", J.ArrayOf(J.String)),
+            J.Req(c, "candidates", J.ArrayOf(J.String)), J.Req(c, "overlaps", J.ArrayOf(J.String)));
+}
+
+public sealed record CombineResult(string Name, int Fixtures, IReadOnlyList<string> Rigs, IReadOnlyList<string> Warnings)
+{
+    public static CombineResult From(JsonElement c) =>
+        new(J.Req(c, "name", J.String), J.Req(c, "fixtures", J.Int), J.Req(c, "rigs", J.ArrayOf(J.String)),
+            J.Req(c, "warnings", J.ArrayOf(J.String)));
+}
+
+/// A model's favourites (GET /api/fixture/favorites): its colour-wheel slots (the open slot left out) and the gobos
+/// its gobo effect plays, each marked. The show prefers favourites; it isn't limited to them (Swift: Favorites).
+public sealed record Favorites(string Key, string Model, IReadOnlyList<Favorites.Colour> Colors, IReadOnlyList<Favorites.Gobo> Gobos)
+{
+    public sealed record Colour(int Index, string Name, IReadOnlyList<double> Rgb, bool Favorite)
+    {
+        public int Id => Index;
+
+        public static Colour From(JsonElement c) =>
+            new(J.Req(c, "index", J.Int), J.Req(c, "name", J.String), J.Req(c, "rgb", J.ArrayOf(J.Double)), J.Req(c, "favorite", J.Bool));
+    }
+
+    public sealed record Gobo(int Number, string Name, string Picture, string Style, bool Favorite)
+    {
+        public int Id => Number;
+
+        public static Gobo From(JsonElement c) =>
+            new(J.Req(c, "number", J.Int), J.Req(c, "name", J.String), J.Req(c, "picture", J.String),  // base64 PNG/JPEG ("" for a bee eye's lens patterns)
+                J.Req(c, "style", J.String), J.Req(c, "favorite", J.Bool));
+    }
+
+    public static Favorites From(JsonElement c) =>
+        new(J.Req(c, "key", J.String), J.Req(c, "model", J.String), J.Req(c, "colors", J.ArrayOf(Colour.From)), J.Req(c, "gobos", J.ArrayOf(Gobo.From)));
 }
 
 /// What went wrong talking to the setup service (Swift: SetupAPIError): the engine's own words, or not running.
@@ -92,7 +198,7 @@ public sealed class SetupAPIException(string message, bool notRunning = false) :
 {
     public bool NotRunning { get; } = notRunning;
     public static SetupAPIException Server(string s) => new(s);
-    public static SetupAPIException NotRunningError() => new("The engine's setup service is not running.", true);
+    public static SetupAPIException NotRunningError() => new(L("The engine's setup service is not running."), true);
 }
 
 public sealed class SetupAPI
@@ -193,7 +299,37 @@ public sealed class SetupAPI
     public Task<USBInterface[]> UsbInterfaces(CancellationToken ct = default) =>
         Get("api/outputs", c => J.Req(c, "usb", J.ArrayOf(USBInterface.From)), ct: ct);
 
+    /// The rig's groups of lights and what is set for each.
+    public Task<LightGroup[]> LightGroups(string rig, string set, CancellationToken ct = default) =>
+        Get("api/groups", c => J.Req(c, "groups", J.ArrayOf(LightGroup.From)), new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct);
+
+    /// What the show can be built around on this rig (a model, a hand-made group), and what it is ("" nobody).
+    public Task<(string Current, MainChoice[] Choices)> MainCharacter(string rig, string set, CancellationToken ct = default) =>
+        Get("api/main-character", c => (J.Ref(c, "current", J.String) ?? "", J.Req(c, "choices", J.ArrayOf(MainChoice.From))),
+            new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct);
+
+    /// The rig's one main character ("model:<key>", "group:<name>", "" nobody), saved in the rig.
+    public Task SetMainCharacter(string rig, string set, string choice, CancellationToken ct = default) =>
+        Post("api/main-character", new Dictionary<string, object> { ["choice"] = choice }, AnyObject,
+             new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct: ct);
+
+    /// The groups of lights on a layout as the rig editor has it, saved or not, and how each was formed.
+    public Task<LightGroup[]> LayoutGroups(IReadOnlyDictionary<string, JSONValue> layout, CancellationToken ct = default) =>
+        Post("api/groups/layout", new { rig = layout }, c => J.Req(c, "groups", J.ArrayOf(LightGroup.From)), ct: ct);
+
+    /// One group as the main character, or its ceiling (0.05..1), saved in the rig; a running show follows.
+    public async Task SetLightGroup(string rig, string set, string name, bool? lead = null, double? max = null, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object> { ["name"] = name };
+        if (lead is { } l) body["lead"] = l;
+        if (max is { } m) body["max"] = m;
+        await Post("api/groups", body, AnyObject, new Dictionary<string, string> { ["rig"] = rig, ["set"] = set }, ct: ct);
+    }
+
     public Task<DirectorOption[]> Directors(CancellationToken ct = default) => Get("api/directors", J.ArrayOf(DirectorOption.From), ct: ct);
+
+    /// The warning when OpenAI refuses the key in use, else null: no key, or no answer from OpenAI, is no problem here.
+    public Task<string?> AiKeyProblem(CancellationToken ct = default) => Get("api/ai-key", c => J.Ref(c, "problem", J.String), ct: ct);
 
     /// The decision model of a set (on a rig; the active ones by default). A live show follows the change.
     public Task SetDirector(string value, string? rig = null, string? set = null, CancellationToken ct = default) =>
@@ -206,11 +342,13 @@ public sealed class SetupAPI
 
     /// Creates a set and makes it the active one. `grid`: a generated test rig (`layout: "concert"` with
     /// model/count/width/height/depth/lasers; its positions become a rig of the same name), or an empty set.
-    public Task CreateSet(string name, IReadOnlyDictionary<string, object?>? grid = null, string? copyOf = null, CancellationToken ct = default)
+    /// `linked`: a copy of the same lights (a change to one changes it in both sets).
+    public Task CreateSet(string name, IReadOnlyDictionary<string, object?>? grid = null, string? copyOf = null, bool linked = false,
+                          CancellationToken ct = default)
     {
         var body = new Dictionary<string, object?> { ["name"] = name };
         if (grid is not null) body["grid"] = grid;
-        if (copyOf is not null) body["copy"] = copyOf;
+        if (copyOf is not null) { body["copy"] = copyOf; body["linked"] = linked; }
         return Post("api/sets", body, AnyObject, ct: ct);
     }
 
@@ -247,9 +385,53 @@ public sealed class SetupAPI
     public Task RenameFixture(string old, string to, string set, CancellationToken ct = default) =>
         Post("api/fixture/rename", new { set, from = old, to }, AnyObject, ct: ct);
 
-    /// Saves a set alone (its fixtures, patch, output): no rig is touched.
-    public async Task SaveSet(IReadOnlyDictionary<string, JSONValue> layout, string set, CancellationToken ct = default) =>
-        ThrowProblems(await Post("api/rig", layout, SaveResult.From, new Dictionary<string, string> { ["set"] = set, ["setonly"] = "1" }, ct: ct));
+    /// Saves a set alone (its fixtures, patch, output): no rig is touched (a linked light changes in its other sets too).
+    public async Task<SaveResult> SaveSet(IReadOnlyDictionary<string, JSONValue> layout, string set, CancellationToken ct = default)
+    {
+        var r = await Post("api/rig", layout, SaveResult.From, new Dictionary<string, string> { ["set"] = set, ["setonly"] = "1" }, ct: ct);
+        ThrowProblems(r);
+        return r;
+    }
+
+    // MARK: linked fixtures (amadeus/rig/links.py)
+
+    /// The fixture becomes a light of its own: changes to it no longer reach the other sets.
+    public Task Unlink(string id, string set, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["set"] = set, ["unlink"] = id }, AnyObject, ct: ct);
+
+    /// Fixtures of `from` brought into `set`: the same lights (linked) or copies.
+    public Task<CopyInResult> CopyIn(IReadOnlyList<string> ids, string from, string set, bool linked, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["set"] = set, ["from"] = from, ["ids"] = ids.ToArray(), ["linked"] = linked },
+             CopyInResult.From, ct: ct);
+
+    public Task<DuplicateLight[]> Duplicates(CancellationToken ct = default) =>
+        Get("api/links/duplicates", c => J.Req(c, "duplicates", J.ArrayOf(DuplicateLight.From)), ct: ct);
+
+    /// Links fixtures `ids` of `sets` as one light each, with the values `truth` has.
+    public Task Join(IReadOnlyList<string> ids, IReadOnlyList<string> sets, string truth, CancellationToken ct = default) =>
+        Post("api/links", new Dictionary<string, object> { ["join"] = ids.ToArray(), ["sets"] = sets.ToArray(), ["truth"] = truth }, AnyObject,
+             timeout: 120, ct: ct);
+
+    public Task<CombinePlan> CombinePreview(string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same, CancellationToken ct = default) =>
+        Post("api/sets/combine", CombineBody(@base, others, same, preview: true), CombinePlan.From, ct: ct);
+
+    public Task<CombineResult> Combine(string name, string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same,
+                                       IReadOnlyDictionary<string, CombinePlan.Spot> moves, CancellationToken ct = default)
+    {
+        var body = CombineBody(@base, others, same);
+        body["name"] = name;
+        body["moves"] = moves.ToDictionary(p => p.Key, p => new Dictionary<string, int> { ["universe"] = p.Value.Universe, ["address"] = p.Value.Address });
+        return Post("api/sets/combine", body, CombineResult.From, timeout: 120, ct: ct);
+    }
+
+    /// The body of POST /api/sets/combine (for the tests too).
+    public static Dictionary<string, object> CombineBody(string @base, IReadOnlyList<string> others, IReadOnlyList<string>? same, bool preview = false)
+    {
+        var body = new Dictionary<string, object> { ["base"] = @base, ["others"] = others.ToArray() };
+        if (preview) body["preview"] = true;
+        if (same is not null) body["same"] = same.ToArray();
+        return body;
+    }
 
     /// Saves a rig's structure alone (stage, trusses, zones, LED wall), no set placed on it.
     public Task SaveRigStructure(IReadOnlyDictionary<string, JSONValue> layout, string rig, CancellationToken ct = default) =>
@@ -315,7 +497,7 @@ public sealed class SetupAPI
         if (resp.Content.Headers.ContentType?.MediaType?.StartsWith("text/html", StringComparison.Ordinal) != true)
         {
             Decode(data, AnyObject);  // throws the engine's error
-            throw SetupAPIException.Server("The engine sent no hang sheet.");
+            throw SetupAPIException.Server(L("The engine sent no hang sheet."));
         }
         return data;
     }
@@ -365,9 +547,26 @@ public sealed class SetupAPI
                                           CancellationToken ct = default) =>
         Post("api/test-light", new { fixture, rig = layout, on, point = "front" }, LightTest.From, ct: ct);
 
+    /// The calibration on the Sets page: one fixture of a layout lit, a moving head pointed `point` ("front": straight
+    /// out to the audience, "pan": from there turning to one side and back (the reply's `To` and `Side`), "check": the
+    /// check after hanging's way, null: centred), with `cells` a bar's cells red,
+    /// green, blue, white along it (the reply's `Order` says which end red should be at).
+    public Task<LightTest> TestLight(string fixture, bool on, IReadOnlyDictionary<string, JSONValue> layout, string? point, bool cells,
+                                     CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object?> { ["fixture"] = fixture, ["rig"] = layout, ["on"] = on, ["cells"] = cells };
+        if (point is not null) body["point"] = point is "front" or "pan" ? (object)point : true;
+        return Post("api/test-light", body, LightTest.From, ct: ct);
+    }
+
     /// The check after hanging for a layout: its fixtures in the hang sheet's order, with what to see.
     public Task<HangCheckStep[]> HangCheck(IReadOnlyDictionary<string, JSONValue> layout, CancellationToken ct = default) =>
         Post("api/hangcheck", new { rig = layout }, c => J.Req(c, "steps", J.ArrayOf(HangCheckStep.From)), ct: ct);
+
+    /// A lit fixture's minute started again (the calibration: someone is still looking at it). False: it had gone
+    /// dark already.
+    public Task<bool> KeepLight(string fixture, CancellationToken ct = default) =>
+        Post("api/test-light", new { fixture, keep = true }, c => J.Req(c, "on", J.Bool), ct: ct);
 
     /// The calibration that puts a head right the check found hung wrong ("mirrored", "turned", "both"), or the rig
     /// editor's front test saw its beam go "left", "right" or "back" instead.
@@ -388,19 +587,41 @@ public sealed class SetupAPI
         return r.Problems ?? [];
     }
 
+    /// Reads a fixture's manual (a PDF) with AI, your own OpenAI key: the mode's mapping filled from the manual's
+    /// DMX chart, to check and save in the mapper. Nothing is saved by it. Takes up to a few minutes.
+    public Task<FixtureMapping> ReadManual(string key, string mode, string name, byte[] data, CancellationToken ct = default) =>
+        Post("api/fixture/manual", new { key, mode, name, data = Convert.ToBase64String(data) }, FixtureMapping.From, timeout: 300, ct: ct);
+
+    /// A new fixture in your library made from its manual (a PDF, or a picture of its DMX chart), read with AI and
+    /// your own OpenAI key: the manual's largest mode. Its key and mode, or the problems. Takes up to a few minutes.
+    public Task<AmadeusKit.NewFixture> FixtureFromManual(string name, byte[] data, CancellationToken ct = default) =>
+        Post("api/fixture/manual", new { name, data = Convert.ToBase64String(data) }, AmadeusKit.NewFixture.From, timeout: 300, ct: ct);
+
     /// SaveMapping's body: `checked`: every channel was checked on the fixture; `wheel`, `ring`: the colour wheel's or
-    /// the ring's colours were named (saved with it, as they are after a check too).
+    /// the ring's colours were named (saved with it, as they are after a check too). A mapping read from a manual sends
+    /// the wheel and the chart's names and ranges along: the gobos, the prism and the strobe are read from those.
     internal static Dictionary<string, object?> MappingBody(FixtureMapping m, bool @checked, bool wheel, bool ring = false)
     {
-        var chans = m.Channels.Select(c => new { role = c.Role, cell = c.Cell, value = c.Value, attr = c.Attr }).ToList();
+        var chans = m.Channels.Select(c => new { role = c.Role, cell = c.Cell, light = c.Light, value = c.Value, attr = c.Attr }).ToList();
         var body = new Dictionary<string, object?>
         {
             ["key"] = m.Key, ["mode"] = m.Mode, ["kind"] = m.Kind, ["channels"] = chans, ["checked"] = @checked,
+            ["lights"] = m.Lights.Select(l => new { name = l.Name, kind = l.Kind }).ToList(),
         };
-        if ((@checked || wheel) && m.Channels.Any(c => c.Role == "color_wheel") && m.Wheel.Count > 0)
+        var read = m.Manual is not null;
+        if ((@checked || wheel || read) && m.Channels.Any(c => c.Role == "color_wheel") && m.Wheel.Count > 0)
             body["wheel"] = m.Wheel.Select(w => new { name = w.Name, from = w.From, to = w.To, rgb = w.Rgb }).ToList();
-        if ((@checked || ring) && m.Channels.Any(c => c.Role == "ring_color") && m.Ring.Count > 0)
+        if ((@checked || ring || read) && m.Channels.Any(c => c.Role == "ring_color") && m.Ring.Count > 0)
             body["ring"] = m.Ring.Select(w => new { name = w.Name, from = w.From, to = w.To, rgb = w.Rgb }).ToList();
+        if (m.Manual is { } manual)
+            body["manual"] = new Dictionary<string, object?>
+            {
+                ["file"] = manual.File,
+                ["channels"] = m.Channels.Select(c => new
+                {
+                    name = c.Name, ranges = c.Ranges.Select(r => new object[] { r.Lo, r.Hi, r.What }).ToList(),
+                }).ToList(),
+            };
         return body;
     }
 
@@ -412,6 +633,26 @@ public sealed class SetupAPI
         if (lumens is { } l) body["lumens"] = l;
         var r = await Post("api/fixture/lens", body, SaveResult.From, ct: ct);
         return r.Problems ?? (r.Error is { } e ? [e] : []);
+    }
+
+    /// A model's colour-wheel slots and gobos, each marked favourite or not.
+    public Task<Favorites> Favorites(string key, CancellationToken ct = default) =>
+        Get("api/fixture/favorites", AmadeusKit.Favorites.From, new Dictionary<string, string> { ["key"] = key }, ct);
+
+    /// Marks a model's favourite colours (wheel slot indices) and gobos (gobo numbers), into your copy of it: the
+    /// show prefers them on every fixture of that model. A list given replaces that kind's; null leaves it as it is.
+    public async Task<IReadOnlyList<string>> SaveFavorites(string key, IReadOnlyList<int>? colors, IReadOnlyList<int>? gobos, CancellationToken ct = default)
+    {
+        var r = await Post("api/fixture/favorites", FavoritesBody(key, colors, gobos), SaveResult.From, ct: ct);
+        return r.Problems ?? (r.Error is { } e ? [e] : []);
+    }
+
+    internal static Dictionary<string, object?> FavoritesBody(string key, IReadOnlyList<int>? colors, IReadOnlyList<int>? gobos)
+    {
+        var body = new Dictionary<string, object?> { ["key"] = key };
+        if (colors is not null) body["colors"] = colors;
+        if (gobos is not null) body["gobos"] = gobos;
+        return body;
     }
 
     /// The common layouts a fixture without a brand is made from, the closest to `type` and `channels` first.
@@ -463,7 +704,7 @@ public sealed class SetupAPI
         if (type?.StartsWith("application/pdf", StringComparison.Ordinal) != true)
         {
             Decode(data, AnyObject);  // throws the engine's error
-            throw SetupAPIException.Server("The engine sent no page.");
+            throw SetupAPIException.Server(L("The engine sent no page."));
         }
         return data;
     }
@@ -629,15 +870,29 @@ public sealed record FixtureMapping
         public string Attr { get; init; } = "";
         public string Role { get; init; } = "";    // a Role's role, "hold" (held at value) or "keep" (as converted)
         public int Cell { get; init; }             // 0: the whole fixture
+        public int Light { get; init; }            // a party bar's light it belongs to: 1… into Lights; 0 the whole fixture
         public int Value { get; init; }
         public string Name { get; init; } = "";
         public IReadOnlyList<Range> Ranges { get; init; } = [];
         public int Id => N;
 
+        /// A laser in an effect light (its name or what it is says so, or the show plays it as one): a setting that
+        /// needs the user's attention (amadeus/engine/party_lasers.py).
+        public bool IsLaser => Role == "party_laser" || Attr.Contains("laser") || Name.Contains("laser", StringComparison.OrdinalIgnoreCase);
+
+        /// What the mapper says about it: null for a channel that isn't a laser; Warn when it lights.
+        public (string Text, bool Warn)? LaserNote =>
+            !IsLaser ? null
+            : Role == "party_laser" ? (Strings.L("The show lights this laser in drops and the heaviest moments. A party laser has no scan safety: aim the fixture above the audience’s heads, never into eyes."), true)
+            : Role == "hold" && Value > 0 ? (Strings.L("This laser is on for the whole show, whatever the music. Hold it at 0, or choose Laser so the show lights it in the big moments only."), true)
+            : Role == "hold" ? (Strings.L("Laser: off. Choose Laser to let the show light it in drops and the heaviest moments."), false)
+            : null;
+
         public static Channel From(JsonElement c) => new()
         {
             N = J.Req(c, "n", J.Int), Attr = J.Req(c, "attr", J.String), Role = J.Req(c, "role", J.String),
-            Cell = J.Req(c, "cell", J.Int), Value = J.Req(c, "value", J.Int), Name = J.Req(c, "name", J.String),
+            Cell = J.Req(c, "cell", J.Int), Light = J.Val(c, "light", J.Int) ?? 0, Value = J.Req(c, "value", J.Int),
+            Name = J.Req(c, "name", J.String),
             Ranges = J.Req(c, "ranges", J.ArrayOf(Range.From)),
         };
     }
@@ -658,6 +913,55 @@ public sealed record FixtureMapping
     public IReadOnlyList<Slot> Wheel { get; init; } = [];
     public IReadOnlyList<Slot> Ring { get; init; } = [];   // the colours of an LED ring or strip round the lens (a ring_color channel)
 
+    /// Filled from the fixture's manual, read with AI (amadeus/library/manual.py): which file, and which of the
+    /// manual's modes was used. Saved with the mapping: the chart's names and ranges are kept with the fixture.
+    public sealed record ManualSource(string File, string Mode, IReadOnlyList<ManualSource.ModeInfo> Modes)
+    {
+        public sealed record ModeInfo(string Name, int Channels)
+        {
+            public static ModeInfo From(JsonElement c) => new(J.Req(c, "name", J.String), J.Req(c, "channels", J.Int));
+        }
+
+        public static ManualSource From(JsonElement c) =>
+            new(J.Req(c, "file", J.String), J.Req(c, "mode", J.String), J.Ref(c, "modes", J.ArrayOf(ModeInfo.From)) ?? []);
+    }
+
+    public ManualSource? Manual { get; init; }
+
+    /// A party bar's lights (a GigBAR: pars, derbies, a strobe, a laser, small moving heads on one address), said
+    /// here or read from its manual: each channel's Light says which it belongs to. Saved as the fixture's parts
+    /// (amadeus/library/parts.py from_lights): the show plays each as what it is. Empty: it is one light.
+    public sealed record LightPart(string Name, string Kind)   // "light" in the file
+    {
+        public static LightPart From(JsonElement c) => new(J.Req(c, "name", J.String), J.Req(c, "kind", J.String));
+    }
+
+    public IReadOnlyList<LightPart> Lights { get; init; } = [];
+    public IReadOnlyDictionary<string, string> LightKinds { get; init; } = DefaultLightKinds;
+
+    public static readonly IReadOnlyDictionary<string, string> DefaultLightKinds = new Dictionary<string, string>
+    {
+        ["moving_head"] = "Moving head", ["par"] = "Par", ["effect"] = "Derby / effect", ["strobe"] = "Strobe", ["laser"] = "Laser",
+    };
+
+    /// The name a light is shown by in the channels' Light picker.
+    public string LightName(int k)
+    {
+        if (k < 1 || k > Lights.Count) return Strings.L("Whole fixture");
+        var n = Lights[k - 1].Name.Trim();
+        return n.Length == 0 ? Strings.L("Light") + $" {k}" : n;
+    }
+
+    /// A light removed: its channels go to the whole fixture, the later lights move up one.
+    public FixtureMapping WithoutLight(int k)
+    {
+        if (k < 1 || k > Lights.Count) return this;
+        var lights = Lights.ToList();
+        lights.RemoveAt(k - 1);
+        var chans = Channels.Select(c => c with { Light = c.Light == k ? 0 : c.Light > k ? c.Light - 1 : c.Light }).ToList();
+        return this with { Lights = lights, Channels = chans };
+    }
+
     public static FixtureMapping From(JsonElement c) => new()
     {
         Key = J.Req(c, "key", J.String), Name = J.Req(c, "name", J.String), Mode = J.Req(c, "mode", J.String),
@@ -667,6 +971,9 @@ public sealed record FixtureMapping
         Made = J.Val(c, "made", J.Bool) ?? false, Checked = J.Val(c, "checked", J.Bool) ?? true,
         Check = J.Ref(c, "check", J.ArrayOf(Answer.From)) ?? [], Wheel = J.Ref(c, "wheel", J.ArrayOf(Slot.Decode)) ?? [],
         Ring = J.Ref(c, "ring", J.ArrayOf(Slot.Decode)) ?? [],
+        Manual = J.Ref(c, "manual", ManualSource.From),
+        Lights = J.Ref(c, "lights", J.ArrayOf(LightPart.From)) ?? [],
+        LightKinds = J.Ref(c, "light_kinds", J.DictOf(J.String)) ?? DefaultLightKinds,
     };
 
     /// The values sent while channel `probe` is checked at `value`: the others hold the light on and the head in
@@ -788,6 +1095,11 @@ public sealed record LightTest
     public int? WireUniverse { get; init; }           // the Art-Net / sACN universe it goes out as
     public IReadOnlyList<int> Channels { get; init; } = [];  // first and last DMX channel (empty: no start address)
     public Vector3? Dir { get; init; }                // a pointed head: where its beam goes (world, as the feed's)
+    public Vector3? Pos { get; init; }                // a pointed head: where it is (metres, as the feed's)
+    public Vector2? Stage { get; init; }              // the stage's width and height, metres
+    public string Order { get; init; } = "";          // a bar's cells lit in colours: which end red should be at, in words
+    public Vector3? To { get; init; }                 // the pan test: where its beam turns to from `Dir`, and back
+    public string Side { get; init; } = "";           // the pan test: that turn is to the audience's "left" or "right" ("": none)
 
     public static LightTest From(JsonElement c) => new()
     {
@@ -795,6 +1107,11 @@ public sealed record LightTest
         Universe = J.Req(c, "universe", J.Int), WireUniverse = J.Val(c, "wire_universe", J.Int),
         Channels = J.Ref(c, "channels", J.ArrayOf(J.Int)) ?? [],  // null: no start address (switching off one)
         Dir = J.Ref(c, "dir", J.ArrayOf(J.Float)) is { Length: >= 3 } d ? new Vector3(d[0], d[1], d[2]) : null,
+        Pos = J.Ref(c, "pos", J.ArrayOf(J.Float)) is { Length: >= 3 } at ? new Vector3(at[0], at[1], at[2]) : null,
+        Stage = J.Ref(c, "stage", J.ArrayOf(J.Float)) is { Length: >= 2 } st ? new Vector2(st[0], st[1]) : null,
+        Order = J.Ref(c, "order", J.String) ?? "",
+        To = J.Ref(c, "to", J.ArrayOf(J.Float)) is { Length: >= 3 } t ? new Vector3(t[0], t[1], t[2]) : null,
+        Side = J.Ref(c, "side", J.String) ?? "",
     };
 
     /// "universe 1, channels 43–50 · Art-Net → 2.0.0.10:6454 (universe 1 on the wire)"
@@ -804,9 +1121,9 @@ public sealed record LightTest
         {
             var first = Channels.Count > 0 ? Channels[0] : 0;
             var last = Channels.Count > 0 ? Channels[^1] : first;
-            var s = new StringBuilder($"universe {Universe}, channels {first}–{last} · {Output}");
-            if (WireUniverse is { } w) s.Append($" (universe {w} on the wire)");
-            return s.ToString();
+            return WireUniverse is { } w
+                ? L("universe {0}, channels {1}–{2} · {3} (universe {4} on the wire)", Universe, first, last, Output, w)
+                : L("universe {0}, channels {1}–{2} · {3}", Universe, first, last, Output);
         }
     }
 }
@@ -840,8 +1157,8 @@ public sealed record DMXDevice
 
     public string AddressText => Type switch
     {
-        "sacn" => Ip ?? "multicast",
-        "enttec_pro" => Port is { } p ? (p == "auto" ? "first one found" : RigFile.LastPathComponent(p)) : "auto",
+        "sacn" => Ip ?? L("multicast"),
+        "enttec_pro" => Port is { } p ? (p == "auto" ? L("first one found") : RigFile.LastPathComponent(p)) : "auto",
         _ => Ip ?? "–",
     };
 

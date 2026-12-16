@@ -48,6 +48,60 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
         "White, pale cyan and blue. Clean, minimal, cold.",
         [(0.85, 0.95, 1.0), (0.3, 0.8, 1.0), (0.1, 0.35, 1.0), (1.0, 1.0, 1.0)],
     ),
+    # more colours for the night (2026-12-07): the genres' lists take them in, the night's repertoire turns through
+    # them (show/repertoire.py), so a night isn't warm and gold from start to end
+    "sunset": (
+        "Hot pink, orange and violet: a sunset over the sea. Deep house, afro, balearic.",
+        [(1.0, 0.1, 0.45), (1.0, 0.4, 0.0), (0.5, 0.0, 0.9), (1.0, 0.6, 0.1)],
+    ),
+    "ocean": (
+        "Teal, aqua and deep blue: under water. Deep, melodic, rolling.",
+        [(0.0, 0.7, 0.65), (0.0, 0.25, 0.9), (0.0, 1.0, 0.85), (0.3, 0.9, 1.0)],
+    ),
+    "ultraviolet": (
+        "UV violet, magenta and deep blue: dark and late, a warehouse at 4 am.",
+        [(0.45, 0.0, 1.0), (0.9, 0.0, 0.7), (0.1, 0.0, 0.85), (0.7, 0.2, 1.0)],
+    ),
+    "emerald": (
+        "Emerald, jade and white: fresh and hypnotic, a forest.",
+        [(0.0, 0.85, 0.3), (0.0, 0.7, 0.6), (0.85, 1.0, 0.9), (0.2, 1.0, 0.2)],
+    ),
+    "aurora": (
+        "Green, cyan, violet and magenta: northern lights. Euphoric, melodic, trance.",
+        [(0.1, 1.0, 0.5), (0.0, 0.75, 1.0), (0.55, 0.0, 1.0), (0.9, 0.0, 0.6)],
+    ),
+    "crimson": (
+        "Crimson, magenta and blush white: dark, sexy, intense.",
+        [(0.85, 0.0, 0.1), (1.0, 0.0, 0.5), (1.0, 0.8, 0.85), (0.55, 0.0, 0.2)],
+    ),
+    "citrus": (
+        "Lemon, lime and orange: sunny, summer, a beach party.",
+        [(1.0, 0.85, 0.0), (0.5, 1.0, 0.0), (1.0, 0.45, 0.0), (1.0, 1.0, 0.4)],
+    ),
+    "candy": (
+        "Bubblegum pink, sky blue and lilac: sweet and playful, pop.",
+        [(1.0, 0.3, 0.7), (0.3, 0.7, 1.0), (0.75, 0.45, 1.0), (1.0, 0.6, 0.85)],
+    ),
+    "miami": (
+        "Hot pink, cyan and violet: the 80s, Miami, synthwave and nu-disco.",
+        [(1.0, 0.0, 0.6), (0.0, 0.85, 1.0), (0.6, 0.0, 1.0), (1.0, 0.3, 0.8)],
+    ),
+    "royal": (
+        "Royal blue and gold: classy and grand, a gala.",
+        [(0.05, 0.15, 0.9), (1.0, 0.7, 0.1), (0.3, 0.0, 0.8), (1.0, 0.85, 0.4)],
+    ),
+    "rose": (
+        "Rose, red and blush: romantic, love songs, a first dance.",
+        [(1.0, 0.25, 0.45), (0.9, 0.0, 0.15), (1.0, 0.75, 0.7), (1.0, 0.45, 0.6)],
+    ),
+    "tungsten": (
+        "Amber, sodium orange and warm white: old lamps, industrial, raw.",
+        [(1.0, 0.5, 0.05), (1.0, 0.7, 0.3), (1.0, 0.95, 0.8), (0.85, 0.35, 0.0)],
+    ),
+    "contrast": (
+        "Red against deep blue, with white: hard contrast, techno, rock.",
+        [(1.0, 0.0, 0.05), (0.05, 0.15, 1.0), (1.0, 1.0, 1.0), (0.6, 0.0, 0.9)],
+    ),
     # only offered when a genre's style asks for them (amadeus/director/style.py)
     "gold": (
         "Gold, amber and deep purple. Classy, warm, hip-hop, soul, funk.",
@@ -56,6 +110,23 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
     "disco": (
         "Hot pink, violet, gold and turquoise. Glitter: a lit-up dance floor, disco.",
         [(1.0, 0.0, 0.55), (0.55, 0.0, 1.0), (1.0, 0.7, 0.05), (0.0, 0.85, 0.8)],
+    ),
+    "rave": (
+        "Hot pink, azure, sunshine yellow and lime: a 90s rave flyer, happy hardcore.",
+        [(1.0, 0.0, 0.5), (0.0, 0.55, 1.0), (1.0, 0.85, 0.0), (0.3, 1.0, 0.0)],
+    ),
+    "fiesta": (
+        "Papel picado: rosa mexicano, turquoise, sunshine yellow, lime green, orange and violet, all at once: a "
+        "Mexican fiesta, cumbia.",
+        [(1.0, 0.0, 0.45), (0.0, 0.8, 0.75), (1.0, 0.8, 0.0), (0.2, 0.9, 0.0), (1.0, 0.35, 0.0), (0.55, 0.0, 1.0)],
+    ),
+    "tropical": (
+        "Turquoise, coral, mango, lime and hot pink: a beach party on the Caribbean coast, cumbia and tropical.",
+        [(0.0, 0.75, 0.8), (1.0, 0.3, 0.25), (1.0, 0.6, 0.0), (0.45, 1.0, 0.1), (1.0, 0.0, 0.5)],
+    ),
+    "toxic": (
+        "Acid green, violet, cyan and hot magenta: a bass-music rave, dubstep's growls.",
+        [(0.35, 1.0, 0.0), (0.55, 0.0, 1.0), (0.0, 0.9, 1.0), (1.0, 0.0, 0.6)],
     ),
     "stage": (
         "Warm white, amber and deep blue. A concert stage: rock, live bands.",
@@ -75,13 +146,30 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
         [(0.0, 0.55, 0.12), (1.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.0, 0.7, 0.2)],
     ),
 }
-DEFAULT_PALETTES = ["warm", "cool", "neon", "fire", "ice"]  # without a style
+DEFAULT_PALETTES = [  # without a style
+    "warm", "cool", "neon", "fire", "ice", "sunset", "ocean", "ultraviolet", "emerald", "aurora", "crimson", "citrus",
+    "candy", "miami", "royal", "rose", "tungsten", "contrast",
+]  # fmt: skip
+# A palette's family, for the night's repertoire (show/repertoire.py) and the warm-up's calm colours (show/arc.py):
+# warm (reds, ambers, golds, pinks), cool (blues, greens, violets) or mixed (many hues at once, two that fight)
+FAMILY = {
+    **dict.fromkeys(("warm", "fire", "gold", "sunset", "crimson", "citrus", "rose", "tungsten", "stage", "prydz"),
+                    "warm"),
+    **dict.fromkeys(("cool", "ice", "ocean", "ultraviolet", "emerald", "aurora", "prydz_blue", "prydz_green"), "cool"),
+    **dict.fromkeys(("neon", "disco", "rave", "fiesta", "tropical", "toxic", "candy", "miami", "royal", "contrast"),
+                    "mixed"),
+}  # fmt: skip
 
 PAR_BASE = [
     ("off", "Pars dark between hits: punchy, high contrast."),
     ("dim", "Pars glow softly in the base colour between hits."),
     ("full", "Pars stay bright in the base colour; hits change the colour rather than the brightness."),
     ("fade", "Pars slowly cross-fade through the palette: calm, no hard edges."),
+    (
+        "sides",
+        "Pars in two colours, mirrored left and right: the outer ones glow in the base colour, the inner ones in "
+        "the accent; a hit turns each to the other's colour.",
+    ),
 ]
 
 PAR_ACCENT = [
@@ -91,6 +179,11 @@ PAR_ACCENT = [
     ("chase", "Each hit lights the next par in the accent colour: light runs across the stage."),
     ("alternate", "Odd and even pars swap on each hit: ping-pong."),
     ("sparkle", "Each hit flashes one random par in the accent colour: sparse, glittery."),
+    (
+        "run",
+        "A short shot runs across the pars from the middle out, pair after pair: 1/8 or 1/16 notes where the kick "
+        "runs, a step per synth note where it doesn't. Fast and aggressive: for hard genres (hardcore).",
+    ),
     (
         "melody",
         "Pars play the melody: each lead note lights the par matching its pitch (low notes left, high "
@@ -105,14 +198,31 @@ TRIGGERS = [
     (
         "dembow",
         "Boom-tac, for reggaeton: the rig plays kick and snare as two voices, whole groups each: some on the "
-        "kick (boom, its 1/8 runs too) in the base colour, the others on the snare's dembow (tac) in the accent "
-        "colour. Where the beat drops out for a moment the light pauses, and the beat's return hits on all.",
+        "kick (boom) in the base colour, the others on the snare's dembow (tac) in the accent colour. Where the "
+        "beat drops out for a moment the light pauses, and the beat's return hits on all; where the kick leaves "
+        "the dembow for a run (boom boom boom boom) the rig plays it as a waterfall, group by group, and lands "
+        "on all.",
+    ),
+    (
+        "cumbia",
+        "The cumbia's swing, for cumbia: the rig dances it as two voices, whole groups each, call and response on "
+        "every beat: some on the bass on the beat (the boom), the others on the güiro's scrape and the llamador on "
+        "its 'and' (the cha). Each section in its own colour of the palette, all of them on to the next every "
+        "bar, so the rig dances in all the fiesta's colours at once. Where the beat drops out for a moment the "
+        "light pauses, and the beat's return hits on all.",
     ),
     (
         "drums",
         "The drum kit, for rock and metal: the rig plays kick and snare as two voices, whole groups each: some on "
         "the kick in the base colour, the others on the snare in the accent colour, ringing out with its reverb; "
         "a few lights flash on the guitar's strums.",
+    ),
+    (
+        "dubstep",
+        "Dubstep's layers, for dubstep and brostep: the main group of heads plays the drop's growl pulse by pulse, "
+        "every wobble, stab and yoy as a note (LED fixtures pulse with it, lamps hold its notes), a new colour with "
+        "each new sound; the other groups play the half-time drums, some on the kick in the base colour, the others "
+        "on the snare in the accent colour.",
     ),
     ("hats", "Hi-hats: an energetic groove; the lights still switch on the kick (never blinking per hat)."),
     ("accents", "Only big hits and impacts: sparse and dramatic."),
@@ -147,9 +257,19 @@ HEAD_LIGHT = [
         "sweep or ballyhoo; never in calm parts, and not for long stretches.",
     ),
     (
+        "hammer",
+        "Four bars of beams punching on every kick, so the movement shows, then four bars of strobe, in turn: a "
+        "long climax played hard. For drops and the top of a build, with a big movement like the twister.",
+    ),
+    (
         "random",
         "Every head lights on its own random kicks: a restless rig, each head its own rhythm. Great while "
         "the heads do a tilt wave; for energetic parts, not for calm ones.",
+    ),
+    (
+        "run",
+        "A short shot runs across the heads from the middle out, pair after pair: 1/8 or 1/16 notes where the "
+        "kick runs, a step per synth note where it doesn't. Fast and aggressive: for hard genres (hardcore).",
     ),
     ("accents", "Beams mostly dim, flaring up on big hits."),
     (
@@ -169,7 +289,21 @@ MOVEMENTS = [  # the path; how heads relate to each other is the formation
     ("step_on_beat", "Jump to a new spot on every beat: sharp and rhythmic, works well with steady light."),
     ("bounce", "Snap up and down on every beat: fast and punchy."),
     ("swing", "Snap left and right on every beat: fast and punchy."),
+    (
+        "sway",
+        "The heads dance the basic step: out to one side and down on a beat, back up in the middle on the next, "
+        "out to the other side and down, up in the middle: hips swinging with the music, landing on every beat. "
+        "Mirror: left and right dance towards each other; wave: the step rolls along the row. For latin dances "
+        "(cumbia, salsa) and anything that swings.",
+    ),
     ("ballyhoo", "Fast, wide, unpredictable movement. Peaks only."),
+    (
+        "twister",
+        "The beams twist round each other like a tornado: every head circles a shared point, each a step further "
+        "round than its neighbour, so the whole rig turns as one twisted shape. One turn per bar at the peaks, slow "
+        "and huge in a break. Sync: one twister; mirror: two turning against each other; fan: wide; focus: a tight "
+        "rope; each group its own when the groups act apart. Stunning alone in haze, and it spirals up in a build.",
+    ),
     (
         "tilt_wave",
         "A row of heads tilting up and down in a wave that rolls over the row, each head a step behind its "
@@ -177,11 +311,48 @@ MOVEMENTS = [  # the path; how heads relate to each other is the formation
         "grooves and drops, with the light steady or pulsing at random; not for calm parts.",
     ),
     (
+        "bed",
+        "Moving heads like lasers: the beams of the whole rig lie side by side in one flat fan just over the "
+        "crowd, a sheet of light, and a slow wave rolls through it while the sheet rises over the crowd and sinks "
+        "onto it, like the surface of water seen from below. Very gentle; the beams stay on, thin and open, and "
+        "every head plays along. Sync: one wave across; mirror: from the middle out; wave: two waves at once; fan: "
+        "wide; cross: the beams woven through each other. Now and then heads with a pinhole or small-dots gobo put "
+        "it in by themselves: bundles of needles, even more like lasers. Magic in haze: for intros, breakdowns, "
+        "verses and melodic grooves, aimed at the crowd; not for drops.",
+    ),
+    (
+        "pendulum",
+        "One side to the other per bar: the beam hangs at the end, swings through and lands on the one, dipping "
+        "through the middle like a bob. Mirror: two pendulums swinging against each other. Unhurried, for grooves, "
+        "verses, intros and breaks.",
+    ),
+    ("spiral", "A circle that opens wide and closes again every four bars: hypnotic; good in builds and breaks."),
+    ("rose", "A flower of three or four petals drawn in the air, through the middle and out again; for flowing parts."),
+    ("knot", "A Lissajous knot: loops across and up at once, never quite the same twice in a row; for flowing parts."),
+    (
+        "scissor",
+        "Every other head moves the other way, so the beams keep crossing like scissors (across, up and down, or "
+        "both). Lively without being per beat: grooves and choruses.",
+    ),
+    (
+        "zigzag",
+        "Steps across the room on the beat, up and down on every step, and back again: sharp and rhythmic like "
+        "step_on_beat, but it travels. For energetic grooves and drops; not for calm parts.",
+    ),
+    (
         "pour",
         "Beams pour down: lit high up at the ceiling, they fall fast to the floor, let go there and fly back up "
         "in the dark, landing on the beat for the next fall (the pour plays its own light). Sync: a curtain "
         "coming down; wave: a cascade along the row; individual grouping: every head on its own beat. For "
         "energetic grooves and drops; not for calm parts.",
+    ),
+    (
+        "interleave",
+        "A row split into its odd and even heads (1-3-5-7 and 2-4-6-8) taking turns fast: one half lit, then the "
+        "other, ping-pong on the beat grid (eighth notes in a drop, a beat each in a groove). The two halves' "
+        "beams cross each other, and every two bars one half sits out two beats in the dark while it moves, "
+        "coming back somewhere new: a surprise each time. It plays its own light. For drops, peaks and driving "
+        "grooves; not for calm parts.",
     ),
 ]
 
@@ -205,6 +376,9 @@ HEAD_COLOR = [
     ("accent", "The accent colour: contrast between heads and pars."),
     ("white", "Open white beams: crisp, cut through the colour."),
     ("cycle", "A new palette colour every bar."),
+    ("sides", "Two colours, mirrored left and right: the outer heads in the base colour, the inner in the accent."),
+    ("wave", "All heads in the base colour, a white wave running through them once a bar, there and back."),
+    ("wave_accent", "All heads in the base colour, an accent-colour wave running through them once a bar."),
 ]
 
 BEAM_FX = [  # what the moving heads' beam itself looks like (gobo wheel, prism, frost)
@@ -261,7 +435,7 @@ GROUPINGS = [  # only asked when the rig has several groups of heads (overhead, 
     ),
     (
         "solo",
-        "Only the FEATURED groups perform; all other heads are dimmed and still. Sparse, focused; great "
+        "Only the FEATURED groups perform; all other heads are dark and still. Sparse, focused; great "
         "for intros, breakdowns and to reveal parts of the rig one by one.",
     ),
     (
@@ -280,7 +454,8 @@ LAYER_SPLITS = [  # layering: which heads carry a dim base layer and which play 
     ("none", "No layering: every head plays the same light."),
     (
         "alternate",
-        "Every other head in each group holds a soft base glow; the heads in between play the accents. "
+        "Every other section (one model in one place, left and right alike) holds a soft base glow; the sections "
+        "in between play the accents. "
         "A carpet of light with hits popping out of it.",
     ),
     (

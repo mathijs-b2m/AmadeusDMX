@@ -5,12 +5,16 @@ import AmadeusKit
 import SwiftUI
 
 struct PatchInspector: View {
+    @Environment(AppModel.self) private var model
     let ids: Set<String>
     let fixtures: [[String: Any]]                       // the set's fixtures, as in its file
     let definition: (String) -> FixtureDefinition?
     /// Change the set's fixtures (the closure gets them, returns them changed); saved at once.
     let apply: (String, (inout [[String: Any]]) -> Void) -> Void
     let rename: (String, String) -> Void
+    /// Linked fixtures (by id): the other sets the same light is in.
+    var linked: [String: [Workspace.LinkedCopy]] = [:]
+    var unlink: (String) -> Void = { _ in }
     /// A fixture definition changed (its lens): read it again.
     var redefined: (String) -> Void = { _ in }
 
@@ -20,12 +24,21 @@ struct PatchInspector: View {
     /// The text field being edited: what is typed there is saved on Return, on leaving it or on Save.
     @FocusState private var focus: Field?
     enum Field { case name, address }
+    @State private var favourites: Favorites?   // the one selected fixture's model's favourite colours and gobos
     @State private var sent = ""   // the last change sent ("id:address" or "id>name"): sent once, not on every blur
 
     private func string(_ f: [String: Any], _ k: String) -> String { f[k] as? String ?? "" }
     private func int(_ f: [String: Any], _ k: String, _ d: Int) -> Int { (f[k] as? NSNumber)?.intValue ?? d }
     /// The start address, nil when it has none yet (added fixtures wait for you to give them one).
     private func addr(_ f: [String: Any]) -> Int? { (f["address"] as? NSNumber)?.intValue }
+
+    /// The model whose favourites are shown: one fixture selected, not smoke or a laser.
+    private var favouritesKey: String? {
+        guard selected.count == 1, let f = selected.first else { return nil }
+        let key = string(f, "fixture")
+        guard let def = definition(key), ![FixtureKind.smoke, .laser].contains(def.elementKind) else { return nil }
+        return key
+    }
 
     private var selected: [[String: Any]] {
         fixtures.filter { ids.contains(string($0, "id")) }
@@ -63,6 +76,11 @@ struct PatchInspector: View {
         }
         .formStyle(.grouped)
         .onAppear(perform: sync)
+        .task(id: favouritesKey) {
+            favourites = nil
+            guard let key = favouritesKey else { return }
+            favourites = try? await model.api.favorites(key: key)
+        }
         .onChange(of: ids) { old, _ in commit(old); sync() }   // another fixture picked: keep what was typed
         .onChange(of: focus) { old, _ in if old != nil { commit(ids) } }
     }
@@ -97,6 +115,18 @@ struct PatchInspector: View {
     private func single(_ f: [String: Any]) -> some View {
         let id = string(f, "id"), key = string(f, "fixture"), def = definition(key)
         let u = int(f, "universe", 1), a = addr(f), n = footprint(f)
+        if let others = linked[id], !others.isEmpty {
+            SwiftUI.Section {
+                Label("Also in " + others.map(\.set).joined(separator: ", "), systemImage: "link")
+                    .foregroundStyle(.tint)
+                Button("Unlink", systemImage: "link.badge.plus") { unlink(id) }
+                    .help("Make it a light of its own in this set: changes here no longer reach the others")
+            } header: {
+                Text("The same light")
+            } footer: {
+                Text("Its name, mode, address and calibration change in every one of these sets, and where it hangs on a rig they share. Moving its address here can make it overlap something there: you'll be told.")
+            }
+        }
         SwiftUI.Section(def?.name ?? key) {
             HStack {
                 TextField("Name", text: $name)
@@ -164,6 +194,7 @@ struct PatchInspector: View {
         }
         if let def, ![FixtureKind.smoke, .laser].contains(def.elementKind) {
             LensSection(key: key, definition: def, saved: redefined)
+            if favourites?.key == key { FavoritesSection(key: key, name: def.name, favs: $favourites) }
         }
         if def?.isMoving == true {
             SwiftUI.Section("Motion") {
@@ -184,7 +215,8 @@ struct PatchInspector: View {
         let keys = Set(sel.map { string($0, "fixture") })
         let ids = Set(sel.map { string($0, "id") })
         let universes = Set(sel.map { int($0, "universe", 1) })
-        SwiftUI.Section("\(sel.count) fixtures") {
+        let linkedCount = ids.filter { linked[$0] != nil }.count
+        SwiftUI.Section {
             if keys.count == 1, let key = keys.first, let def = definition(key) {
                 let modes = Set(sel.map { string($0, "mode") })
                 Picker("DMX mode", selection: Binding(get: { modes.count == 1 ? modes.first! : "" }, set: { m in
@@ -198,6 +230,12 @@ struct PatchInspector: View {
                     value: Binding(get: { universes.min() ?? 1 }, set: { nu in
                         apply("Change Universe") { all in for id in ids { Self.set(&all, id) { $0["universe"] = nu } } }
                     }), in: 1...64)
+        } header: {
+            Text("\(sel.count) fixtures")
+        } footer: {
+            if linkedCount > 0 {
+                Label("\(linkedCount) of them are linked: their changes reach the other sets they are in too.", systemImage: "link")
+            }
         }
         SwiftUI.Section {
             HStack {

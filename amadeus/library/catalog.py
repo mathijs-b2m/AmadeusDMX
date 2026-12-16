@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from functools import cache
 
-from amadeus.library import ddf, ofl, qlc, shadow
+from amadeus.library import ddf, ofl, parts, qlc, shadow
 from amadeus.library import fixtures as fxlib
 from amadeus.library.ofl import _tokens
 
@@ -55,9 +55,14 @@ LOCAL_TYPES = {
 
 def _typed(c: dict) -> dict:
     """Fill in "type" (moving head, par, led bar, …) and for moving heads "look" (beam/spot/wash/hybrid)."""
+    if c.get("lights"):  # several lights on one bar (a GigBAR): what's on it (library/parts.py summary)
+        c["type"], c["look"] = "fx bar", c["lights"]
+        return c
     if "type" not in c:
         cats = c.get("categories", [])
         c["type"] = next((t for cat, t in OFL_TYPES if cat in cats), LOCAL_TYPES.get(c.get("kind"), "other"))
+    if c["type"] in ("led bar", "par") and fxlib.TUBE_WORDS.search(c.get("model", "")):
+        c["type"] = "led tube"  # (fixtures.tube: a stick that glows all round)
     if c["type"] == "moving head" and not c.get("look"):
         from amadeus.library.qlc import LOOKS
 
@@ -97,6 +102,8 @@ def _candidates_uncached() -> list[dict]:
         )
         if d["kind"] == "moving_head" and "gobo_names" in d and "beam" not in d["model"].lower():
             out[-1]["look"] = "spot"
+        if lights := parts.summary(d):
+            out[-1]["lights"] = lights
     for source, index in (("qlc", qlc.index), ("ofl", ofl.index)):
         out += [_typed(dict(c, source=source)) for c in _source_index(source, index)]
     out += [_typed(dict(c, source="ddf")) for c in shadow.index("ddf") or []]

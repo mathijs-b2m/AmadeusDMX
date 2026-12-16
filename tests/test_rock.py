@@ -94,7 +94,7 @@ def test_rock_plays_the_kit(track, path):
     assert e.kit.source == "mix"  # (no separated drums here: the analysis' own kick and snare)
     # two voices, and still no flicker: no more fast on-off cycles than the same track lit as pop
     assert flicker(e, rig, a) <= flicker(Engine(a, _plan(a, rig, "pop"), rig), rig, a)
-    lights = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par")]
+    lights = [x["id"] for x in rig["elements"] if x["kind"] in ("head", "par") and not x.get("uplight")]
     if len(lights) < 2:
         return
     d = max((d for d in body if d.par_accent != "none"), key=lambda d: d.end - d.start)

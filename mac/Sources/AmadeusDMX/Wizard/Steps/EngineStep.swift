@@ -38,8 +38,10 @@ struct EngineStep: View {
         p.canChooseDirectories = true
         p.canChooseFiles = false
         p.message = "Choose the Amadeus DMX folder (with amadeus/ and .venv/)"
-        if p.runModal() == .OK, let url = p.url {
-            error = model.useWorkspace(url) ? nil : "No engine in that folder."
+        Task {
+            if let url = await FixtureSources.choose(p) {   // a sheet on the assistant: it keeps the focus
+                error = model.useWorkspace(url) ? nil : "No engine in that folder."
+            }
         }
     }
 }

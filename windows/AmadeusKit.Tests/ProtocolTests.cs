@@ -35,6 +35,20 @@ public class ProtocolTests
         Assert.True(f.Lite && f.Fx.Length == 0);
     }
 
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void TheNightWaitsUntilItIsStarted()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "finale", "stages": [["finale", "Headliner"]], "event": "festival", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        var older = Arc(head + "}");
+        Assert.True(older.Running is null && !older.StandingBy);  // an older engine: its night starts with the music
+        var waiting = Arc(head + """, "running": false, "elapsed": null}""");
+        Assert.True(waiting.Running == false && waiting.StandingBy && waiting.Remaining is null && waiting.StageName == "Headliner");
+        var started = Arc(head + """, "running": true, "elapsed": 60}""");
+        Assert.True(started.Running == true && !started.StandingBy && started.Remaining == 14340);
+    }
+
     [Fact]
     public void OutdoorStageRoundTrips()
     {
@@ -234,6 +248,10 @@ public class ProtocolTests
         Assert.Empty(off.Channels);
         Assert.Null(off.Dir);
         Assert.Null(Decode("""{"on": true, "seconds": 60, "output": "", "universe": 1, "dir": [1, 2]}""").Dir);  // too short
+        // a bar's cells lit in colours: which end red should be at; missing (an older engine): empty
+        Assert.Equal("Red at stage left, white at stage right.",
+            Decode("""{"on": true, "seconds": 60, "output": "", "universe": 1, "order": "Red at stage left, white at stage right."}""").Order);
+        Assert.Equal("", off.Order);
     }
 
     [Fact]
@@ -347,6 +365,13 @@ public class ProtocolTests
         Assert.Equal(1, BeamLight.Flux(null));
         Assert.Equal(0.25, BeamLight.Flux(10));
         Assert.Equal(2.5, BeamLight.Flux(1e6));
+    }
+
+    [Fact]
+    public void AFrameCarriesTheWarningAboutARefusedKey()
+    {
+        Assert.Equal("refused", DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0, "ai_key": "refused"}""").AiKey);
+        Assert.Null(DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0}""").AiKey);
     }
 }
 

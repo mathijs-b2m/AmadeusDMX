@@ -481,8 +481,10 @@ def place(
                     "left": (1 - o / w, a / h), "right": (o / w, 1 - a / h)}[aud]  # fmt: skip
             return [round(x, 5), round(y, 5)]
 
-        W = float(width)
-        under.update(a=page_at(-W / 2, 0.0), b=page_at(W / 2, 0.0), a_m=[0.0, 0.0], b_m=[W, 0.0])
+        # two points across the stage, from its centre line: layout turns them into rig metres once it knows
+        # the stage's width (judged from the fixtures when the documents don't give it)
+        half = float(width) / 2 if width else 1.0
+        under.update(a=page_at(-half, 0.0), b=page_at(half, 0.0), a_s=[-half, 0.0], b_s=[half, 0.0])
         box = plot.get("box") or {}
         if all(isinstance(box.get(k), (int, float)) for k in ("x0", "y0", "x1", "y1")):
             x0, x1 = sorted((box["x0"], box["x1"]))

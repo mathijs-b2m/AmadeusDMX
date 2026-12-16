@@ -21,11 +21,12 @@ from pathlib import Path
 
 from amadeus import paths
 from amadeus.library import fixtures as fxlib
+from amadeus.library import parts, strobe
 
 OFL_DIR = paths.CACHE / "ofl"
 OFL_TARBALL = "https://codeload.github.com/OpenLightingProject/open-fixture-library/tar.gz/refs/heads/master"
 INDEX = OFL_DIR / "index.json"
-CONVERTER_VERSION = 5
+CONVERTER_VERSION = 7
 
 COLOR_ATTR = {
     "Red": "red",
@@ -108,6 +109,51 @@ def _cap_text(cap: dict) -> str:
     return " ".join(w for w in words if w) or t
 
 
+def _laser_parted(defn: dict) -> bool:
+    """Did a mode split with its laser a part of its own?"""
+    return any(p["kind"] == "laser" for ps in defn.get("parts", {}).values() for p in ps)
+
+
+def _held_off(d: dict, lit: dict, dark: dict) -> dict:
+    """The lit conversion of a laser among lights, with everything not a named light held as the laser is."""
+    names = {m.get("shortName") or m.get("name"): [k or "" for k, _ in _expand_mode(d, m)] for m in d.get("modes", [])}
+    for mode, chans in lit["modes"].items():
+        held = dark["modes"].get(mode)
+        if held is None or len(held) != len(chans):
+            continue
+        if mode not in lit.get("parts", {}):
+            lit["modes"][mode] = held  # (a mode that didn't split: dark)
+            continue
+        for o, name in enumerate(names.get(mode, [])):
+            if parts.label(name) is None:  # a program, a sound mode: never on
+                chans[o] = held[o]
+    return lit
+
+
+def _part_caps(d: dict, key: str | None) -> list[dict]:
+    """A channel's ranges as library/parts.py reads them (as QLC+ words them): colours, off and open, dimmer ramps."""
+    if key is None:
+        return []
+    _, ch, fine_of = _resolve_channel(d, key)
+    if ch is None or fine_of:
+        return []
+    out = []
+    for c in _caps(ch):
+        t, lo, hi = c.get("type", ""), *c.get("dmxRange", [0, 255])
+        name, preset = _cap_text(c), ""
+        if t == "Intensity" and str(c.get("brightnessStart", c.get("brightness", ""))).lower() in ("off", "0%", "0"):
+            name = "Dimmer 0-100%" if str(c.get("brightnessEnd", "")).lower() in ("bright", "100%") else name
+        if t == "ShutterStrobe" and c.get("shutterEffect") in ("Open", "Closed"):
+            preset = "ShutterOpen" if c["shutterEffect"] == "Open" else "ShutterClose"
+        colours = c.get("colors") or c.get("colorsStart") or []
+        if t == "ColorPreset" and not colours:
+            name = c.get("comment", name)  # ("Red + Green": parts reads the colour from the words)
+        out.append(
+            {"min": lo, "max": hi, "name": name, "preset": preset, "res": colours[0] if len(colours) == 1 else ""}
+        )
+    return out
+
+
 def _resolve_channel(d: dict, key: str) -> tuple[str, dict | None, str | None]:
     """Channel key → (base key, channel definition, fine-of) handling fine channel aliases."""
     chans = {**d.get("availableChannels", {}), **d.get("_expanded_templates", {})}
@@ -175,6 +221,20 @@ def _rotation(caps: list[dict]) -> dict:
         lo, hi = c["dmxRange"]
         spin.setdefault(key, [hi, lo] if a.startswith("fast") else [lo, hi])
     return spin
+
+
+def _strobe_ranges(ch: dict) -> list[tuple]:
+    """A channel's strobes for strobe.pick: the steady ones, their speeds when given in Hz."""
+    out = []
+    for c in _caps(ch):
+        steady = c["type"] == "StrobeSpeed" or (c["type"] == "ShutterStrobe" and c.get("shutterEffect") == "Strobe")
+        if not steady or c.get("randomTiming"):
+            continue
+        a, b = (str(c.get(k, c.get("speed", ""))).lower() for k in ("speedStart", "speedEnd"))
+        ends = [float(v[:-2]) if re.fullmatch(r"[\d.]+hz", v) else None for v in (a, b)]
+        order = "fast to slow" if a.startswith("fast") or b.startswith("slow") else "slow to fast"
+        out.append((*c["dmxRange"], f"strobe {order} {c.get('comment', '')}", *ends))
+    return out
 
 
 def _classify(d: dict, key: str, ch: dict | None, fine_of: str | None) -> dict:
@@ -306,8 +366,14 @@ def _expand_mode(d: dict, mode: dict) -> list[tuple[str | None, int]]:
     return out
 
 
-def convert(manufacturer_key: str, fixture_key: str) -> dict:
-    """OFL fixture → our fixture definition (not yet saved)."""
+LIGHT_CATEGORIES = {"Color Changer", "Effect", "Strobe", "Moving Head", "Scanner", "Pixel Bar", "Blinder", "Flower"}
+
+
+def convert(manufacturer_key: str, fixture_key: str, laser_part: str = "") -> dict:
+    """OFL fixture → our fixture definition (not yet saved). A laser among other lights (a GigBAR: "Color Changer",
+    "Laser") plays its other lights where a mode splits into parts (library/parts.py); its laser, the channels that
+    name no light (programs, sound modes) and every mode that doesn't split are held at the laser's off values, as a
+    laser is. `laser_part`: "lit" tries that, "dark" converts it as a laser."""
     base = ensure_downloaded()
     d = json.loads((base / manufacturer_key / f"{fixture_key}.json").read_text(encoding="utf-8"))
     if "redirectTo" in d:  # an alias (renamed, or sold under another brand): the fixture it points to
@@ -315,6 +381,12 @@ def convert(manufacturer_key: str, fixture_key: str) -> dict:
         return {**target, "model": d.get("name", target["model"])}
     mans = json.loads((base / "manufacturers.json").read_text(encoding="utf-8"))
     cats = d.get("categories", [])
+    if "Laser" in cats and LIGHT_CATEGORIES & set(cats) and not laser_part:
+        lit = convert(manufacturer_key, fixture_key, laser_part="lit")
+        if _laser_parted(lit):
+            return _held_off(d, lit, convert(manufacturer_key, fixture_key, laser_part="dark"))
+    if laser_part == "lit":
+        cats = [c for c in cats if c != "Laser"]
     kind = (
         "laser"
         if "Laser" in cats
@@ -363,6 +435,8 @@ def convert(manufacturer_key: str, fixture_key: str) -> dict:
                 continue
             _, ch, fine_of = _resolve_channel(d, key)
             spec = _classify(d, key, ch, fine_of)
+            if ch is not None and not fine_of:
+                strobe.mark(spec, _strobe_ranges(ch))
             if dark and ch is not None:
                 spec = {"attr": spec["attr"]}  # held at its off value
                 spec["default"], safe = fxlib.off_value(key, [(c["dmxRange"][0], _cap_text(c)) for c in _caps(ch)])
@@ -413,6 +487,10 @@ def convert(manufacturer_key: str, fixture_key: str) -> dict:
             chans.append(spec)
         name = mode.get("shortName") or mode.get("name") or f"{len(chans)}ch"
         out["modes"][name] = chans
+        keys = [k for k, _ in _expand_mode(d, mode)]
+        found = parts.detect([k or "" for k in keys], chans, [_part_caps(d, k) for k in keys])
+        if found and not dark:  # a GigBAR, a party bar: several lights on one address (library/parts.py)
+            out.setdefault("parts", {})[name] = found
     if dark:
         if kind == "smoke" and any(c["attr"] == "fog" for m in out["modes"].values() for c in m):
             watts = d.get("physical", {}).get("power")

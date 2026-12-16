@@ -86,6 +86,8 @@ final class WizardModel {
 
     // create
     var name = "my-set"
+    var takenSets: Set<String> = []   // the names there are already: proposed names never clash with them
+    var takenRigs: Set<String> = []
     var creating = false
     var progress = ""
     var error: String?
@@ -102,17 +104,40 @@ final class WizardModel {
     private func applyTemplate() {
         (width, height, depth) = template.size
         ledWall = template == .club || template == .stage || template == .festival
-        if RigTemplate.allCases.contains(where: { rigName.hasPrefix($0.rawValue) }) || rigName.isEmpty { rigName = template.rawValue }
+        if RigTemplate.allCases.contains(where: { rigName.hasPrefix($0.rawValue) }) || rigName.isEmpty {
+            rigName = Self.free(template.rawValue, takenRigs)
+        }
     }
+
+    /// `base`, or base-2, base-3… : the first that isn't taken.
+    static func free(_ base: String, _ taken: Set<String>) -> String {
+        var n = base, i = 2
+        while taken.contains(n) { n = "\(base)-\(i)"; i += 1 }
+        return n
+    }
+
+    /// The sets and rigs there are: a proposed name that is taken becomes a free one (a name you typed stays: it is
+    /// flagged instead).
+    func knowNames(sets: [String], rigs: [String]) {
+        let proposedSet = name == "my-set" || name.hasPrefix("my-set-")
+        let proposedRig = RigTemplate.allCases.contains { rigName.hasPrefix($0.rawValue) }
+        takenSets = Set(sets)
+        takenRigs = Set(rigs)
+        if proposedSet { name = Self.free("my-set", takenSets) }
+        if proposedRig { rigName = Self.free(template.rawValue, takenRigs) }
+    }
+
+    var setNameTaken: Bool { takenSets.contains(Self.safe(name)) }
+    var rigNameTaken: Bool { !useExistingRig && takenRigs.contains(Self.safe(rigName)) }
 
     var fixtureCount: Int { planned.reduce(0) { $0 + $1.count } }
 
     var canContinue: Bool {
         switch step {
-        case .fixtures: !planned.isEmpty
-        case .rig: useExistingRig ? !existingRig.isEmpty : !rigName.trimmingCharacters(in: .whitespaces).isEmpty
+        case .fixtures: true   // none is fine: they are added on the Sets page later
+        case .rig: useExistingRig ? !existingRig.isEmpty : !Self.safe(rigName).isEmpty && !rigNameTaken
         case .network: (output != .node || !chosenNodes.isEmpty) && (output != .usb || !usb.isEmpty || usbPort == "auto")
-        case .review: !name.trimmingCharacters(in: .whitespaces).isEmpty
+        case .review: !Self.safe(name).isEmpty && !setNameTaken && (useExistingRig ? !existingRig.isEmpty : !Self.safe(rigName).isEmpty && !rigNameTaken)
         default: true
         }
     }
@@ -135,6 +160,16 @@ final class WizardModel {
         let modes = channels.sorted { $0.value > $1.value }.map(\.key)
         planned.append(PlannedFixture(entry: e, mode: modes.first ?? "", modes: modes,
                                       count: 1, channels: channels))
+    }
+
+    /// A fixture just made in your library (from its manual, a GDTF file or a common layout): one of it, in its mode.
+    func addMade(_ key: String, mode: String, _ definition: FixtureDefinition?) {
+        let channels = definition.map { d in d.modes.mapValues(\.count) } ?? [:]
+        let modes = channels.sorted { $0.value > $1.value }.map(\.key)
+        let type = definition.map { $0.kind == "head" ? "moving head" : $0.kind }
+        let entry = CatalogEntry(key: key, manufacturer: definition?.manufacturer ?? "", model: definition?.model ?? key,
+                                 type: type, modes: channels)
+        planned.append(PlannedFixture(entry: entry, mode: mode, modes: modes.isEmpty ? [mode] : modes, count: 1, channels: channels))
     }
 
     /// The universes the fixtures take, packed as the engine patches them (amadeus/dmx/discover.py
@@ -258,7 +293,7 @@ final class WizardModel {
             }
             progress = "Patching addresses…"
             let placementKeys = Set(RigDocument.placementKeys)
-            layout["fixtures"] = try await autopatch(api, items).compactMap { ($0 as? [String: Any])?.filter { !placementKeys.contains($0.key) } }
+            layout["fixtures"] = try await (items.isEmpty ? [] : autopatch(api, items)).compactMap { ($0 as? [String: Any])?.filter { !placementKeys.contains($0.key) } }
                 .enumerated().map { i, f in var f = f; if i < starts.count, let a = starts[i] { f["address"] = a }; return f }
             var artnet = layout["artnet"] as? [String: Any] ?? ["port": 6454, "fps": 40]
             artnet["ip"] = artnetIP
@@ -273,7 +308,7 @@ final class WizardModel {
                 if let dmx = try await addDevices(api, universes: universes) { layout["dmx"] = dmx }
             }
             try await api.saveRig(layout, rigName: rig, setName: setName)
-            if autoMount {
+            if autoMount && !planned.isEmpty {
                 progress = "3/3 · Mounting the fixtures on \(rig)…"
                 try await api.automount(rig: rig, set: setName)
             }

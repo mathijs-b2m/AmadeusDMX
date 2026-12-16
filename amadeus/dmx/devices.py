@@ -17,8 +17,10 @@ controllers, and only the mapping changes; the set and its patch stay as they ar
 
 An Art-Net node's UDP port is `udp_port` (default 6454); a USB interface's `port` is its device path or
 "auto". `first_universe`: the protocol universe of the device's first output (most Art-Net nodes count from 0, sACN from
-1); output n plays universe first_universe + n - 1. A USB interface has one output. A set without "dmx" uses its
-own "output"/"artnet" blocks, as sets always did.
+1); output n plays universe first_universe + n - 1. A USB interface has one output: it is asked for the DMX USB
+Pro protocol when the show opens it, and an FTDI interface that doesn't answer plays as an ENTTEC Open DMX USB
+(`"protocol": "pro"` / `"open"` skips asking). A set without "dmx" uses its own "output"/"artnet" blocks, as
+sets always did.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import re
 
 from amadeus import paths
 
-TYPES = ("artnet", "sacn", "enttec_pro")
+TYPES = ("artnet", "sacn", "enttec_pro", "enttec_open")
 FIRST_UNIVERSE = {"artnet": 0, "sacn": 1}
 
 
@@ -79,7 +81,7 @@ def check_mapping(rig: dict, devices: list[dict] | None = None) -> list[str]:
         if dev is None:
             problems.append(f"universe {uni}: unknown DMX device '{(m or {}).get('device')}'")
             continue
-        out = 1 if dev["type"] == "enttec_pro" else int(m.get("output", 1))
+        out = 1 if dev["type"] in ("enttec_pro", "enttec_open") else int(m.get("output", 1))
         if (dev["id"], out) in used:
             problems.append(f"universes {used[(dev['id'], out)]} and {uni} both go to {dev['name']} output {out}")
         used[(dev["id"], out)] = uni
@@ -105,6 +107,8 @@ def resolve(rig: dict, devices: list[dict] | None = None) -> list[dict]:
                 spec.update(ip=dev.get("ip"), priority=int(dev.get("priority", 100)), universe_map={})
             else:
                 spec.update(port=dev.get("port", "auto"), universe=uni)
+                if dev.get("protocol"):
+                    spec["protocol"] = dev["protocol"]
             per[dev["id"]] = spec
         spec["universes"].append(uni)
         if dev["type"] in FIRST_UNIVERSE:

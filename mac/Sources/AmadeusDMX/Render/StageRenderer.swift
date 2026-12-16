@@ -14,6 +14,7 @@ struct StageInput {
     var fixtures: [FixtureInfo]
     var stage: Stage
     var screen: Bool
+    var screenAspect: Double = ScreenShape.defaultAspect   // the LED wall's shape, width over height
     var hello: Hello?
     var trusses: [Truss] = []
     var selected: Set<String> = []   // "truss:ID" / "fixture:ID" (rig editor)
@@ -73,11 +74,15 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     // the drawings on the floor: their pages as textures (kept per page), and what to draw this rig
     var drawingTextures: [String: MTLTexture] = [:]
     var drawingDraws: [(buffer: MTLBuffer, count: Int, texture: MTLTexture, opacity: Float)] = []
-    var wallTexture: MTLTexture!
     var hdr, depth, halfA, halfB, quarterA, quarterB: MTLTexture?
+    /// Show Cam's dissolve: the old shot's last picture (`held`), since when it fades away, and whether to keep it now.
+    var held: MTLTexture?
+    var heldPipe: MTLRenderPipelineState?
+    var finalFormat: MTLPixelFormat = .bgra8Unorm_srgb
+    private var holdSince: Double?
+    private var holdNow = false
     var scenery: Scenery?
     var sceneryKey = ""
-    let wall = WallRenderer()
 
     // inputs
     var input: (() -> (StageInput?, Frame?))?
@@ -89,11 +94,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     var fogT: Float = 0
     var exposure: Float = 1.0 { didSet { wake() } }
 
-    static let wallInterval: CFTimeInterval = 0.05
-    private var wallOut: WallOutput?
-    private var wallAt: CFTimeInterval = 0
-    private var wallShowT: Double?
-    private var wallDt: Float = 0
+    private var wallOn: Float = 0   // the wall's level (0: dark, or no show on a rig with one), for the shader
 
     /// Every frame's GPU time (seconds), for the power meter.
     static var onGPUTime: ((Double) -> Void)?
@@ -140,14 +141,24 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     }()
     lazy var statsBuf: MTLBuffer? = device.makeBuffer(length: 16, options: .storageModeShared)
     var autoOrbit = false { didSet { wake() } }
+    /// Show Cam: the camera moves from shot to shot by itself (ShowCam). Moving the camera by hand ends it.
+    var showCam = false { didSet { wake(); cam.reset() } }
+    var onShowCamEnd: (() -> Void)?
+    private var cam = ShowCam()
+    private var camShots: (key: String, shots: [ShowCam.Shot])?
+    /// The camera moved by hand: Show Cam lets go.
+    private func handHeld() {
+        guard showCam else { return }
+        showCam = false
+        onShowCamEnd?()
+    }
     /// Light the room so the rig is easy to see (rig pages, no show).
     var workLight: Float = 0 { didSet { wake() } }
-    var wallScene: WallScene { get { wall.force } set { wall.force = newValue; wake() } }
-    /// What the wall shows right now (for the UI).
-    private(set) var wallNow: WallScene = .off
 
     // camera
     private(set) var pose = CameraPose(target: [3, -1, 2], yaw: 0, pitch: 0.15, distance: 12)
+    /// Put the camera just here, at once (the stage snapshot).
+    func place(_ p: CameraPose) { goal = nil; pose = p }
     var goal: CameraPose?
     private(set) var preset: CameraPreset = .frontOfHouse
     var lastTime = CACurrentMediaTime()
@@ -157,9 +168,10 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     var viewSize = CGSize(width: 1, height: 1)
 
     init?(view: MTKView) {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
-        self.device = device
-        self.queue = queue
+        // the app's one GPU queue (WallSource): the wall's picture is drawn there before any stage reads it
+        guard let gpu = WallSource.gpu else { return nil }
+        self.device = gpu.device
+        self.queue = gpu.queue
         super.init()
         view.device = device
         view.colorPixelFormat = .bgra8Unorm_srgb
@@ -170,10 +182,6 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         do { try buildPipelines(view) } catch { print("stage shaders: \(error)"); return nil }
         buildCone()
-        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: WallRenderer.W,
-                                                          height: WallRenderer.H, mipmapped: false)
-        td.usage = .shaderRead
-        wallTexture = device.makeTexture(descriptor: td)
         view.delegate = self
     }
 
@@ -181,24 +189,70 @@ final class StageRenderer: NSObject, MTKViewDelegate {
 
     func setPreset(_ p: CameraPreset, animated: Bool = true) {
         wake()
+        if animated { handHeld() }
+        pose = shown
         preset = p
         guard let s = scenery else { return }
-        let target = p.pose(width: s.room.width, top: s.top, back: s.room.back, ceiling: s.room.ceiling, deck: s.room.deck)
+        var target = p.pose(width: s.room.width, top: s.top, back: s.room.back, ceiling: s.room.ceiling, deck: s.room.deck)
+        if let box = cameraBox { target = target.fitted(box) }
         if animated { goal = target } else { pose = target; goal = nil }
+    }
+
+    /// Show the room's walls and ceiling and keep the camera inside them. Plan keeps looking from above, through the
+    /// ceiling: from under it there would be no plan to see.
+    var inRoom = false {
+        didSet {
+            guard inRoom != oldValue else { return }
+            wake()
+            if !fly { setPreset(preset) }
+        }
+    }
+
+    /// Where the camera has to stay right now, if anywhere.
+    private var cameraBox: CameraBox? { inRoom && (fly || preset != .plan) ? scenery?.room.cameraBox : nil }
+
+    /// What the camera shows: `pose`, seen from inside the room. Orbiting keeps `pose` itself as it is, so the view
+    /// swings out to its old distance again once the wall is no longer behind it. Gliding to a preset goes straight.
+    private var shown: CameraPose {
+        guard goal == nil, !fly, let box = cameraBox else { return pose }
+        return pose.inside(box)
+    }
+
+    /// Walking and flying stop at the walls.
+    private func keepInside() {
+        guard goal == nil, let box = cameraBox else { return }
+        if fly {
+            let eye = pose.eye
+            pose.target += box.clamp(eye) - eye
+        } else {
+            pose.target = box.targets.clamp(pose.target)
+        }
     }
 
     /// The ray through a point of the view (in points, origin bottom-left like AppKit), for picking.
     func ray(at p: CGPoint, in size: CGSize) -> (origin: SIMD3<Float>, dir: SIMD3<Float>) {
-        let eye = pose.eye, f = simd_normalize(pose.target - eye)
+        let pose = shown, eye = pose.eye, f = simd_normalize(pose.target - eye)
         let right = simd_normalize(simd_cross(f, [0, 0, 1])), up = simd_cross(right, f)
         let aspect = Float(max(1, size.width) / max(1, size.height)), t = tan(Float(0.75) / 2)
         let nx = Float(p.x / max(1, size.width)) * 2 - 1, ny = Float(p.y / max(1, size.height)) * 2 - 1
         return (eye, simd_normalize(f + right * (nx * t * aspect) + up * (ny * t)))
     }
 
+    /// Where a point of the stage shows in the view (points, origin bottom-left like `ray`); nil behind the camera.
+    func project(_ p: SIMD3<Float>, in size: CGSize) -> CGPoint? {
+        let pose = shown, eye = pose.eye, f = simd_normalize(pose.target - eye)
+        let right = simd_normalize(simd_cross(f, [0, 0, 1])), up = simd_cross(right, f)
+        let aspect = Float(max(1, size.width) / max(1, size.height)), t = tan(Float(0.75) / 2)
+        let v = p - eye, z = simd_dot(v, f)
+        guard z > 0.05 else { return nil }
+        let nx = simd_dot(v, right) / (z * t * aspect), ny = simd_dot(v, up) / (z * t)
+        return CGPoint(x: CGFloat((nx + 1) / 2) * size.width, y: CGFloat((ny + 1) / 2) * size.height)
+    }
+
     func orbit(dx: Float, dy: Float) {
         wake()
         goal = nil
+        handHeld()
         if fly { look(dx: dx, dy: dy); return }
         pose.yaw -= dx * 0.005
         pose.pitch = min(1.45, max(-0.05, pose.pitch + dy * 0.004))
@@ -207,8 +261,9 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     func zoom(_ factor: Float) {
         wake()
         goal = nil
+        handHeld()
         if fly { move(forward: (1 - factor) * 6); return }
-        pose.distance = min(120, max(0.6, pose.distance * factor))
+        pose.distance = min(120, max(0.6, shown.distance * factor))
     }
 
     // MARK: flying
@@ -220,8 +275,12 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             wake()
             goal = nil
             // keep the eye where it is; only the point it turns around changes: right in front of you while flying
-            // (looking around turns your head), a stage-sized step ahead again when orbiting
-            setDistance(fly ? Self.flyReach : max(6, simd_length(pose.target - pose.eye)))
+            // (looking around turns your head), a stage-sized step ahead again when orbiting (inside the room: as
+            // far as there is room ahead)
+            if fly, let box = cameraBox { pose = pose.inside(box) }
+            let eye = pose.eye, ahead = simd_normalize(pose.target - eye)
+            let room = cameraBox.map { max(Self.flyReach, $0.exit(from: $0.clamp(eye), along: ahead) - 0.6) } ?? .greatestFiniteMagnitude
+            setDistance(fly ? Self.flyReach : min(room, max(6, simd_length(pose.target - eye))))
         }
     }
     static let flyReach: Float = 1
@@ -248,6 +307,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     func move(forward: Float = 0, right: Float = 0, up: Float = 0) {
         wake()
         goal = nil
+        handHeld()
         let fwd = SIMD3<Float>(-sin(pose.yaw), -cos(pose.yaw), 0), r = SIMD3<Float>(-cos(pose.yaw), sin(pose.yaw), 0)
         pose.target += fwd * forward + r * right + SIMD3(0, 0, up)
         let floor: Float = 0.15  // never below the floor
@@ -285,6 +345,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     func pan(dx: Float, dy: Float) {
         wake()
         goal = nil
+        handHeld()
         let eye = pose.eye, f = simd_normalize(pose.target - eye)
         let r = simd_normalize(simd_cross(f, [0, 0, 1])), u = simd_cross(r, f)
         let k = pose.distance * 0.0012
@@ -312,6 +373,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         depth = tex(.depth32Float, w, h, .renderTarget)
         halfA = tex(.rgba16Float, w / 2, h / 2, rw); halfB = tex(.rgba16Float, w / 2, h / 2, rw)
         quarterA = tex(.rgba16Float, w / 4, h / 4, rw); quarterB = tex(.rgba16Float, w / 4, h / 4, rw)
+        held = tex(finalFormat, w, h, [.shaderRead, .renderTarget]); holdSince = nil
     }
 
     func draw(in view: MTKView) {
@@ -321,7 +383,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         let (inp, frame) = input?() ?? (nil, nil)
         drawingView = view
         if let f = frame, f.t != lastShowT { lastShowT = f.t; lastActive = now }  // the show moves
-        if goal != nil || autoOrbit || !heldKeys.isEmpty || (inp.map { $0.key != sceneryKey } ?? false) { lastActive = now; lastInteraction = now }
+        if goal != nil || autoOrbit || showCam || !heldKeys.isEmpty || (inp.map { $0.key != sceneryKey } ?? false) { lastActive = now; lastInteraction = now }
         let moving = now - lastInteraction < Self.interactionFor
         let fps = now - lastActive > Self.idleAfter ? Self.idleFPS : moving ? Self.activeFPS : Self.showFPS
         if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
@@ -333,7 +395,15 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         }
         if !heldKeys.isEmpty, !(view.window?.isKeyWindow ?? false) { heldKeys = [] }  // keyUp went elsewhere
         applyHeldKeys(dt)
-        if autoOrbit && goal == nil && !fly { pose.yaw += dt * 0.05 }
+        if autoOrbit && goal == nil && !fly && !showCam { pose.yaw += dt * 0.05 }
+        if showCam && !fly, let s = scenery {
+            if camShots?.key != sceneryKey { camShots = (sceneryKey, ShowCam.shots(s)) }
+            cam.deck = s.room.deck
+            goal = nil
+            pose = cam.pose(now: now, bp: frame?.bp, current: pose, shots: camShots?.shots ?? [])
+            if cam.change == .dissolve && cam.changeAt == now { holdNow = true }
+        }
+        keepInside()
 
         adaptScale(now)
         ensureTargets(CGSize(width: (view.drawableSize.width * renderScale).rounded(),
@@ -342,11 +412,11 @@ final class StageRenderer: NSObject, MTKViewDelegate {
               let target = snapshot?.target ?? view.currentDrawable?.texture, let cmd = queue.makeCommandBuffer() else { return }
 
         // camera
-        let eye = pose.eye
+        let view3D = shown, eye = view3D.eye
         let aspect = Float(max(1, view.drawableSize.width) / max(1, view.drawableSize.height))
-        let viewM = float4x4.lookAt(eye: eye, target: pose.target, up: [0, 0, 1])
+        let viewM = float4x4.lookAt(eye: eye, target: view3D.target, up: [0, 0, 1])
         let proj = float4x4.perspective(fovY: 0.75, aspect: aspect, near: 0.1, far: 300)
-        let f = simd_normalize(pose.target - eye), right = simd_normalize(simd_cross(f, [0, 0, 1])), up = simd_cross(right, f)
+        let f = simd_normalize(view3D.target - eye), right = simd_normalize(simd_cross(f, [0, 0, 1])), up = simd_cross(right, f)
 
         // lights
         var beams: [BeamInstance] = [], sprites: [SpriteInstance] = [], decals: [DecalInstance] = [], lines: [LineInstance] = []
@@ -361,31 +431,37 @@ final class StageRenderer: NSObject, MTKViewDelegate {
         var u = Uniforms(viewProj: proj * viewM, camPos: SIMD4(eye, 1), camRight: SIMD4(right, 0), camUp: SIMD4(up, 0),
                          params: [Float(now - startTime), haze * (1 + roomFog), exposure, 0.9], ambient: SIMD4(ambient, workLight))
 
-        // the wall's picture
-        var wp = WallParams(info: .zero, bands: .zero, pal: (.zero, .zero, .zero, .zero))
-        if let inp, let h = inp.hello, let frame, scenery?.wall != nil {
-            // the wall's picture is drawn on the CPU, once per show frame (the engine's 40 a second: its figures move
-            // with the music as fluently as the lights); while the show stands still, wallInterval keeps it alive
-            wallDt += dt
-            if wallOut == nil || frame.t != wallShowT || now - wallAt >= Self.wallInterval {
-                let o = wall.update(frame: frame, hello: h, dt: wallDt)
-                wallOut = o
-                wallAt = now
-                wallShowT = frame.t
-                wallDt = 0
-                if !o.psychedelic, let data = wall.context.data {
-                    wallTexture.replace(region: MTLRegionMake2D(0, 0, WallRenderer.W, WallRenderer.H), mipmapLevel: 0,
-                                        withBytes: data, bytesPerRow: WallRenderer.W * 4)
-                }
-            }
-            let out = wallOut!
-            wallNow = out.scene
+        // the wall's picture: drawn once for the app (WallSource, the 40 show frames a second; the LED Wall Output
+        // shows the same), here only put on the stage's wall
+        wallOn = 0
+        if let inp, let h = inp.hello, let frame, scenery?.wall != nil,
+           let out = WallSource.shared.prepare(frame: frame, hello: h, now: now, cmd: cmd) {
+            wallOn = out.level
             let p = out.palette + Array(repeating: out.palette.last ?? .one, count: max(0, 4 - out.palette.count))
-            wp = WallParams(info: [out.level, out.psychedelic ? 1 : 0, Float(now - startTime), 0], bands: out.bands,
-                            pal: (SIMD4(p[0], 1), SIMD4(p[1], 1), SIMD4(p[2], 1), SIMD4(p[3], 1)))
             // the wall lights the stage around it a little
             ambient += (out.psychedelic ? (p[0] + p[1]) * 0.5 : SIMD3(repeating: 0.4)) * out.level * 0.08
             u.ambient = SIMD4(ambient, workLight)
+        }
+
+        // a dissolve begins: keep the old shot's last picture (the light buffers still hold it) to fade away
+        if holdNow, let held {
+            holdNow = false
+            let hp = MTLRenderPassDescriptor()
+            hp.colorAttachments[0].texture = held
+            hp.colorAttachments[0].loadAction = .dontCare
+            hp.colorAttachments[0].storeAction = .store
+            var hu = u
+            hu.params.z = exposure * autoExposure
+            if let enc = cmd.makeRenderCommandEncoder(descriptor: hp) {
+                enc.setRenderPipelineState(compositePipe)
+                enc.setFragmentTexture(hdr, index: 0)
+                enc.setFragmentTexture(halfB, index: 1)
+                enc.setFragmentTexture(quarterB, index: 2)
+                enc.setFragmentBytes(&hu, length: MemoryLayout<Uniforms>.stride, index: 1)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                enc.endEncoding()
+                holdSince = now
+            }
         }
 
         // scene → HDR
@@ -406,7 +482,7 @@ final class StageRenderer: NSObject, MTKViewDelegate {
                 enc.setRenderPipelineState(solidPipe)
                 enc.setDepthStencilState(solidDepth)
                 enc.setVertexBuffer(sb, offset: 0, index: 0)
-                for r in s.visibleRanges(eye: eye) where r.upperBound <= sceneryCount {
+                for r in s.visibleRanges(eye: eye, inRoom: inRoom) where r.upperBound <= sceneryCount {
                     enc.drawPrimitives(type: .triangle, vertexStart: r.lowerBound, vertexCount: r.count)
                 }
             }
@@ -424,8 +500,9 @@ final class StageRenderer: NSObject, MTKViewDelegate {
                 enc.setRenderPipelineState(wallPipe)
                 enc.setDepthStencilState(solidDepth)
                 enc.setVertexBuffer(wb, offset: 0, index: 0)
-                enc.setFragmentTexture(wallTexture, index: 0)
-                enc.setFragmentBytes(&wp, length: MemoryLayout<WallParams>.stride, index: 3)
+                var w = SIMD4<Float>(wallOn, Float(inp?.screenAspect ?? ScreenShape.defaultAspect), 0, 0)
+                enc.setFragmentTexture(WallSource.shared.picture, index: 0)
+                enc.setFragmentBytes(&w, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
             }
             // the drawings on the floor: over it, under everything standing on it (they don't hide the spots)
@@ -441,7 +518,13 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             enc.setDepthStencilState(lightDepth)
             if !decals.isEmpty {
                 enc.setRenderPipelineState(decalPipe)
-                enc.setVertexBytes(decals, length: decals.count * MemoryLayout<DecalInstance>.stride, index: 2)
+                // (setVertexBytes takes at most 4 KB: a big rig's spots, lasers' among them, need a buffer)
+                let len = decals.count * MemoryLayout<DecalInstance>.stride
+                if len <= 4096 {
+                    enc.setVertexBytes(decals, length: len, index: 2)
+                } else if let buf = device.makeBuffer(bytes: decals, length: len) {
+                    enc.setVertexBuffer(buf, offset: 0, index: 2)
+                }
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: decals.count)
             }
             if !goboDecals.isEmpty, let tex = goboTexture {
@@ -531,6 +614,18 @@ final class StageRenderer: NSObject, MTKViewDelegate {
             enc.setFragmentTexture(quarterB, index: 2)
             enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            if let since = holdSince, let held, let heldPipe {   // Show Cam's dissolve: the old shot fading away
+                let x = Float(min(1, (now - since) / ShowCam.dissolve))
+                var k = 1 - x * x * (3 - 2 * x)
+                if k > 0.001 && showCam {
+                    enc.setRenderPipelineState(heldPipe)
+                    enc.setFragmentTexture(held, index: 0)
+                    enc.setFragmentBytes(&k, length: MemoryLayout<Float>.stride, index: 0)
+                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                } else {
+                    holdSince = nil
+                }
+            }
             enc.endEncoding()
         }
         if snapshot == nil, let drawable = view.currentDrawable { cmd.present(drawable) }

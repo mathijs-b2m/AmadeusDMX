@@ -3,6 +3,7 @@
 amadeus analyze TRACK                    beats, phrases and drops of a track
 amadeus direct  TRACK [--director …]     the director's plan for it
 amadeus play    TRACK [--dmx [IP]]       play it with the lights (and the visualiser)
+amadeus timecode TRACK [--bake]          write a timecode show for it: every cue ahead of time, saved
 amadeus live    [--dmx] [--remote …]     follow VirtualDJ (the AmadeusLink plugin), here or on a DJ laptop
 amadeus setup   [--lan]                  web UI for fixtures, node and stage
 

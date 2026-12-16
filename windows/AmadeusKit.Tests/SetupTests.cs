@@ -154,6 +154,28 @@ public class DMXModelTests
     }
 
     [Fact]
+    public void ARouteOfAUniverseWithoutFixturesIsNotSaved()
+    {
+        // universe 9 has no fixtures left, so the page doesn't show it: its route must not keep output 1 taken
+        var m = new DMXModel();
+        m.Add(DMXModel.NewArtNet());
+        m.ReadLayout(Layout("""{"9": {"device": "node", "output": 1}}"""), null);
+        m.SetRoute(1, new DMXModel.Route("node", 1));
+        Assert.Equal(["1"], m.DmxBlock().Keys);
+    }
+
+    [Fact]
+    public async Task ASetNeverReadIsNotSaved()
+    {
+        // the engine wasn't answering when the page opened: Save must not send a set without its fixtures
+        var m = new DMXModel();
+        m.AddUSB(new USBInterface("COM3", "", null, true, "EN123", null));
+        Assert.False(await m.Save(null!, showRunning: false));
+        Assert.NotNull(m.Message);
+        Assert.True(m.HasChanges);
+    }
+
+    [Fact]
     public void DevicesAreAddedWithIdsOfTheirOwnAndTargetsInTheirNumbering()
     {
         var m = new DMXModel();
@@ -178,7 +200,7 @@ public class DMXModelTests
         Assert.Null(m.Target(6));
 
         var block = m.DmxBlock();
-        Assert.Equal(["1", "3", "5"], block.Keys);  // a route to a device you don't have isn't saved
+        Assert.Equal(["1", "3"], block.Keys);  // a route to a device you don't have isn't saved
         Assert.Equal("node-2", block["1"]["device"]!.String);
         Assert.Equal(2, block["1"]["output"]!.Number);
 
@@ -211,9 +233,7 @@ public class WizardModelTests
         Assert.Equal(WizardStep.Network, w.NextStep(engineValid: true, hasSets: true));  // a new set: the engine is there
         Assert.Equal(WizardStep.Engine, w.NextStep(engineValid: true, hasSets: false));    // the first launch
         w.Step = WizardStep.Fixtures;
-        Assert.False(w.CanContinue);
-        w.Results = [Entry("beamz/fuze75b-beam")];
-        Assert.False(w.CanContinue);
+        Assert.True(w.CanContinue);  // none yet is fine: they are added on the Sets page
         w.Step = WizardStep.Network;
         Assert.True(w.CanContinue);  // the visualiser only
         w.OutputKind = WizardModel.Output.Node;
@@ -235,6 +255,52 @@ public class WizardModelTests
         Assert.Equal(WizardStep.Done, w.NextStep(true, true));
         Assert.Equal(WizardStep.Network, new WizardModel(new Defaults(null, ["x", "-wizardStep", "dmx output"])).Step);
         Assert.Equal(WizardModel.Output.Usb, new WizardModel(new Defaults(null, ["x", "-wizardStep", "network"])).OutputKind);
+    }
+
+    [Fact]
+    public void ItProposesNamesThatAreFreeAndFlagsTakenOnes()
+    {
+        var w = new WizardModel(new Defaults(null, []));
+        w.Template = RigTemplate.Club;
+        w.KnowNames(["my-set", "jorge"], ["club", "club-2", "stands"]);
+        Assert.Equal("my-set-2", w.Name);
+        Assert.Equal("club-3", w.RigName);
+        w.Template = RigTemplate.Stands;
+        Assert.Equal("stands-2", w.RigName);  // a template's own name, free
+        w.Step = WizardStep.Review;
+        Assert.True(w.CanContinue);
+        w.Name = "Jorge";  // typed: kept, and flagged
+        Assert.True(w.SetNameTaken);
+        Assert.False(w.CanContinue);
+        w.Name = "jorge-studio";
+        w.RigName = "stands";
+        Assert.True(w.RigNameTaken);
+        Assert.False(w.CanContinue);
+        w.UseExistingRig = true;
+        w.ExistingRig = "stands";
+        Assert.False(w.RigNameTaken);
+        Assert.True(w.CanContinue);
+    }
+
+    [Fact]
+    public void AFixtureMadeHereIsPlannedInItsMode()
+    {
+        var w = new WizardModel(new Defaults(null, []));
+        var d = new FixtureDefinition
+        {
+            Manufacturer = "Starshine", Model = "X36", Kind = "par",
+            Modes = new Dictionary<string, IReadOnlyList<IReadOnlyDictionary<string, JSONValue>>>
+            {
+                ["14CH"] = [.. Enumerable.Range(0, 14).Select(_ => (IReadOnlyDictionary<string, JSONValue>)new Dictionary<string, JSONValue>())],
+                ["7CH"] = [.. Enumerable.Range(0, 7).Select(_ => (IReadOnlyDictionary<string, JSONValue>)new Dictionary<string, JSONValue>())],
+            },
+        };
+        w.AddMade("starshine/x36", "14CH", d);
+        var p = Assert.Single(w.Planned);
+        Assert.Equal("14CH", p.Mode);
+        Assert.Equal(14, p.Footprint);
+        Assert.Equal("X36", p.Entry.Model);
+        Assert.True(p.Entry.IsLocal);
     }
 
     [Fact]
@@ -395,6 +461,7 @@ public class MapperAndSettingsTests
         Assert.Equal((16.0, 9.0, 30.0), RigTemplate.Festival.Size());
         Assert.True(RigTemplates.IsDefaultName("club2"));
         Assert.False(RigTemplates.IsDefaultName("paradiso"));
+        Assert.False(RigTemplates.IsDefaultName("club-melkweg"));  // typed: it stays when another template is picked
     }
 }
 
@@ -535,5 +602,61 @@ public class DJSourceWindowsTests
         Assert.Equal("not yet on Windows", DJSource.From(doc.RootElement, windows: true).Verified);
         Assert.Equal("macOS", DJSource.From(doc.RootElement, windows: false).Verified);
         Assert.Equal("Load a track.", DJSource.From(doc.RootElement, windows: true).Waiting);
+    }
+}
+
+public class LightGroupTests
+{
+    static LightGroup Decode(string json) => J.DecodeOrThrow(J.Utf8(json), LightGroup.From);
+
+    [Fact]
+    public void AGroupSaysWhetherItIsAutomaticAndWhy()
+    {
+        var g = Decode("""{"name": "front", "heads": true, "cls": "Head", "ids": ["h1", "h2"], "lead": true, "max": 0.6, "auto": false, "how": "grouped by hand"}""");
+        Assert.Equal("front", g.Name);
+        Assert.True(g.Heads);
+        Assert.Equal(["h1", "h2"], g.Ids);
+        Assert.True(g.Lead);
+        Assert.Equal(0.6, g.Max);
+        Assert.False(g.Auto);
+        Assert.Equal("grouped by hand", g.How);
+    }
+
+    [Fact]
+    public void AnOlderEnginesGroupIsAutomaticWithoutWords()
+    {
+        var g = Decode("""{"name": "pars", "heads": false, "ids": ["p1"]}""");
+        Assert.False(g.Lead);
+        Assert.Equal(1, g.Max);
+        Assert.True(g.Auto);
+        Assert.Equal("", g.How);
+    }
+}
+
+public class FavoritesTests
+{
+    [Fact]
+    public void FavoritesDecodeAndSaveOnlyTheKindGiven()
+    {
+        var f = J.DecodeOrThrow(J.Utf8("""
+            {"key": "acme/spot", "model": "Acme Spot",
+             "colors": [{"index": 1, "name": "Red", "rgb": [1, 0, 0], "favorite": true},
+                        {"index": 2, "name": "Deep blue", "rgb": [0, 0.1, 0.9], "favorite": false}],
+             "gobos": [{"number": 3, "name": "Dots", "picture": "iVBORw0KGgo=", "style": "dots", "favorite": false},
+                       {"number": 4, "name": "Lens", "picture": "", "style": "bee", "favorite": true}]}
+            """), Favorites.From);
+        Assert.Equal("acme/spot", f.Key);
+        Assert.Equal("Acme Spot", f.Model);
+        Assert.Equal([1, 2], f.Colors.Select(c => c.Id));
+        Assert.Equal([0, 0.1, 0.9], f.Colors[1].Rgb);
+        Assert.True(f.Colors[0].Favorite);
+        Assert.Equal([3, 4], f.Gobos.Select(g => g.Id));
+        Assert.Equal("", f.Gobos[1].Picture);
+        Assert.Equal("bee", f.Gobos[1].Style);
+        Assert.True(f.Gobos[1].Favorite);
+
+        var body = SetupAPI.FavoritesBody("acme/spot", [1], null);
+        Assert.Equal(["key", "colors"], body.Keys);
+        Assert.False(SetupAPI.FavoritesBody("acme/spot", null, []).ContainsKey("colors"));
     }
 }

@@ -27,10 +27,19 @@ public interface StageEditing
     void DropEnded() { }
     /// The pointer moved over the stage (no button down).
     void Hover(System.Numerics.Vector3 origin, System.Numerics.Vector3 dir) { }
+    /// A selection rectangle drawn over the stage: select what `inside` says is in it (`extend`: Shift held, add to
+    /// what was selected when the rectangle started). `BandEnded` when the button goes up.
+    void Band(Func<System.Numerics.Vector3, bool> inside, bool extend) { }
+    void BandEnded() { }
+    /// Whether a press here may start a selection rectangle instead of picking (nothing there but a zone).
+    bool BandStarts(System.Numerics.Vector3 origin, System.Numerics.Vector3 dir) => false;
 }
 
 public sealed class StageController : Observable
 {
+    /// Follows the room button: the show's and the rig editor's stage.
+    public bool FollowsRoom { get; init; }
+
     public StageRenderer? Renderer { get; private set; }
     internal StageView? View;
 
@@ -50,6 +59,10 @@ public sealed class StageController : Observable
     bool _autoOrbit;
     public bool AutoOrbit { get => _autoOrbit; set { if (Set(ref _autoOrbit, value) && Renderer is { } r) r.AutoOrbit = value; } }
 
+    bool _showCam;
+    /// Show Cam: the camera moves from shot to shot by itself, for filming the show.
+    public bool ShowCam { get => _showCam; set { if (Set(ref _showCam, value) && Renderer is { } r && r.ShowCam != value) r.ShowCam = value; } }
+
     bool _fly;
     /// Fly through the room: you are the camera.
     public bool Fly
@@ -66,8 +79,19 @@ public sealed class StageController : Observable
     float _workLight;
     public float WorkLight { get => _workLight; set { _workLight = value; if (Renderer is { } r) r.WorkLight = value; } }
 
-    WallScene _wallScene = WallScene.Auto;
-    public WallScene WallScene { get => _wallScene; set { if (Set(ref _wallScene, value) && Renderer is { } r) r.WallScene = value; } }
+    /// The LED wall: the director's choice or one scene tried out. One for the app (the stages and the LED Wall
+    /// Output show the same picture).
+    public WallScene WallScene
+    {
+        get => WallSource.Shared.Force;
+        set
+        {
+            if (WallSource.Shared.Force == value) return;
+            WallSource.Shared.Force = value;
+            Changed(nameof(WallScene));
+            Renderer?.Wake();
+        }
+    }
 
     Func<(StageInput?, Frame?)>? _input;
     public Func<(StageInput?, Frame?)>? Input { get => _input; set { _input = value; if (Renderer is { } r) r.Input = value; } }
@@ -88,9 +112,12 @@ public sealed class StageController : Observable
         r.Haze = (float)Haze;
         r.Exposure = (float)Exposure;
         r.AutoOrbit = AutoOrbit;
+        r.ShowCam = ShowCam;
+        r.OnShowCamEnd = () => ShowCam = false;   // (the stage draws on the UI thread)
         r.Fly = Fly;
+        r.FollowsRoom = FollowsRoom;
+        r.InRoom = FollowsRoom && StageRoom.Shared.On;
         r.WorkLight = WorkLight;
-        r.WallScene = WallScene;
         r.SetPreset(Preset, animated: false);
     }
 

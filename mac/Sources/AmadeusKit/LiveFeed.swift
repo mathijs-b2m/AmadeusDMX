@@ -1,5 +1,5 @@
 // The live feed client: connects to the engine's WebSocket (ws://127.0.0.1:8765 by default), keeps
-// reconnecting, and keeps the last hello + frame.
+// reconnecting, and keeps the last hello + frame (until an engine without a track connects).
 //
 // Frames (40 a second) are received and decoded off the main thread: if they were decoded on it, every busy
 // moment of the UI (layout, glass, the inspector) would hold them up and the show would stutter. The renderer
@@ -24,10 +24,14 @@ public final class LiveFeed {
     public private(set) var laserGuard: [String: String] = [:]
     /// VirtualDJ on another computer (Amadeus Link): the link's health, else nil.
     public private(set) var link: LinkStatus?
+    /// The running show found that OpenAI refuses the key: the warning, else nil.
+    public private(set) var aiKey: String?
     /// Frames per second actually received.
     public private(set) var fps: Double = 0
     /// Live mode: the show arc (the night's stage and knobs), else nil.
     public private(set) var arc: ArcStatus?
+    /// A timecode show playing live: the expressive pads and the song's feel dial, else nil.
+    public private(set) var pads: PadStatus?
 
     /// The newest frame (any thread may read it; the receiver writes it).
     @ObservationIgnored private let box = OSAllocatedUnfairLock<(Frame?, Date)>(initialState: (nil, .distantPast))
@@ -97,6 +101,7 @@ public final class LiveFeed {
         do {
             while !Task.isCancelled {
                 let msg = try await task.receive()
+                let first = !connected
                 if !connected { connected = true; await feed?.set(state: .connected) }
                 let data: Data
                 switch msg {
@@ -109,6 +114,7 @@ public final class LiveFeed {
                 case .hello(let h):
                     await feed?.set(hello: h)
                 case .frame(let f):
+                    if first { await feed?.set(hello: nil) }  // the engine greets with its track: it has none, this is the last one's
                     let now = Date()
                     box.withLock { $0 = (f, now) }
                     count += 1
@@ -125,9 +131,9 @@ public final class LiveFeed {
                     // the UI: a few times a second, or at once when the phrase changes
                     if now.timeIntervalSince(lastUI) >= 0.2 || f.phrase != lastPhrase || fps != nil {
                         lastUI = now; lastPhrase = f.phrase
-                        let t = f.t, p = f.phrase, d = f.decks, g = f.laserGuard ?? [:], l = f.link, a = f.arc
+                        let t = f.t, p = f.phrase, d = f.decks, g = f.laserGuard ?? [:], l = f.link, a = f.arc, k = f.aiKey, pd = f.pads
                         // hand the UI its update without waiting: a busy main thread must never hold up the frames
-                        Task { @MainActor in feed?.update(time: t, phrase: p, decks: d, guard: g, link: l, arc: a, fps: fps) }
+                        Task { @MainActor in feed?.update(time: t, phrase: p, decks: d, guard: g, link: l, arc: a, aiKey: k, pads: pd, fps: fps) }
                     }
                 }
             }
@@ -139,11 +145,13 @@ public final class LiveFeed {
     }
 
     private func set(state s: State) { if state != s { state = s } }
-    private func set(hello h: Hello) { hello = h }
+    private func set(hello h: Hello?) { hello = h }
 
     private func update(time t: Double, phrase p: Int, decks d: [DeckInfo]?, guard g: [String: String], link l: LinkStatus?,
-                        arc a: ArcStatus?, fps f: Double?) {
+                        arc a: ArcStatus?, aiKey k: String?, pads pd: PadStatus?, fps f: Double?) {
         if l != link { link = l }
+        if pd != pads { pads = pd }
+        if k != aiKey { aiKey = k }
         if a != arc { arc = a }
         time = t
         if p != phrase { phrase = p }

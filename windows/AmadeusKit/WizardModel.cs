@@ -3,6 +3,7 @@
 // (auto-mounted, or by hand in the rig editor). Everything is made through the engine's setup API. In the kit so
 // the steps' rules are tested; the app is the IWizardHost.
 using System.Text.RegularExpressions;
+using static AmadeusKit.Strings;
 
 namespace AmadeusKit;
 
@@ -34,21 +35,24 @@ public static class WizardSteps
 {
     public static readonly WizardStep[] All = Enum.GetValues<WizardStep>();
 
-    public static string Title(this WizardStep s) => s switch
+    public static string Title(this WizardStep s) => L(s.English());
+
+    /// The title in English (what -wizardStep is matched against).
+    static string English(this WizardStep s) => s switch
     {
-        WizardStep.Welcome => "Welcome",
-        WizardStep.Engine => "Engine",
-        WizardStep.Fixtures => "Your Fixtures",
-        WizardStep.Network => "DMX Output",
-        WizardStep.Rig => "Rig",
-        WizardStep.Director => "Director",
-        WizardStep.Review => "Review",
-        _ => "Done",
+        WizardStep.Welcome => Key("Welcome"),
+        WizardStep.Engine => Key("Engine"),
+        WizardStep.Fixtures => Key("Your Fixtures"),
+        WizardStep.Network => Key("DMX Output"),
+        WizardStep.Rig => Key("Rig"),
+        WizardStep.Director => Key("Director"),
+        WizardStep.Review => Key("Review"),
+        _ => Key("Done"),
     };
 
     /// -wizardStep network (testing): by its title or its name.
     public static WizardStep? Parse(string? raw) =>
-        raw is null ? null : All.Cast<WizardStep?>().FirstOrDefault(s => s!.Value.Title().ToLowerInvariant() == raw || s.Value.ToString().ToLowerInvariant() == raw.ToLowerInvariant());
+        raw is null ? null : All.Cast<WizardStep?>().FirstOrDefault(s => s!.Value.English().ToLowerInvariant() == raw || s.Value.ToString().ToLowerInvariant() == raw.ToLowerInvariant());
 }
 
 /// What the wizard needs from the app.
@@ -111,13 +115,13 @@ public sealed class WizardModel : Observable
 
     // the rig: a new one from a template, or one there is already; and how the set goes on it
     bool _useExistingRig;
-    public bool UseExistingRig { get => _useExistingRig; set { if (Set(ref _useExistingRig, value)) Changed(nameof(CanContinue)); } }
+    public bool UseExistingRig { get => _useExistingRig; set { if (Set(ref _useExistingRig, value)) Changed(nameof(CanContinue), nameof(RigNameTaken)); } }
     string _existingRig = "";
     public string ExistingRig { get => _existingRig; set { if (Set(ref _existingRig, value)) Changed(nameof(CanContinue)); } }
     RigTemplate _template = RigTemplate.Club;
     public RigTemplate Template { get => _template; set { if (Set(ref _template, value)) ApplyTemplate(); } }
     string _rigName = "club";
-    public string RigName { get => _rigName; set { if (Set(ref _rigName, value)) Changed(nameof(CanContinue)); } }
+    public string RigName { get => _rigName; set { if (Set(ref _rigName, value)) Changed(nameof(CanContinue), nameof(RigNameTaken)); } }
     double _width = 10, _height = 4.5, _depth = 15;
     public double Width { get => _width; set => Set(ref _width, value); }
     public double Height { get => _height; set => Set(ref _height, value); }
@@ -134,7 +138,9 @@ public sealed class WizardModel : Observable
 
     // create
     string _name = "my-set";
-    public string Name { get => _name; set { if (Set(ref _name, value)) Changed(nameof(CanContinue)); } }
+    public string Name { get => _name; set { if (Set(ref _name, value)) Changed(nameof(CanContinue), nameof(SetNameTaken)); } }
+    // the names there are already: proposed names never clash with them
+    HashSet<string> _takenSets = [], _takenRigs = [];
     bool _creating;
     public bool Creating { get => _creating; private set => Set(ref _creating, value); }
     string _progress = "";
@@ -156,8 +162,32 @@ public sealed class WizardModel : Observable
     {
         (Width, Height, Depth) = Template.Size();
         LedWall = Template is RigTemplate.Club or RigTemplate.Stage or RigTemplate.Festival;
-        if (RigTemplates.IsDefaultName(RigName)) RigName = Template.RawValue();
+        if (RigTemplates.IsDefaultName(RigName)) RigName = Free(Template.RawValue(), _takenRigs);
     }
+
+    /// `name`, or name-2, name-3…: the first that isn't taken.
+    public static string Free(string name, IReadOnlySet<string> taken)
+    {
+        var n = name;
+        for (var i = 2; taken.Contains(n); i++) n = $"{name}-{i}";
+        return n;
+    }
+
+    /// The sets and rigs there are: a proposed name that is taken becomes a free one (a name you typed stays: it is
+    /// flagged instead).
+    public void KnowNames(IEnumerable<string> sets, IEnumerable<string> rigs)
+    {
+        var proposedSet = Name == "my-set" || Name.StartsWith("my-set-", StringComparison.Ordinal);
+        var proposedRig = RigTemplates.IsDefaultName(RigName);
+        _takenSets = [.. sets];
+        _takenRigs = [.. rigs];
+        if (proposedSet) Name = Free("my-set", _takenSets);
+        if (proposedRig) RigName = Free(Template.RawValue(), _takenRigs);
+        Changed(nameof(CanContinue), nameof(SetNameTaken), nameof(RigNameTaken));
+    }
+
+    public bool SetNameTaken => _takenSets.Contains(Safe(Name));
+    public bool RigNameTaken => !UseExistingRig && _takenRigs.Contains(Safe(RigName));
 
     void OutputChanged() => Changed(nameof(CanContinue), nameof(OutputText), nameof(ArtnetIP), nameof(Node), nameof(UniversesAvailable), nameof(HasSomethingToSave));
 
@@ -165,10 +195,11 @@ public sealed class WizardModel : Observable
 
     public bool CanContinue => Step switch
     {
-        WizardStep.Fixtures => _planned.Count > 0,
-        WizardStep.Rig => UseExistingRig ? ExistingRig.Length > 0 : RigName.Trim().Length > 0,
+        WizardStep.Fixtures => true,  // none is fine: they are added on the Sets page later
+        WizardStep.Rig => UseExistingRig ? ExistingRig.Length > 0 : Safe(RigName).Length > 0 && !RigNameTaken,
         WizardStep.Network => (OutputKind != Output.Node || ChosenNodes.Count > 0) && (OutputKind != Output.Usb || Usb.Count > 0 || UsbPort == "auto"),
-        WizardStep.Review => Name.Trim().Length > 0,
+        WizardStep.Review => Safe(Name).Length > 0 && !SetNameTaken
+                              && (UseExistingRig ? ExistingRig.Length > 0 : Safe(RigName).Length > 0 && !RigNameTaken),
         _ => true,
     };
 
@@ -203,6 +234,21 @@ public sealed class WizardModel : Observable
         try { Results = await api.Catalog(q, 30); }
         catch (Exception e) when (IsApiError(e)) { Results = []; }
         finally { Searching = false; }
+    }
+
+    /// A fixture just made in your library (from its manual, a GDTF file or a common layout): one of it, in its mode.
+    public void AddMade(string key, string mode, FixtureDefinition? d)
+    {
+        var channels = d?.Modes.ToDictionary(p => p.Key, p => p.Value.Count) ?? [];
+        var modes = channels.OrderByDescending(p => p.Value).Select(p => p.Key).ToList();
+        if (modes.Count == 0) modes.Add(mode);
+        var entry = new CatalogEntry
+        {
+            Key = key, Manufacturer = d?.Manufacturer ?? "", Model = d?.Model ?? key, Source = "local",
+            Type = d is null ? null : d.Kind == "head" ? "moving head" : d.Kind, Modes = channels,
+        };
+        _planned.Add(new PlannedFixture(entry, modes) { Mode = mode, Count = 1, Channels = channels });
+        PlannedChanged();
     }
 
     public async Task Add(CatalogEntry e, SetupAPI api)
@@ -265,7 +311,7 @@ public sealed class WizardModel : Observable
         {
             Nodes = await api.Discover();
             if (ChosenNodes.Count == 0 && Nodes.FirstOrDefault() is { } first) ChosenNodes = [first];
-            if (Nodes.Count == 0) DiscoverError = "No Art-Net nodes answered. Check the cable and that the node is powered.";
+            if (Nodes.Count == 0) DiscoverError = L("No Art-Net nodes answered. Check the cable and that the node is powered.");
         }
         catch (Exception e) when (IsApiError(e)) { DiscoverError = e.Message; }
         finally { Discovering = false; }
@@ -303,11 +349,11 @@ public sealed class WizardModel : Observable
 
     public string OutputText => OutputKind switch
     {
-        Output.Visualiser => "Visualiser only",
-        Output.Usb => $"USB ENTTEC Pro → {(UsbPort == "auto" ? "first one found" : RigFile.LastPathComponent(UsbPort))}",
+        Output.Visualiser => L("Visualiser only"),
+        Output.Usb => UsbPort == "auto" ? L("USB ENTTEC Pro → first one found") : $"USB ENTTEC Pro → {RigFile.LastPathComponent(UsbPort)}",
         Output.Node when ChosenNodes.Count > 1 =>
-            $"{(Sacn ? "sACN" : "Art-Net")} → {ChosenNodes.Count} nodes ({string.Join(", ", ChosenNodes.Select(n => n.Ip))})",
-        _ => Sacn ? $"sACN → {(Multicast ? "multicast" : ArtnetIP)}" : $"Art-Net → {ArtnetIP}",
+            L("{0} → {1} nodes ({2})", Sacn ? "sACN" : "Art-Net", ChosenNodes.Count, string.Join(", ", ChosenNodes.Select(n => n.Ip))),
+        _ => Sacn ? (Multicast ? L("sACN → multicast") : $"sACN → {ArtnetIP}") : $"Art-Net → {ArtnetIP}",
     };
 
     public string ArtnetIP => OutputKind switch
@@ -332,15 +378,15 @@ public sealed class WizardModel : Observable
         var rig = UseExistingRig ? ExistingRig : Safe(RigName);
         try
         {
-            Progress = "Starting the engine’s setup service…";
+            Progress = L("Starting the engine’s setup service…");
             if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
             if (host.Sets.Any(s => s.Name == setName))
-                throw SetupAPIException.Server($"A set called “{setName}” already exists. Choose another name.");
+                throw SetupAPIException.Server(L("A set called “{0}” already exists. Choose another name.", setName));
             if (!UseExistingRig && host.Rigs.Any(r => r.Name == rig))
-                throw SetupAPIException.Server($"A rig called “{rig}” already exists. Choose another name, or use it.");
-            Progress = "1/3 · The set…";
+                throw SetupAPIException.Server(L("A rig called “{0}” already exists. Choose another name, or use it.", rig));
+            Progress = L("1/3 · The set…");
             await api.CreateSet(setName);
-            Progress = "2/3 · The rig…";
+            Progress = L("2/3 · The rig…");
             if (UseExistingRig) await api.MakeDefaultRig(rig);
             else await api.CreateRig(rig, Template.RawValue(), Width, Height, Depth, LedWall);
             var layout = await api.Rig(rig, setName);
@@ -348,24 +394,24 @@ public sealed class WizardModel : Observable
             var starts = new List<int?>();
             foreach (var p in _planned)
             {
-                Progress = $"Adding {p.Count}× {p.Entry.Model}…";
+                Progress = L("Adding {0}× {1}…", p.Count, p.Entry.Model);
                 var key = p.Entry.IsLocal ? p.Entry.Key : await api.AddToLibrary(p.Entry.Key);
                 for (var i = 0; i < p.Count; i++)
                     items.Add(JSONValue.Of(new Dictionary<string, JSONValue> { ["fixture"] = key, ["mode"] = p.Mode, ["universe"] = 1 }));
                 starts.AddRange(p.Addresses);
             }
-            Progress = "Patching addresses…";
-            Compose(layout, WithStarts(await Autopatch(api, items), starts));
+            Progress = L("Patching addresses…");
+            Compose(layout, items.Count == 0 ? [] : WithStarts(await Autopatch(api, items), starts));
             if (OutputKind != Output.Visualiser)
             {
-                Progress = "Adding your DMX devices…";
+                Progress = L("Adding your DMX devices…");
                 if (await AddDevices(api, Universes(layout.GetValueOrDefault("fixtures")?.Array ?? [])) is { } dmx)
                     layout["dmx"] = JSONValue.Of(dmx);
             }
             await api.SaveRig(layout, rig, setName);
-            if (AutoMount)
+            if (AutoMount && _planned.Count > 0)
             {
-                Progress = $"3/3 · Mounting the fixtures on {rig}…";
+                Progress = L("3/3 · Mounting the fixtures on {0}…", rig);
                 await api.Automount(rig, setName);
             }
             host.ReloadSets();
@@ -478,16 +524,16 @@ public sealed class WizardModel : Observable
         var api = host.Api;
         try
         {
-            Progress = "Starting the engine’s setup service…";
+            Progress = L("Starting the engine’s setup service…");
             if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
             var saved = new List<string>();
             if (_planned.Count == 0)
             {
                 if (OutputKind != Output.Visualiser)
                 {
-                    Progress = "Adding your DMX devices…";
+                    Progress = L("Adding your DMX devices…");
                     await AddDevices(api, []);
-                    saved.Add($"Your DMX output ({OutputText}) is on the **DMX Output** page.");
+                    saved.Add(L("Your DMX output ({0}) is on the **DMX Output** page.", OutputText));
                 }
             }
             else
@@ -495,19 +541,19 @@ public sealed class WizardModel : Observable
                 var setName = Safe(Name);
                 var i = 1;
                 while (host.Sets.Any(s => s.Name == setName)) { i++; setName = $"{Safe(Name)}-{i}"; }
-                Progress = "The set…";
+                Progress = L("The set…");
                 await api.CreateSet(setName);
                 var items = new List<JSONValue>();
                 var starts = new List<int?>();
                 foreach (var p in _planned)
                 {
-                    Progress = $"Adding {p.Count}× {p.Entry.Model}…";
+                    Progress = L("Adding {0}× {1}…", p.Count, p.Entry.Model);
                     var key = p.Entry.IsLocal ? p.Entry.Key : await api.AddToLibrary(p.Entry.Key);
                     for (var n = 0; n < p.Count; n++)
                         items.Add(JSONValue.Of(new Dictionary<string, JSONValue> { ["fixture"] = key, ["mode"] = p.Mode, ["universe"] = 1 }));
                     starts.AddRange(p.Addresses);
                 }
-                Progress = "Patching addresses…";
+                Progress = L("Patching addresses…");
                 var placement = RigDocument.PlacementKeys.ToHashSet();
                 var fixtures = WithStarts(await Autopatch(api, items), starts).Select(v => v.Object).OfType<IReadOnlyDictionary<string, JSONValue>>()
                     .Select(o => JSONValue.Of(o.Where(p => !placement.Contains(p.Key)))).ToList();
@@ -516,17 +562,18 @@ public sealed class WizardModel : Observable
                 layout["description"] = $"{FixtureCount} fixtures, made with the Windows app";
                 if (OutputKind != Output.Visualiser)
                 {
-                    Progress = "Adding your DMX devices…";
+                    Progress = L("Adding your DMX devices…");
                     if (await AddDevices(api, Universes(fixtures)) is { } dmx) layout["dmx"] = JSONValue.Of(dmx);
                 }
                 await api.SaveSet(layout, setName);
                 host.ReloadSets();
                 host.Edit(setName);
-                saved.Add($"Your set **{setName}** ({FixtureCount} fixtures) is on the **Sets** page"
-                          + (OutputKind == Output.Visualiser ? "." : ", its DMX output on the **DMX Output** page."));
-                saved.Add("To hang it: the **Rigs** page, pick or make a rig (New Rig…) and **Place a Set**.");
+                saved.Add(OutputKind == Output.Visualiser
+                    ? L("Your set **{0}** ({1} fixtures) is on the **Sets** page.", setName, FixtureCount)
+                    : L("Your set **{0}** ({1} fixtures) is on the **Sets** page, its DMX output on the **DMX Output** page.", setName, FixtureCount));
+                saved.Add(L("To hang it: the **Rigs** page, pick or make a rig (New Rig…) and **Place a Set**."));
             }
-            saved.Add("Or start over any time with **File › New Set…**.");
+            saved.Add(L("Or start over any time with **File › New Set…**."));
             return string.Join("\n\n", saved);
         }
         catch (Exception e) when (IsApiError(e))

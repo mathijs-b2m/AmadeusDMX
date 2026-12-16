@@ -27,34 +27,34 @@ public sealed record Knob(string Id, string Title, string Symbol, string Help, b
 {
     /// The knobs as a lighting director thinks of them: what is in play tonight, the character of each track,
     /// how hard the lights react, and the master level.
-    public static readonly IReadOnlyList<(string Title, IReadOnlyList<Knob> Knobs)> Sections =
+    public static IReadOnlyList<(string Title, IReadOnlyList<Knob> Knobs)> Sections =>
     [
-        ("In Play", [
-            new("groups", "Light Groups", "square.grid.2x2",
-                "How many groups of lights play: washes first, then the heads, the biggest group last. A group that hasn't played yet tonight is a surprise: it comes out on a drop. All the way down: none"),
-            new("specials", "Special Effects", "sparkles",
-                "Lasers, strobes and blinders: in the box (off), out for the big moments only (the drops), or free (as the director plans them)"),
-            new("screen", "LED Wall", "tv",
-                "The LED wall: below half only calm colour (no characters, words or psychedelics), at zero off"),
-            new("smoke", "Smoke", "cloud.fog", "How much of the planned smoke goes out"),
+        (L("In Play"), [
+            new("groups", L("Light Groups"), "square.grid.2x2",
+                L("How many groups of lights play: washes first, then the heads, the biggest group last. A group that hasn't played yet tonight is a surprise: it comes out on a drop. All the way down: none")),
+            new("specials", L("Special Effects"), "sparkles",
+                L("Lasers, strobes and blinders: in the box (off), out for the big moments only (the drops), or free (as the director plans them)")),
+            new("screen", L("LED Wall"), "tv",
+                L("The LED wall: below half only calm colour (no characters, words or psychedelics), at zero off")),
+            new("smoke", L("Smoke"), "cloud.fog", L("How much of the planned smoke goes out")),
         ]),
-        ("Character", [
-            new("movement", "Movement", "arrow.up.and.down.and.arrow.left.and.right",
-                "How busy the heads are: calm (slow sweeps and circles, beams stay on), mid (no wild paths), full (the director's beat-locked jumps). Each change re-plans the tracks in a few seconds"),
-            new("changes", "Look Changes", "rectangle.stack",
-                "How often the look changes within a song: low holds one look for up to eight phrases, high changes with every part the analysis finds. Re-plans the tracks in a few seconds"),
-            new("colour", "Colour Variety", "paintpalette",
-                "How much colour moves: low keeps a palette for several phrases, high swaps every eight bars"),
+        (L("Character"), [
+            new("movement", L("Movement"), "arrow.up.and.down.and.arrow.left.and.right",
+                L("How busy the heads are: calm (slow sweeps and circles, beams stay on), mid (no wild paths), full (the director's beat-locked jumps). Each change re-plans the tracks in a few seconds")),
+            new("changes", L("Look Changes"), "rectangle.stack",
+                L("How often the look changes within a song: low holds one look for up to eight phrases, high changes with every part the analysis finds. Re-plans the tracks in a few seconds")),
+            new("colour", L("Colour Variety"), "paintpalette",
+                L("How much colour moves: low keeps a palette for several phrases, high swaps every eight bars")),
         ]),
-        ("Reaction", [
-            new("response", "Beat Response", "waveform.path",
-                "How hard the lights hit with the beat: low glows and breathes, high punches every kick"),
-            new("drops", "Drops", "arrow.down.to.line",
-                "How big a drop lands: low a lift and (above a quarter) its own look; from a third a breath of darkness; full: blackout, bang, flash (as the director plans it)"),
-            new("flashes", "Flashes", "bolt", "White flash accents and strobes"),
+        (L("Reaction"), [
+            new("response", L("Beat Response"), "waveform.path",
+                L("How hard the lights hit with the beat: low glows and breathes, high punches every kick. A rig without moving heads keeps its calm warm-up wash while this is low")),
+            new("drops", L("Drops"), "arrow.down.to.line",
+                L("How big a drop lands: low a lift and (above a quarter) its own look; from a third a breath of darkness; full: blackout, bang, flash (as the director plans it)")),
+            new("flashes", L("Flashes"), "bolt", L("White flash accents and strobes")),
         ]),
-        ("Level", [
-            new("intensity", "Intensity", "sun.max", "The master: how bright the whole rig plays. All the way down: dark"),
+        (L("Level"), [
+            new("intensity", L("Brightness"), "sun.max", L("The master: how bright the whole rig plays. All the way down: dark")),
         ]),
     ];
 
@@ -79,23 +79,71 @@ public static class Night
 
     /// Under the stage's name: how far the night is.
     public static string Clock(ArcStatus arc) =>
-        arc.Elapsed is { } e ? $"{Hm(e)} of {Hm(arc.Length)}" : $"starts with the music · {Hm(arc.Length)}";
+        arc.Elapsed is { } e ? L("{0} of {1}", Hm(e), Hm(arc.Length))
+        : arc.StandingBy ? L("night not started · {0}", Hm(arc.Length)) : L("starts with the music · {0}", Hm(arc.Length));
+
+    /// The stage a started night begins in.
+    public static string FirstStage(ArcStatus arc) =>
+        arc.Stages.Count > 0 && arc.Stages[0].Count > 0 ? arc.Stages[0][^1] : L("its first stage");
+
+    /// The stage picker's help: until the night is started the show stays in the stage picked there.
+    public static string StageHelp(ArcStatus arc) =>
+        arc.StandingBy ? L("The stage the show plays in until you start the night. Pick another to play in that one")
+        : L("The stage the night is in. Pick another to go there now (the arc carries on from there)");
+
+    /// Under the stage row in the open card.
+    public static string StageNote(ArcStatus arc) =>
+        arc.StandingBy ? L("The show stays in this stage until you start the night")
+        : arc.Locked ? L("Held: the arc stays in this stage")
+        : arc.IsPicked ? L("Your pick: the arc carries on from here") : L("The music decides the stage");
+
+    /// The Start Night button beside the stage (it stands where Hold does until the night is started).
+    public static string StartHelp(ArcStatus arc) =>
+        L("Start the night: the show goes to {0} and the clock starts. From there the music decides the stage", FirstStage(arc));
+
+    /// The night settings' button: Start Night while the arc stands by, End Night while the night runs, New Night
+    /// on an older engine (whose night starts with the music).
+    public static string NightButton(ArcStatus arc) =>
+        arc.StandingBy ? L("Start Night") : arc.Running == true ? L("End Night") : L("New Night");
+
+    public static string NightButtonHelp(ArcStatus arc) =>
+        arc.StandingBy ? L("Start the night: the show goes to its first stage and the clock starts. From there the music decides the stage")
+        : arc.Running == true ? L("End the night: the clock stops and the show stays in one stage until you start a night again")
+        : L("Start again: the clock waits for the music, the night begins with the warm-up");
+
+    /// What that button sends.
+    public static Dictionary<string, object> NightButtonMessage(ArcStatus arc) => arc.StandingBy ? ArcMessage.Start() : ArcMessage.Reset();
+
+    /// Said for a few seconds when the night starts (here or from another screen): the stage it went to.
+    /// Null when this change isn't the night starting.
+    public static string? StartedNotice(bool wasStandingBy, ArcStatus now) =>
+        wasStandingBy && !now.StandingBy && now.Running == true
+            ? L("The night has started: the show is in {0} now. The music decides the stage from here.", now.StageName) : null;
+
+    /// Said for a few seconds when the music moves a running night on by itself (not the operator's pick, not the
+    /// night's start, not while held). Null otherwise.
+    public static string? MovedOnNotice(ArcStatus was, ArcStatus now) =>
+        was.Running == true && now.Running == true && was.Stage != now.Stage && !now.IsPicked && !now.Locked
+            ? L("The arc moved on to {0}.", now.StageName) : null;
+
+    /// How long that notice stays.
+    public const double NoticeSeconds = 8;
 
     /// The countdown (nil before the night started); over the length: "+0:05:00".
     public static string? Countdown(ArcStatus arc) => arc.Remaining is { } left ? (left >= 0 ? Hms(left) : "+" + Hms(-left)) : null;
 
     public static bool Over(ArcStatus arc) => arc.Remaining is < 0;
 
-    public static string Title(ArcStatus arc) => arc.On ? arc.StageName : "Show Arc Off";
+    public static string Title(ArcStatus arc) => arc.On ? arc.StageName : L("Show Arc Off");
 
-    public static string HeldHelp(ArcStatus arc) => $"You hold {arc.Manual.Count} knob{(arc.Manual.Count == 1 ? "" : "s")}";
+    public static string HeldHelp(ArcStatus arc) => arc.Manual.Count == 1 ? L("You hold 1 knob") : L("You hold {0} knobs", arc.Manual.Count);
 
     /// What a knob's row says at its right: its level, or what the level means for that knob.
     public static string KnobValue(Knob knob, ArcStatus arc, double value) => knob.Id switch
     {
-        "movement" => new[] { "calm", "mid", "full" }[Math.Min(2, Math.Max(0, arc.MovementLevel ?? 2))],
-        "changes" => arc.Hold is { } h ? (h <= 1 ? "all" : $"÷{h}") : "",
-        "specials" => value < 0.25 ? "box" : value < 0.75 ? "drops" : "free",
+        "movement" => new[] { L("calm"), L("mid"), L("full") }[Math.Min(2, Math.Max(0, arc.MovementLevel ?? 2))],
+        "changes" => arc.Hold is { } h ? (h <= 1 ? L("all") : $"÷{h}") : "",
+        "specials" => value < 0.25 ? L("box") : value < 0.75 ? L("drops") : L("free"),
         _ => $"{Num.Round(value * 100)}",
     };
 
@@ -103,39 +151,52 @@ public static class Night
     public static double KnobLevel(Knob knob, ArcStatus arc) => arc.Values.TryGetValue(knob.Id, out var v) ? v : 1;
 
     public static string KnobHelp(Knob knob, ArcStatus arc) =>
-        knob.Id == "groups" ? $"{knob.Help} ({arc.Playing} of {arc.Groups} playing)" : knob.Help;
+        knob.Id == "groups" ? L("{0} ({1} of {2} playing)", knob.Help, arc.Playing, arc.Groups) : knob.Help;
 
     public static string HeatSymbol(ArcStatus arc) => arc.Trend > 0.02 ? "arrow.up.right" : arc.Trend < -0.02 ? "arrow.down.right" : "arrow.right";
 
     public static string HeatHelp(ArcStatus arc) =>
-        "How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo"
-        + (arc.BaseBpm is { } b ? $" ({Num.Round(b)} BPM)" : "") + ". The stages are detected from it.";
+        arc.BaseBpm is { } b
+            ? L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo ({0} BPM). The stages are detected from it.", Num.Round(b))
+            : L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo. The stages are detected from it.");
 
-    /// The Lightshow row's line.
+    /// The timecode show row's line (the wire still calls it the lightshow).
     public static string LightshowStatus(bool on) =>
-        on ? "Every track a show piece, until you switch it off" : "Play the tracks as a show piece";
+        on ? L("Every track written as a timecode show and saved, until you switch it off") : L("Play the tracks as timecode shows");
 
-    public const string LightshowHelp = "Every hit played by its own lights, very intense: one section starts, the others join phrase by phrase, each with an instrument of its own, until the whole rig plays at the climax. Takes a few seconds per track to prepare; the show keeps playing meanwhile.";
+    public static string LightshowHelp => L("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.");
+
+    /// The Intensity row's line: what the operator's level does.
+    public static string LevelStatus(int level) => level switch
+    {
+        1 => L("Gentler: no strobing heads, calmer paths"),
+        2 => L("The show as designed"),
+        3 => L("Harder: the heads hit the kick, drops flash"),
+        4 => L("Drops hammer, builds strobe, faster heads"),
+        _ => L("All out: every look harder, fast heads, waves"),
+    };
+
+    public static string LevelHelp => L("How hard the show plays, whatever the knobs say: 2 is the show as designed, 1 a step gentler, 5 really intense (a lot of strobing, every look harder, the heads twice as fast, very fast waves now and then). Within the set's flash limit. Re-plans the tracks in a few seconds");
 
     /// The named show plays: one is picked and the Lightshow isn't on (it waits for it).
     public static bool NamedShowPlaying(ArcStatus arc) => arc.NamedShow is not null && arc.Lightshow != true;
 
     /// The Named Show row's line.
     public static string NamedShowStatus(ArcStatus arc) =>
-        arc.NamedShow is not { } show ? "Each track in its genre's style"
-        : arc.Lightshow == true ? "Waits while the Lightshow plays" : $"Every track in {show.Title}, until you pick None";
+        arc.NamedShow is not { } show ? L("Each track in its genre's style")
+        : arc.Lightshow == true ? L("Waits while the timecode show plays") : L("Every track in {0}, until you pick None", show.Title);
 
     /// The named shows' genres, in the engine's order (the menu's sections).
     public static IReadOnlyList<string> NamedShowGenres(IReadOnlyList<NamedShow> shows) => shows.Select(s => s.Genre).Distinct().ToList();
 
-    public const string NamedShowHelp = "A show with a style of its own, for a DJ who wants one look all set long: its colours, how the heads light and move. Every track is lit in it, whatever its genre. Takes a few seconds per track to prepare; the show keeps playing meanwhile.";
+    public static string NamedShowHelp => L("A show with a style of its own, for a DJ who wants one look all set long: its colours, how the heads light and move. Every track is lit in it, whatever its genre. Takes a few seconds per track to prepare; the show keeps playing meanwhile.");
 
     /// The haze push's line: what the hazers do now.
     public static string HazeStatus(ArcStatus arc)
     {
-        if (arc.Haze is not { } h) return "The show hazes by itself";
-        var pct = $"{Num.Round(h.Level * 100)} %";
-        return h.Mode == "push" ? $"Pushing at {pct}: {Num.Round(h.Left)} s left" : $"Holding the haze: a burst at {pct} every {Num.Round(h.Every ?? 0)} s";
+        if (arc.Haze is not { } h) return L("The show hazes by itself");
+        var pct = Num.Round(h.Level * 100);
+        return h.Mode == "push" ? L("Pushing at {0} %: {1} s left", pct, Num.Round(h.Left)) : L("Holding the haze: a burst at {0} % every {1} s", pct, Num.Round(h.Every ?? 0));
     }
 
     /// A night is between half an hour and twelve hours, a quarter of an hour per click.
@@ -156,11 +217,17 @@ public static class ArcMessage
     public static Dictionary<string, object> Length(double seconds) => Make("length_s", seconds);
     public static Dictionary<string, object> Event(string key) => Make("event", key);
     public static Dictionary<string, object> Enabled(bool on) => Make("enabled", on);
+    /// Start the night: its first stage, the clock runs, the music decides the stages from there.
+    public static Dictionary<string, object> Start() => Make("start", true);
+    /// End the night: the arc stands by again (an older engine: a new night).
     public static Dictionary<string, object> Reset() => Make("reset", true);
     /// The Lightshow on or off: every track played as a show piece.
     public static Dictionary<string, object> Lightshow(bool on) => Make("lightshow", on);
+    public static Dictionary<string, object> UncleJoe(bool on) => Make("uncle_joe", on);
     /// The DJ's named show by its key ("": none, each track in its genre's style).
     public static Dictionary<string, object> Named(string key) => Make("named", key);
+    /// The operator's intensity level (1..5; 2: the show as designed).
+    public static Dictionary<string, object> Level(int level) => Make("level", level);
     /// Push the hazers at `level` (0..1) for `seconds`, then keep the room that hazy with a burst every `every`
     /// seconds; "auto" gives it back.
     public static Dictionary<string, object> Haze(double level, double seconds, double every) =>
@@ -229,8 +296,8 @@ public static class Timeline
 
     /// What the header says for the phrase under the pointer.
     public static string Describe(Decision d) =>
-        $"{Formatting.TimeString(d.Start)} · {d.Section}{(d.DropScore >= DropScore ? " ⚡" : "")} · pars {d["par_base"]} + {d["par_accent"]}"
-        + $" · heads {d["movement"]} / {d["aim"]} · {d.Palette}";
+        L("{0} · {1}{2} · pars {3} + {4} · heads {5} / {6} · {7}", Formatting.TimeString(d.Start), d.Section, d.DropScore >= DropScore ? " ⚡" : "",
+          d["par_base"], d["par_accent"], d["movement"], d["aim"], d.Palette);
 }
 
 // MARK: now playing (NowPlayingCard, PerformBoard)
@@ -250,7 +317,7 @@ public static class NowPlaying
 
     /// The Perform board's line: "⚡ drop in 12 s".
     public static string NextLine(Decision next, double time) =>
-        (IsDrop(next) ? "⚡ " : "") + $"{next.Section} in {Num.Trunc(Left(next, time))} s";
+        (IsDrop(next) ? "⚡ " : "") + L("{0} in {1} s", next.Section, Num.Trunc(Left(next, time)));
 
     public static bool GuardIsSevere(string note) => note.StartsWith("blanked", StringComparison.Ordinal) || note.StartsWith("dark", StringComparison.Ordinal);
 
@@ -260,7 +327,7 @@ public static class NowPlaying
 
     /// The Perform board's output line.
     public static string Output(SetSummary? set) =>
-        set is null ? "No set" : set.IsVirtual ? "No lights in this set (visualiser only)" : set.OutputText;
+        set is null ? L("No set") : set.IsVirtual ? L("No lights in this set (visualiser only)") : set.OutputText;
 }
 
 // MARK: the decks (DecksCard)
@@ -268,9 +335,9 @@ public static class NowPlaying
 public static class Decks
 {
     public static string LinkLine(LinkStatus link) =>
-        link.Up ? $"±{link.JitterMs.ToString("F0", CultureInfo.InvariantCulture)} ms · {link.Lost} lost" : "link down";
+        link.Up ? L("±{0:F0} ms · {1} lost", link.JitterMs, link.Lost) : L("link down");
 
-    public static string Lights(string l) => l switch { "openai" => "AI plan", "rules" => "quick plan", "tempo" => "tempo groove", _ => l };
+    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
 
     /// A preparation step: its title with progress, and its state's symbol and colour.
     public sealed record Step(string Title, string? State, string? Extra = null)
@@ -293,10 +360,15 @@ public static class Decks
     public static IReadOnlyList<Step> Steps(TrackStatus s)
     {
         var steps = new List<Step>();
-        if (s.Stream is { } stream) steps.Add(new($"{Formatting.Capitalized(stream)} copy", s.Copy == "waiting" ? "running" : s.Copy));
-        steps.Add(new("Analysis", s.Analysis));
-        steps.Add(new("Instruments", s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
-        steps.Add(new("AI", s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+        if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), s.Copy == "waiting" ? "running" : s.Copy));
+        steps.Add(new(L("Analysis"), s.Analysis));
+        steps.Add(new(L("Instruments"), s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
+        if (s.Timecode == "running" || (s.Timecode is not null && s.Lights == "timecode"))  // writing it, or where it came from
+            steps.Add(new(L("Timecode"), s.Timecode,
+                s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}"
+                : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
+        else
+            steps.Add(new(L("AI"), s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
         return steps;
     }
 
@@ -312,10 +384,10 @@ public static class Director
 {
     public static string Source(string s) => s switch
     {
-        "openai" => "AI (Decisions API)",
-        "openai+hold" => "AI, unsure: held the look",
-        "rules" => "Rules",
-        _ => s.StartsWith("ollama", StringComparison.Ordinal) ? "Local AI" : s,
+        "openai" => L("AI (Decisions API)"),
+        "openai+hold" => L("AI, unsure: held the look"),
+        "rules" => L("Rules"),
+        _ => s.StartsWith("ollama", StringComparison.Ordinal) ? L("Local AI") : s,
     };
 
     /// Under a rules plan: why there are no probabilities (yet).
@@ -323,9 +395,10 @@ public static class Director
     {
         var st = decks.Select(d => d.Status).FirstOrDefault(s => s?.Lights == "rules");
         if (st?.Ai == "running")
-            return $"Quick plan for now: the AI is still deciding this track ({st.AiDone ?? 0}/{st.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"} phrases). It takes over when it is done.";
-        if (st?.Stems == "running") return "Quick plan for now: the instruments are separated first, then the AI decides.";
-        return "The rule-based director has no probabilities. Choose an AI director in the set's settings to see how sure it is.";
+            return L("Quick plan for now: the AI is still deciding this track ({0}/{1} phrases). It takes over when it is done.", st.AiDone ?? 0, st.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…");
+        if (st?.Stems == "running") return L("Quick plan for now: the instruments are separated first, then the AI decides.");
+        if (st?.Ai == "failed") return L("OpenAI refused the API key: the rule-based director lights this track.");
+        return L("The rule-based director has no probabilities. Choose an AI director in the set's settings to see how sure it is.");
     }
 
     /// The first decision with probabilities, its five likeliest choices.
@@ -361,16 +434,21 @@ public static class Genre
         "hiphop" or "rnb" => "music.mic",
         "jazz" or "funk" => "music.note.list",
         "disco" => "sparkles",
+        "hardstyle" => "bolt.fill",
+        "hardcore" => "figure.run",
+        "cumbia" => "figure.dance",
+        "dubstep" => "waveform.path",
         "pop" or "latin" or "reggaeton" => "music.note",
         _ => "waveform",
     };
 
     public static string Source(string s) => s switch
     {
-        "you" => "Your choice",
-        "ai" => "From the artist and title (Decisions API)",
-        "tag" => "From the file's genre tag",
-        _ => "From the audio: groove, bass and tempo",
+        "you" => L("Your choice"),
+        "ai" => L("From the artist and title (Decisions API)"),
+        "tag" => L("From the file's genre tag"),
+        "sound" => L("From its sound (EffNet-Discogs)"),
+        _ => L("From the audio: groove, bass and tempo"),
     };
 
     static bool Restyled(string genre, string style) => style.Length > 0 && style != genre;
@@ -380,8 +458,8 @@ public static class Genre
         Restyled(genre, style) ? $"{genre.ToUpperInvariant()} → {style.ToUpperInvariant()}" : genre.ToUpperInvariant();
 
     public static string ChipHelp(string genre, string source, string style) =>
-        $"Genre: {genre}. {Source(source)}."
-        + (Restyled(genre, style) ? $" Lit in the set's {style} style, so the set looks like one show." : "");
+        Restyled(genre, style) ? L("Genre: {0}. {1}. Lit in the set's {2} style, so the set looks like one show.", genre, Source(source), style)
+            : L("Genre: {0}. {1}.", genre, Source(source));
 }
 
 // MARK: the engine's log (EngineView)
@@ -392,13 +470,26 @@ public static class EngineLog
     public static IReadOnlyList<EngineProcess.LogLine> Filter(IReadOnlyList<EngineProcess.LogLine> log, string filter) =>
         filter.Length == 0 ? log : log.Where(l => l.Text.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
 
+    /// The DMX trace shows at most this many lines at once (the filter looks through all that are kept).
+    public const int TraceShown = 3000;
+
+    /// The trace's lines on screen: those with the filter in them, the newest `TraceShown`.
+    public static IReadOnlyList<EngineProcess.LogLine> Trace(IReadOnlyList<EngineProcess.LogLine> lines, string filter)
+    {
+        var match = Filter(lines, filter);
+        return match.Count <= TraceShown ? match : match.Skip(match.Count - TraceShown).ToList();
+    }
+
+    /// A trace line has its own time in its text, and the engine's notes ("# …") stand back.
+    public static Tone TraceTone(EngineProcess.LogLine l) => DMXTrace.IsNote(l) ? AmadeusDMX.Tone.Secondary : AmadeusDMX.Tone.Primary;
+
     public static Tone Tone(EngineProcess.LogLine l) =>
         l.IsError ? AmadeusDMX.Tone.Red : l.Text.Contains('✓') ? AmadeusDMX.Tone.Green : l.Text.Contains('⚠') ? AmadeusDMX.Tone.Orange : AmadeusDMX.Tone.Primary;
 
-    public static string Empty(bool show) => show ? "The Show Engine Hasn’t Run Yet" : "Setup Service Not Started";
+    public static string Empty(bool show) => show ? L("The Show Engine Hasn’t Run Yet") : L("Setup Service Not Started");
 
     public static string EmptyDetail(bool show) =>
-        show ? "Start a show (Ctrl+R) and its output appears here." : "It starts when the wizard or the rig tools need it.";
+        show ? L("Start a show (Ctrl+R) and its output appears here.") : L("It starts when the wizard or the rig tools need it.");
 
     /// How the list on screen follows the log: drop lines from its front (the log keeps its last 4000), add the
     /// new ones at its end; or, when the two no longer line up (cleared, a new filter), start again.

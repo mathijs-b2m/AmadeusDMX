@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import zlib
+from pathlib import Path
+
+from amadeus.audio import ramps
 from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director.arc import apply_arc, laser_star, song_arc
 from amadeus.director.decision import Decision
@@ -15,40 +19,61 @@ RULE_LOOKS = {
     "intro": [
         ("dim", "sparkle", "accents", "breathe", "sweep", "mirror", "sky", "base", "steady"),
         ("fade", "none", "bars", "steady", "nod", "sync", "sky", "base", "steady"),
+        ("dim", "none", "bars", "steady", "bed", "mirror", "crowd", "base", "steady"),
         ("dim", "sparkle", "accents", "accents", "sweep", "mirror", "sky", "white", "steady"),
+        ("dim", "none", "bars", "breathe", "pendulum", "mirror", "sky", "base", "steady"),
     ],
     "groove": [
-        ("dim", "pulse", "kick", "steady", "figure8", "mirror", "crowd", "accent", "steady"),
+        ("dim", "pulse", "kick", "steady", "figure8", "mirror", "crowd", "wave", "steady"),
         ("full", "color_pop", "kick", "steady", "step_on_beat", "sync", "crowd", "white", "steady"),
         ("off", "chase", "hats", "steady", "circle", "focus", "crowd", "base", "steady"),
-        ("dim", "alternate", "backbeat", "pulse", "sweep", "wave", "stage", "accent", "steady"),
+        ("off", "pulse", "kick", "steady", "bed", "fan", "crowd", "wave_accent", "steady"),
+        ("dim", "alternate", "backbeat", "pulse", "sweep", "wave", "stage", "sides", "steady"),
         ("full", "none", "kick", "pulse", "step_on_beat", "fan", "crowd", "cycle", "steady"),
         ("dim", "color_pop", "backbeat", "steady", "sweep", "cross", "crowd", "white", "steady"),
         ("full", "none", "kick", "flick", "bounce", "sync", "crowd", "white", "steady"),
         ("dim", "pulse", "kick", "alternate", "swing", "mirror", "crowd", "accent", "steady"),
         ("off", "chase", "eighths", "steady", "sweep", "mirror", "crowd", "base", "steady"),
         ("dim", "chase", "synth", "pulse", "step_on_beat", "mirror", "crowd", "white", "steady"),
-        ("off", "pulse", "kick", "steady", "tilt_wave", "wave", "crowd", "white", "steady"),
+        ("off", "pulse", "kick", "steady", "tilt_wave", "wave", "crowd", "wave_accent", "steady"),
         ("dim", "chase", "hats", "random", "tilt_wave", "mirror", "crowd", "accent", "steady"),
         ("off", "pulse", "kick", "steady", "pour", "wave", "crowd", "white", "steady"),
+        ("dim", "pulse", "kick", "steady", "scissor", "sync", "crowd", "accent", "steady"),
+        ("off", "chase", "hats", "steady", "knot", "mirror", "crowd", "base", "steady"),
+        ("full", "none", "kick", "flick", "zigzag", "mirror", "crowd", "white", "steady"),
+        ("dim", "alternate", "backbeat", "steady", "pendulum", "mirror", "crowd", "sides", "steady"),
+        ("off", "pulse", "synth", "pulse", "rose", "fan", "crowd", "white", "steady"),
+        ("dim", "pulse", "kick", "steady", "interleave", "sync", "crowd", "accent", "steady"),
     ],
     "buildup": [
         ("dim", "pulse", "roll", "pulse", "nod", "fan", "sky", "white", "rise"),
+        # the heads wait dark and the pars build alone: the beams come in at the drop (rigs without pars: engine)
+        ("full", "chase", "kick", "off", "still", "fan", "sky", "white", "rise"),
         ("off", "chase", "hats", "steady", "circle", "focus", "sky", "white", "rise"),
+        ("dim", "pulse", "roll", "pulse", "spiral", "fan", "sky", "white", "rise"),
     ],
     "drop": [
         ("off", "pulse", "kick", "steady", "ballyhoo", "mirror", "crowd", "white", "impact"),
-        ("full", "color_pop", "kick", "pulse", "step_on_beat", "cross", "crowd", "accent", "impact"),
+        ("sides", "color_pop", "kick", "pulse", "step_on_beat", "cross", "crowd", "sides", "impact"),
+        # the pars hold a steady colour wash, the white beams play the kick over it
+        ("full", "none", "kick", "pulse", "swing", "fan", "crowd", "white", "impact"),
         ("off", "pulse", "kick", "flick", "bounce", "mirror", "crowd", "white", "impact"),
         ("off", "pulse", "kick", "random", "tilt_wave", "wave", "crowd", "white", "impact"),
-        ("full", "color_pop", "kick", "steady", "tilt_wave", "mirror", "sky", "accent", "impact"),
+        ("full", "color_pop", "kick", "steady", "tilt_wave", "mirror", "sky", "wave", "impact"),
         ("off", "pulse", "kick", "steady", "pour", "sync", "crowd", "white", "impact"),
         ("off", "pulse", "kick", "strobe", "swing", "mirror", "crowd", "white", "impact"),
+        ("off", "pulse", "kick", "flick", "zigzag", "wave", "crowd", "white", "impact"),
+        ("full", "color_pop", "kick", "pulse", "scissor", "mirror", "crowd", "sides", "impact"),
+        ("off", "pulse", "kick", "steady", "interleave", "sync", "crowd", "white", "impact"),
     ],
     "breakdown": [
         ("dim", "none", "accents", "breathe", "circle", "wave", "sky", "base", "steady"),
         ("fade", "sparkle", "accents", "accents", "sweep", "wave", "sky", "white", "steady"),
+        ("dim", "none", "accents", "steady", "bed", "sync", "crowd", "wave", "steady"),
         ("dim", "none", "bars", "steady", "circle", "focus", "stage", "base", "steady"),
+        ("dim", "none", "accents", "breathe", "spiral", "sync", "sky", "base", "steady"),
+        ("fade", "sparkle", "accents", "steady", "rose", "fan", "sky", "white", "steady"),
+        ("dim", "none", "bars", "breathe", "pendulum", "mirror", "sky", "accent", "steady"),
     ],
     "outro": [("fade", "none", "bars", "steady", "sweep", "mirror", "sky", "base", "steady")],
     # a song: the verse lights the band and leaves room, the chorus opens everything up, the bridge turns the page
@@ -57,16 +82,22 @@ RULE_LOOKS = {
         ("dim", "none", "bars", "breathe", "circle", "fan", "stage", "accent", "steady"),
         ("dim", "alternate", "backbeat", "steady", "nod", "sync", "stage", "base", "steady"),
         ("fade", "pulse", "kick", "steady", "sweep", "wave", "stage", "white", "steady"),
+        ("dim", "pulse", "backbeat", "steady", "pendulum", "mirror", "stage", "accent", "steady"),
+        ("dim", "none", "bars", "breathe", "knot", "fan", "stage", "base", "steady"),
     ],
     "chorus": [
         ("full", "color_pop", "backbeat", "steady", "swing", "fan", "crowd", "white", "steady"),
-        ("full", "pulse", "kick", "pulse", "sweep", "mirror", "crowd", "accent", "steady"),
+        ("sides", "pulse", "kick", "pulse", "sweep", "mirror", "crowd", "sides", "steady"),
         ("full", "color_pop", "kick", "steady", "circle", "cross", "sky", "white", "steady"),
         ("full", "alternate", "backbeat", "pulse", "step_on_beat", "fan", "crowd", "accent", "steady"),
+        ("full", "pulse", "kick", "steady", "scissor", "sync", "crowd", "white", "steady"),
+        ("full", "color_pop", "backbeat", "pulse", "rose", "mirror", "sky", "accent", "steady"),
+        ("full", "pulse", "kick", "steady", "interleave", "sync", "crowd", "white", "steady"),
     ],
     "bridge": [
         ("dim", "none", "bars", "breathe", "circle", "focus", "sky", "accent", "steady"),
         ("fade", "sparkle", "accents", "steady", "sweep", "wave", "sky", "white", "steady"),
+        ("dim", "none", "bars", "breathe", "spiral", "focus", "sky", "base", "steady"),
     ],
 }
 
@@ -116,7 +147,10 @@ RULE_GROUPING = {  # rotated per section, like RULE_LOOKS (rigs with several hea
 }
 
 
-PER_BEAT = {"step_on_beat", "bounce", "swing", "ballyhoo", "tilt_wave", "pour"}
+SINGLE_SOLO = {"intro", "breakdown", "bridge"}  # one group of heads: sections where every other phrase is a solo
+
+
+PER_BEAT = {"step_on_beat", "bounce", "swing", "sway", "ballyhoo", "tilt_wave", "pour", "zigzag", "interleave"}
 
 
 RULE_LAYERS = {  # (layer_split, base_glow), rotated per section
@@ -188,6 +222,48 @@ RULE_FOG = {  # smoke lingers: long arcs. Clear air at the edges, a burst only a
 }
 
 
+# Wall uplighters' cells (engine/uplights.py): how the cells of a bar play the run along the walls. Calm phrases
+# play a bar as one light; phrases that drive pick a pattern, rotated so the wall keeps changing. Heavy phrases
+# (intensity 2+) get the travelling ones, lighter phrases the quieter ones.
+# "dark": the wall gives the heads the room. When the heads strobe or hammer, and on the second phrase in a row of
+# the heads playing hard, the uplighters black out (the phrase after, they come back).
+WALL_CELLS = ["whole", "fall", "rise", "bounce", "out", "in", "split", "halves", "comet", "scatter", "dark"]
+HEAVY_HEAD_LIGHT = {"strobe", "hammer", "flick", "random", "beat", "run"}
+HEAVY_MOVES = {"ballyhoo", "twister", "pour", "tilt_wave", "step_on_beat", "bounce", "swing", "zigzag", "interleave"}
+RULE_WALL_CELLS = {
+    "groove": ["whole", "halves", "fall", "split"],
+    "verse": ["whole", "halves", "whole", "fall"],
+    "buildup": ["in", "comet", "fall"],
+    "chorus": ["fall", "split", "out", "bounce"],
+    "drop": ["fall", "out", "bounce", "comet", "split", "rise", "scatter", "in"],
+}
+GENTLE_WALL_CELLS = ["whole", "halves", "fall", "whole", "split"]
+
+
+def heads_heavy(d: Decision) -> bool:
+    """The moving heads play hard this phrase: a peak (a drop, or intensity 3) with a hard light or a big move."""
+    if d.head_light == "off" or not (d.section == "drop" or d.intensity >= 3):
+        return False
+    return d.head_light in HEAVY_HEAD_LIGHT or d.movement in HEAVY_MOVES
+
+
+def wall_cells_for(d: Decision, n_before: int, last: Decision | None = None) -> str:
+    """The wall uplighters' cell pattern for a phrase: dark to make room for the heads on a heavy streak, whole in
+    calm sections, one of the section's patterns (round-robin) where the music drives; gentler ones under
+    intensity 2. `last`: the phrase before (with its own pick)."""
+    if heads_heavy(d):
+        if d.head_light in ("strobe", "hammer"):
+            return "dark"
+        if last is not None and heads_heavy(last) and last.wall_cells != "dark":
+            return "dark"
+    options = RULE_WALL_CELLS.get(d.section)
+    if not options:
+        return "whole"
+    if d.intensity < 2 and d.section != "buildup":
+        options = GENTLE_WALL_CELLS
+    return options[n_before % len(options)]  # the section's phrases so far: each one the next pattern
+
+
 def apply_open_sky(d: Decision, n_before: int):
     """Outdoors the sky is the canvas: calm and building parts always aim up, grooves and drops every other time
     (the others still come down over the crowd, for contrast)."""
@@ -217,8 +293,14 @@ def apply_lasers(d: Decision, lasers: list | None, n_before: int):
 
 
 def apply_groups(d: Decision, groups: list[dict] | None, n_before: int):
-    """Rule-based grouping for multi-group rigs (also the fallback for refused group answers)."""
-    if not groups or len(groups) <= 1:
+    """Rule-based grouping for multi-group rigs (also the fallback for refused group answers). A rig with one
+    group of heads gets a solo now and then in the calm parts: one mirrored pair lit, the rest dark (the engine
+    picks the pair; with fewer than two pairs it plays as one)."""
+    if not groups:
+        return
+    if len(groups) == 1:
+        if d.section in SINGLE_SOLO and (n_before + d.phrase) % 2 == 0:
+            d.grouping = "solo"
         return
     from amadeus.rig.groups import classes
 
@@ -233,6 +315,18 @@ def apply_groups(d: Decision, groups: list[dict] | None, n_before: int):
         d.movement2, d.formation2 = ("step_on_beat" if d.intensity >= 2 else "circle"), "sync"
     layers = RULE_LAYERS.get(d.section, [("none", "low")])
     d.layer_split, d.base_glow = layers[(n_before * 2 + d.phrase) % len(layers)]
+
+
+TRACK_OFFSETS = True  # (the tests switch it off: their synthetic track's phrases were picked for the lists' order)
+
+
+def track_offset(a: Analysis, key: str) -> int:
+    """Where a track starts in a section's list of looks: its own place, from its name (the same track, the same
+    plan). Every track starting at the top, a night played the first few looks of each list over and over and never
+    reached the ones further down."""
+    if not TRACK_OFFSETS:
+        return 0
+    return zlib.crc32(f"{Path(str(a.path)).stem}:{key}".encode())
 
 
 class RuleDirector:
@@ -278,7 +372,7 @@ class RuleDirector:
             section = "intro"
         elif pos > 0.95 and p.loudness_slope_db < 0:
             section = "outro"
-        elif p.kick_ratio < 0.5 or (p.low_pct < 25 and p.loudness_pct < 30):
+        elif p.kick_ratio < (self.style.break_kick if self.style else 0.5) or (p.low_pct < 25 and p.loudness_pct < 30):
             section = "breakdown"
         elif p.drop_score >= DROP_THRESHOLD or (
             p.low_pct > 70 and p.loudness_pct > 65 and (low_jump > 20 or (last and last.section == "drop"))
@@ -291,6 +385,9 @@ class RuleDirector:
             section = "buildup"
         else:
             section = "groove"
+        if self.style:
+            section = self.style.section(a, i, section)
+        section = ramps.section(p, section)  # a tempo ramp builds (or winds down), however loud it is
 
         palettes = list(self.style.palettes) if self.style else DEFAULT_PALETTES
         palette = last.palette if last and last.palette in palettes else palettes[0 if self.style else 1]
@@ -299,13 +396,14 @@ class RuleDirector:
 
         variants = RULE_LOOKS[section]
         n_before = sum(1 for d in history if d.section == section)
-        look = variants[n_before % len(variants)]
+        look = variants[(n_before + track_offset(a, section)) % len(variants)]
         intensity = 3 if section == "drop" else min(3, int(p.loudness_pct / 25))
         if section == "chorus":  # the song opens up, without a drop's impact (the arc saves 3 for the last chorus)
             intensity = 2
         elif section == "verse":
             intensity = min(intensity, 2)
-        fx, style = RULE_BEAM_FX[section][n_before % len(RULE_BEAM_FX[section])]
+        fxs = RULE_BEAM_FX[section]
+        fx, style = fxs[(n_before + track_offset(a, f"{section}:fx")) % len(fxs)]
         head_trigger = "kick" if look[2] in ("synth", "eighths") else "same"  # layer: heads hold the pulse
         d = Decision(
             i,
@@ -338,4 +436,7 @@ class RuleDirector:
         arc = song_arc(a)[i]
         laser_star(d, arc, self.lasers)
         apply_arc(d, arc, self.lasers, self.groups)
+        if self.style and self.style.no_arc:
+            self.style.enforce(d, n_before)
+        d.wall_cells = wall_cells_for(d, n_before, last)  # after the arc: it sets the intensity
         return d

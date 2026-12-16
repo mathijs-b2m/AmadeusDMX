@@ -2,7 +2,9 @@
 // and their projections, spots, lasers, flares and the LED wall into an HDR target, then bloom (a blur at half and quarter resolution) and a
 // tone curve into the window. What a frame shows is worked out on the CPU first (StageRenderer.State.cs,
 // PrepareFrame); this half puts it on the GPU. The view (StageView) owns the swap chain and presents; the render
-// self-test draws into a texture instead.
+// self-test draws into a texture instead. Every stage draws on the app's one device (SharedGpu, WallSource.Gpu.cs),
+// where the LED wall's picture is composed once for all of them and for the LED Wall Output; a frame holds the
+// device's lock while it draws (the output draws from a thread of its own).
 //
 // Metal → Direct3D 11: MTLRenderPipelineState = a vertex + pixel shader, input layout and blend state (Pipeline);
 // setVertexBytes = a dynamic buffer refilled per frame; MPSImageBilinearScale / MPSImageGaussianBlur /
@@ -16,6 +18,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
 using Format = Vortice.DXGI.Format;
+using Cam = AmadeusDMX.ShowCam;   // (StageRenderer.ShowCam is the switch)
 
 namespace AmadeusDMX;
 
@@ -35,6 +38,7 @@ public sealed partial class StageRenderer : IDisposable
     /// A buffer refilled every frame (Metal's setVertexBytes), grown when a frame needs more.
     sealed class DynamicBuffer(BindFlags bind, int stride, bool structured) : IDisposable
     {
+        public uint Stride => (uint)stride;
         public ID3D11Buffer? Buffer;
         public ID3D11ShaderResourceView? View;
         int _capacity;
@@ -79,11 +83,16 @@ public sealed partial class StageRenderer : IDisposable
     public ID3D11DeviceContext Context { get; private set; } = null!;
     public FeatureLevel FeatureLevel { get; private set; }
     Pipeline? solidPipe, beamPipe, spritePipe, decalPipe, linePipe, wallPipe, compositePipe, zonePipe, downsamplePipe, blurPipe;
-    Pipeline? goboBeamPipe, goboDecalPipe, underlayPipe;
+    Pipeline? goboBeamPipe, goboDecalPipe, underlayPipe, heldPipe;
     ID3D11DepthStencilState? solidDepth, lightDepth;
     ID3D11RasterizerState? rasterizer;
     ID3D11SamplerState? sampler;
-    ID3D11BlendState? additive, premultiplied;
+    ID3D11BlendState? additive, premultiplied, alphaBlend;
+    // Show Cam's dissolve: the old shot's last picture (`_held`, the window's format and size), since when it fades away
+    Target? _held;
+    Format _heldFormat;
+    ID3D11Buffer? heldBuffer;
+    double? _holdSince;
     ID3D11Buffer? coneBuffer, cappedConeBuffer;
     int coneCount, cappedConeCount;
     // the gobo pictures (StageRenderer.State.cs GoboPictures) as texture slices
@@ -96,28 +105,29 @@ public sealed partial class StageRenderer : IDisposable
     // the rig editor's drawings: a texture per page file (kept while it is drawn), the triangles per drawing
     readonly Dictionary<string, (ID3D11Texture2D Texture, ID3D11ShaderResourceView View)> _pages = [];
     readonly List<(ID3D11Buffer Buffer, int Count, ID3D11ShaderResourceView View)> _drawings = [];
-    ID3D11Texture2D? wallTexture;
-    ID3D11ShaderResourceView? wallView;
     Target? hdr, halfA, halfB, halfT, quarterA, quarterB, quarterT;
     ID3D11Texture2D? depthTexture;
     ID3D11DepthStencilView? depth;
-    ID3D11Buffer? uniformsBuffer, wallParamsBuffer, blurBuffer;
+    ID3D11Buffer? uniformsBuffer, wallOnBuffer, blurBuffer;
+    ID3D11Multithread? _multithread;   // the device's lock (this renderer's own reference)
     readonly DynamicBuffer _parts = new(BindFlags.VertexBuffer, SolidVertex.Size, false);
-    readonly DynamicBuffer _beams = new(BindFlags.ShaderResource, BeamInstance.Size, true);
-    readonly DynamicBuffer _sprites = new(BindFlags.ShaderResource, SpriteInstance.Size, true);
-    readonly DynamicBuffer _decals = new(BindFlags.ShaderResource, DecalInstance.Size, true);
-    readonly DynamicBuffer _lines = new(BindFlags.ShaderResource, LineInstance.Size, true);
-    readonly DynamicBuffer _goboBeams = new(BindFlags.ShaderResource, GoboBeamInstance.Size, true);
-    readonly DynamicBuffer _goboDecals = new(BindFlags.ShaderResource, GoboDecalInstance.Size, true);
-    readonly DynamicBuffer _zoneEdges = new(BindFlags.ShaderResource, LineInstance.Size, true);
+    // the instances: per-instance vertex data (input slot 1), which Direct3D 10's vertex shaders can read
+    readonly DynamicBuffer _beams = new(BindFlags.VertexBuffer, BeamInstance.Size, false);
+    readonly DynamicBuffer _sprites = new(BindFlags.VertexBuffer, SpriteInstance.Size, false);
+    readonly DynamicBuffer _decals = new(BindFlags.VertexBuffer, DecalInstance.Size, false);
+    readonly DynamicBuffer _lines = new(BindFlags.VertexBuffer, LineInstance.Size, false);
+    readonly DynamicBuffer _goboBeams = new(BindFlags.VertexBuffer, GoboBeamInstance.Size, false);
+    readonly DynamicBuffer _goboDecals = new(BindFlags.VertexBuffer, GoboDecalInstance.Size, false);
+    readonly DynamicBuffer _zoneEdges = new(BindFlags.VertexBuffer, LineInstance.Size, false);
+    const uint InstanceSlot = 1;
     // auto exposure: the mean of the quarter-size light buffer, read back a couple of frames later (no stall)
     readonly ID3D11Texture2D?[] _stats = new ID3D11Texture2D?[3];
     int _statsFrame;
     GpuTimer? _timer;
     readonly StageFrame _frame = new();
 
-    /// Metal's init?(view:): a renderer on the default adapter (WARP, Windows's software renderer, when there is no
-    /// usable GPU), or nil when Direct3D 11 isn't available at all.
+    /// Metal's init?(view:): a renderer on the app's device (SharedGpu: the default adapter, or WARP, Windows's
+    /// software renderer, when there is no usable GPU), or nil when Direct3D 11 isn't available at all.
     public static StageRenderer? Make()
     {
         var r = new StageRenderer();
@@ -136,24 +146,20 @@ public sealed partial class StageRenderer : IDisposable
 
     void CreateDevice()
     {
-        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0];
-        var flags = DeviceCreationFlags.BgraSupport;
-        var dev = Defaults.Standard.Bool("d3dDebug") ? flags | DeviceCreationFlags.Debug : flags;
-        var hr = D3D11.D3D11CreateDevice(null, DriverType.Hardware, dev, levels, out var device, out var level, out var context);
-        if (hr.Failure && dev != flags) hr = D3D11.D3D11CreateDevice(null, DriverType.Hardware, flags, levels, out device, out level, out context);
-        if (hr.Failure) hr = D3D11.D3D11CreateDevice(null, DriverType.Warp, flags, levels, out device, out level, out context);
-        hr.CheckError();
-        Device = device!;
-        Context = context!;
-        FeatureLevel = level;
+        // the app's one device (the Mac's one Metal queue): the wall's picture is drawn there before any stage reads it;
+        // this renderer holds references of its own (released in ReleaseDevice, the device lives on)
+        var gpu = SharedGpu.Get();
+        Device = gpu.Device.QueryInterface<ID3D11Device>();
+        Context = Device.ImmediateContext;
+        FeatureLevel = gpu.FeatureLevel;
+        _multithread = Context.QueryInterfaceOrNull<ID3D11Multithread>() ?? Device.QueryInterfaceOrNull<ID3D11Multithread>();
+        using var held = Lock();
         BuildPipelines();
         BuildCone();
-        var td = new Texture2DDescription(Format.B8G8R8A8_UNorm, WallRenderer.W, WallRenderer.H, 1, 1, BindFlags.ShaderResource);
-        wallTexture = Device.CreateTexture2D(td);
-        wallView = Device.CreateShaderResourceView(wallTexture);
         uniformsBuffer = Device.CreateBuffer(new BufferDescription(Uniforms.Size, BindFlags.ConstantBuffer));
-        wallParamsBuffer = Device.CreateBuffer(new BufferDescription(WallParams.Size, BindFlags.ConstantBuffer));
+        wallOnBuffer = Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer));
         blurBuffer = Device.CreateBuffer(new BufferDescription(BlurParams.Size, BindFlags.ConstantBuffer));
+        heldBuffer = Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer));
         for (var i = 0; i < _stats.Length; i++)
             _stats[i] = Device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, 1, 1, 1, 1, BindFlags.None,
                 ResourceUsage.Staging, CpuAccessFlags.Read));
@@ -163,9 +169,10 @@ public sealed partial class StageRenderer : IDisposable
     }
 
     /// The device was lost (a driver update, the GPU reset, a laptop switching GPUs): everything on the GPU is
-    /// made again; the scene uploads itself on the next frame.
+    /// made again, on the app's new device; the scene uploads itself on the next frame.
     public void ResetDevice()
     {
+        SharedGpu.Lost(Device);   // (nothing when another stage, or the output, already found it lost)
         ReleaseDevice();
         CreateDevice();
         Wake();
@@ -173,36 +180,47 @@ public sealed partial class StageRenderer : IDisposable
 
     void ReleaseDevice()
     {
-        ReleaseTargets();
-        foreach (var p in new[] { solidPipe, beamPipe, spritePipe, decalPipe, linePipe, wallPipe, compositePipe, zonePipe, downsamplePipe, blurPipe,
-                                  goboBeamPipe, goboDecalPipe, underlayPipe })
-            p?.Dispose();
-        solidPipe = beamPipe = spritePipe = decalPipe = linePipe = wallPipe = compositePipe = zonePipe = downsamplePipe = blurPipe = null;
-        goboBeamPipe = goboDecalPipe = underlayPipe = null;
-        ReleaseDrawings(keep: null);
-        solidDepth?.Dispose(); lightDepth?.Dispose(); rasterizer?.Dispose(); sampler?.Dispose(); additive?.Dispose(); premultiplied?.Dispose();
-        solidDepth = lightDepth = null; rasterizer = null; sampler = null; additive = premultiplied = null;
-        coneBuffer?.Dispose(); cappedConeBuffer?.Dispose(); sceneryBuffer?.Dispose(); zoneBuffer?.Dispose(); wallBuffer?.Dispose();
-        coneBuffer = cappedConeBuffer = sceneryBuffer = zoneBuffer = wallBuffer = null;
-        goboView?.Dispose(); goboTexture?.Dispose(); goboView = null; goboTexture = null;
-        wallView?.Dispose(); wallTexture?.Dispose(); wallView = null; wallTexture = null;
-        uniformsBuffer?.Dispose(); wallParamsBuffer?.Dispose(); blurBuffer?.Dispose();
-        uniformsBuffer = wallParamsBuffer = blurBuffer = null;
-        foreach (var d in new[] { _parts, _beams, _sprites, _decals, _lines, _zoneEdges, _goboBeams, _goboDecals }) d.Dispose();
-        for (var i = 0; i < _stats.Length; i++) { _stats[i]?.Dispose(); _stats[i] = null; }
-        _timer?.Dispose(); _timer = null;
-        Context?.ClearState();
+        using (Lock()) ReleaseResources();
+        _multithread?.Dispose();
+        _multithread = null;
         Context?.Dispose();
         Device?.Dispose();
         Context = null!;
         Device = null!;
     }
 
-    public void Dispose()
+    /// Holds the device from the first state set to the last draw (SharedGpu.Lock, on this renderer's reference).
+    SharedGpu.Held Lock()
     {
-        ReleaseDevice();
-        _wall.Dispose();
+        _multithread?.Enter();
+        return new SharedGpu.Held(_multithread);
     }
+
+    void ReleaseResources()
+    {
+        ReleaseTargets();
+        foreach (var p in new[] { solidPipe, beamPipe, spritePipe, decalPipe, linePipe, wallPipe, compositePipe, zonePipe, downsamplePipe, blurPipe,
+                                  goboBeamPipe, goboDecalPipe, underlayPipe, heldPipe })
+            p?.Dispose();
+        solidPipe = beamPipe = spritePipe = decalPipe = linePipe = wallPipe = compositePipe = zonePipe = downsamplePipe = blurPipe = null;
+        goboBeamPipe = goboDecalPipe = underlayPipe = heldPipe = null;
+        _held?.Dispose(); _held = null; _holdSince = null;
+        heldBuffer?.Dispose(); heldBuffer = null;
+        ReleaseDrawings(keep: null);
+        solidDepth?.Dispose(); lightDepth?.Dispose(); rasterizer?.Dispose(); sampler?.Dispose(); additive?.Dispose(); premultiplied?.Dispose(); alphaBlend?.Dispose();
+        solidDepth = lightDepth = null; rasterizer = null; sampler = null; additive = premultiplied = alphaBlend = null;
+        coneBuffer?.Dispose(); cappedConeBuffer?.Dispose(); sceneryBuffer?.Dispose(); zoneBuffer?.Dispose(); wallBuffer?.Dispose();
+        coneBuffer = cappedConeBuffer = sceneryBuffer = zoneBuffer = wallBuffer = null;
+        goboView?.Dispose(); goboTexture?.Dispose(); goboView = null; goboTexture = null;
+        uniformsBuffer?.Dispose(); wallOnBuffer?.Dispose(); blurBuffer?.Dispose();
+        uniformsBuffer = wallOnBuffer = blurBuffer = null;
+        foreach (var d in new[] { _parts, _beams, _sprites, _decals, _lines, _zoneEdges, _goboBeams, _goboDecals }) d.Dispose();
+        for (var i = 0; i < _stats.Length; i++) { _stats[i]?.Dispose(); _stats[i] = null; }
+        _timer?.Dispose(); _timer = null;
+        Context?.ClearState();   // (every draw on the shared context sets all the state it uses)
+    }
+
+    public void Dispose() => ReleaseDevice();
 
     void ReleaseTargets()
     {
@@ -212,11 +230,11 @@ public sealed partial class StageRenderer : IDisposable
         depth = null; depthTexture = null;
     }
 
-    Target MakeTarget(int w, int h, bool mips = false)
+    Target MakeTarget(int w, int h, bool mips = false, Format format = Format.R16G16B16A16_Float)
     {
         w = Math.Max(1, w); h = Math.Max(1, h);
         var levels = mips ? 1 + (int)Math.Floor(Math.Log2(Math.Max(w, h))) : 1;
-        var d = new Texture2DDescription(Format.R16G16B16A16_Float, (uint)w, (uint)h, 1, (uint)levels, BindFlags.ShaderResource | BindFlags.RenderTarget,
+        var d = new Texture2DDescription(format, (uint)w, (uint)h, 1, (uint)levels, BindFlags.ShaderResource | BindFlags.RenderTarget,
             ResourceUsage.Default, CpuAccessFlags.None, 1, 0, mips ? ResourceOptionFlags.GenerateMips : ResourceOptionFlags.None);
         var tex = Device.CreateTexture2D(d);
         return new Target
@@ -227,15 +245,48 @@ public sealed partial class StageRenderer : IDisposable
         };
     }
 
-    void EnsureTargets(int w, int h)
+    /// The light buffers for `w` × `h`: true when they were made new (nothing of the last frame in them).
+    bool EnsureTargets(int w, int h)
     {
-        if (hdr is { } t && t.Width == w && t.Height == h) return;
+        if (hdr is { } t && t.Width == w && t.Height == h) return false;
         ReleaseTargets();
         hdr = MakeTarget(w, h);
         depthTexture = Device.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)w, (uint)h, 1, 1, BindFlags.DepthStencil));
         depth = Device.CreateDepthStencilView(depthTexture);
         halfA = MakeTarget(w / 2, h / 2); halfB = MakeTarget(w / 2, h / 2); halfT = MakeTarget(w / 2, h / 2);
         quarterA = MakeTarget(w / 4, h / 4, mips: true); quarterB = MakeTarget(w / 4, h / 4); quarterT = MakeTarget(w / 4, h / 4);
+        return true;
+    }
+
+    /// A Show Cam dissolve begins: the old shot's last picture (the light buffers still hold it, the previous frame's),
+    /// composited as the window shows it into `_held`, to fade away over the new shot.
+    void Hold(Vector2 size, Format format, double now)
+    {
+        var ctx = Context;
+        int w = Math.Max(1, (int)size.X), h = Math.Max(1, (int)size.Y);
+        if (_held is not { } ht || ht.Width != w || ht.Height != h || _heldFormat != format)
+        {
+            _held?.Dispose();
+            _held = MakeTarget(w, h, format: format);
+            _heldFormat = format;
+        }
+        var hu = _frame.U;
+        hu.Params.Z = Exposure * AutoExposure;
+        ctx.UpdateSubresource(in hu, uniformsBuffer!);
+        ctx.RSSetState(rasterizer);
+        ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        ctx.PSSetConstantBuffer(0, uniformsBuffer);
+        ctx.PSSetSampler(0, sampler);
+        ctx.OMSetRenderTargets(_held.RTV, null);
+        ctx.RSSetViewport(new Viewport(w, h));
+        Use(compositePipe!, null);
+        ctx.IASetInputLayout(null);
+        ctx.PSSetShaderResource(0, hdr!.SRV);
+        ctx.PSSetShaderResource(1, halfB!.SRV);
+        ctx.PSSetShaderResource(2, quarterB!.SRV);
+        ctx.Draw(3, 0);
+        UnbindShaderResources();
+        _holdSince = now;
     }
 
     // MARK: drawing
@@ -245,9 +296,25 @@ public sealed partial class StageRenderer : IDisposable
     public void Draw(ID3D11RenderTargetView target, Vector2 size, double? now = null)
     {
         var f = _frame;
-        PrepareFrame(f, now ?? Now(), size);
-        EnsureTargets(f.Width, f.Height);
+        var t = now ?? Now();
+        PrepareFrame(f, t, size);
+        using var held = Lock();   // from here to the last draw: the output's thread draws on this device too
+        // the wall's picture, composed once for the app (only when it changed: the other stages and the output share
+        // it); none while this renderer is still on a lost device
+        var wallPicture = f.WallOn > 0 && SharedGpu.Current is { } gpu && gpu.Device.NativePointer == Device.NativePointer
+            ? WallSource.Shared.Compose(gpu, t) : null;
+        var fresh = EnsureTargets(f.Width, f.Height);
         var ctx = Context;
+        // a dissolve begins: keep the old shot's last picture to fade away (new light buffers hold none: then it cuts)
+        if (HoldNow)
+        {
+            HoldNow = false;
+            if (!fresh)
+            {
+                var format = target.Description.Format;
+                Hold(size, format == Format.Unknown ? Format.B8G8R8A8_UNorm_SRgb : format, t);
+            }
+        }
         UploadScenery();
         if (GoboPictures is { } pics && (_uploadedGobos != GoboVersion || goboView is null))
         {
@@ -258,8 +325,8 @@ public sealed partial class StageRenderer : IDisposable
 
         // the frame's buffers
         ctx.UpdateSubresource(in f.U, uniformsBuffer!);
-        ctx.UpdateSubresource(in f.Wp, wallParamsBuffer!);
-        if (f.WallPictureChanged) UploadWall();
+        var wallOn = new Vector4(wallPicture is null ? 0 : f.WallOn, f.WallAspect, 0, 0);
+        ctx.UpdateSubresource(in wallOn, wallOnBuffer!);
         _parts.Upload(Device, ctx, (ReadOnlySpan<SolidVertex>)f.Parts.V.Span());
         _beams.Upload(Device, ctx, (ReadOnlySpan<BeamInstance>)f.Beams.Span());
         _sprites.Upload(Device, ctx, (ReadOnlySpan<SpriteInstance>)f.Sprites.Span());
@@ -296,9 +363,10 @@ public sealed partial class StageRenderer : IDisposable
         {
             Use(wallPipe!, solidDepth);
             ctx.IASetVertexBuffer(0, wallBuffer, WallVertex.Size);
-            ctx.PSSetShaderResource(0, wallView!);
-            ctx.PSSetConstantBuffer(1, wallParamsBuffer);
+            ctx.PSSetShaderResource(0, wallPicture!);   // nil while the wall is dark (wallOn.x 0)
+            ctx.PSSetConstantBuffer(1, wallOnBuffer);
             ctx.Draw(6, 0);
+            ctx.PSSetShaderResource(0, null!);
         }
         // the rig editor's drawings on the floor: over the floor and the deck, under everything standing on them
         if (_drawings.Count > 0)
@@ -317,8 +385,7 @@ public sealed partial class StageRenderer : IDisposable
         if (f.GoboDecals.Count > 0 && goboView is not null)
         {
             Use(goboDecalPipe!, lightDepth);
-            ctx.VSSetShaderResource(0, _goboDecals.View!);
-            ctx.PSSetShaderResource(0, _goboDecals.View!);
+            ctx.IASetVertexBuffer(InstanceSlot, _goboDecals.Buffer!, GoboDecalInstance.Size);
             ctx.PSSetShaderResource(1, goboView);
             ctx.DrawInstanced(6, (uint)f.GoboDecals.Count, 0, 0);
             UnbindShaderResources();
@@ -327,8 +394,7 @@ public sealed partial class StageRenderer : IDisposable
         {
             Use(goboBeamPipe!, lightDepth);
             ctx.IASetVertexBuffer(0, cappedConeBuffer!, 12);
-            ctx.VSSetShaderResource(0, _goboBeams.View!);
-            ctx.PSSetShaderResource(0, _goboBeams.View!);
+            ctx.IASetVertexBuffer(InstanceSlot, _goboBeams.Buffer!, GoboBeamInstance.Size);
             ctx.PSSetShaderResource(1, goboView);
             ctx.DrawInstanced((uint)cappedConeCount, (uint)f.GoboBeams.Count, 0, 0);
             UnbindShaderResources();
@@ -337,7 +403,7 @@ public sealed partial class StageRenderer : IDisposable
         {
             Use(beamPipe!, lightDepth);
             ctx.IASetVertexBuffer(0, coneBuffer!, 12);
-            ctx.VSSetShaderResource(0, _beams.View!);
+            ctx.IASetVertexBuffer(InstanceSlot, _beams.Buffer!, BeamInstance.Size);
             ctx.DrawInstanced((uint)coneCount, (uint)f.Beams.Count, 0, 0);
         }
         if (f.Lines.Count > 0) Instanced(linePipe!, _lines, 6, f.Lines.Count);
@@ -376,6 +442,26 @@ public sealed partial class StageRenderer : IDisposable
         ctx.PSSetShaderResource(2, quarterB!.SRV);
         ctx.Draw(3, 0);
         UnbindShaderResources();
+        if (_holdSince is { } since && _held is not null && heldPipe is not null)   // Show Cam's dissolve: the old shot fading away
+        {
+            var x = (float)Math.Min(1, (t - since) / Cam.Dissolve);
+            var k = 1 - x * x * (3 - 2 * x);
+            if (k > 0.001f && ShowCam)
+            {
+                var hk = new Vector4(k, 0, 0, 0);
+                ctx.UpdateSubresource(in hk, heldBuffer!);
+                Use(heldPipe, null);
+                ctx.IASetInputLayout(null);
+                ctx.PSSetConstantBuffer(3, heldBuffer);
+                ctx.PSSetShaderResource(0, _held.SRV);
+                ctx.Draw(3, 0);
+                UnbindShaderResources();
+            }
+            else
+            {
+                _holdSince = null;
+            }
+        }
 
         if (GpuStats && (DateTime.UtcNow - NanCheckAt).TotalSeconds > 3) CheckInvalid();
         _timer?.End(ctx);
@@ -401,7 +487,7 @@ public sealed partial class StageRenderer : IDisposable
     void Instanced(Pipeline p, DynamicBuffer instances, int vertices, int count)
     {
         Use(p, lightDepth);
-        Context.VSSetShaderResource(0, instances.View!);
+        Context.IASetVertexBuffer(InstanceSlot, instances.Buffer!, instances.Stride);
         Context.DrawInstanced((uint)vertices, (uint)count, 0, 0);
     }
 
@@ -449,13 +535,6 @@ public sealed partial class StageRenderer : IDisposable
             return 0.2126f * (float)px[0] + 0.7152f * (float)px[1] + 0.0722f * (float)px[2];
         }
         finally { Context.Unmap(slot, 0); }
-    }
-
-    unsafe void UploadWall()
-    {
-        var px = Wall.Pixels;
-        fixed (byte* p = px)
-            Context.UpdateSubresource(wallTexture!, 0, null, (IntPtr)p, (uint)Wall.RowBytes, 0);
     }
 
     void UploadScenery()

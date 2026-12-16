@@ -15,19 +15,30 @@ public sealed class StageSettings : Observable
         ("Side", "arrow.left.and.right"), ("DJ", "headphones"), ("Plan", "square.grid.3x3"),
     ];
 
+    /// A preset's name for people (its raw value is the English one).
+    public static string PresetTitle(string raw) => raw switch
+    {
+        "Front of House" => L("Front of House"), "In the Crowd" => L("In the Crowd"), "Drone" => L("Drone"),
+        "Side" => L("Side"), "DJ" => L("DJ"), "Plan" => L("Plan"), _ => raw,
+    };
+
     /// Swift's WallScene (Render/WallRenderer.swift): raw value, title, symbol.
-    public static readonly IReadOnlyList<(string RawValue, string Title, string Symbol)> WallScenes =
+    public static IReadOnlyList<(string RawValue, string Title, string Symbol)> WallScenes =>
     [
-        ("auto", "Director's Choice", "wand.and.stars"), ("off", "Off", "rectangle.slash"), ("ambient", "Ambient", "cloud.fog"),
-        ("runner", "Runner", "figure.run"), ("dancer", "Dancer", "figure.dance"), ("crowd", "Crowd", "person.3"),
-        ("pong", "Pong", "gamecontroller"), ("words", "Words", "textformat.size"), ("equalizer", "Equalizer", "chart.bar"),
-        ("psychedelic", "Psychedelic", "circle.hexagongrid"),
+        ("auto", L("Director's Choice"), "wand.and.stars"), ("off", L("Off"), "rectangle.slash"), ("ambient", L("Ambient"), "cloud.fog"),
+        ("starfield", L("Starfield"), "sparkles"),
+        ("runner", L("Runner"), "figure.run"), ("dancer", L("Dancer"), "figure.dance"), ("crowd", L("Crowd"), "person.3"),
+        ("pong", L("Pong"), "gamecontroller"), ("shapes", L("Shapes"), "triangle"), ("lines", L("Lines"), "barcode"),
+        ("grid", L("Grid"), "mountain.2"), ("wolf", L("Wolf"), "pawprint"), ("claws", L("Claws"), "line.diagonal"),
+        ("spikes", L("Spikes"), "bolt"), ("words", L("Words"), "textformat.size"),
+        ("equalizer", L("Equalizer"), "chart.bar"), ("scope", L("Scope"), "waveform"), ("tunnel", L("Tunnel"), "circle.circle"),
+        ("psychedelic", L("Psychedelic"), "circle.hexagongrid"),
     ];
 
     // -camera Plan / Drone … (development), as on the Mac
     string _preset = Defaults.Standard.String("camera") is { } c && Presets.Any(p => p.RawValue == c) ? c : "Front of House";
     double _haze = 0.6, _exposure = 1.0;
-    bool _autoOrbit, _fly;
+    bool _autoOrbit, _fly, _showCam;
     string _wallScene = "auto";
 
     /// The camera preset (CameraPreset's raw value).
@@ -35,6 +46,8 @@ public sealed class StageSettings : Observable
     public double Haze { get => _haze; set => Set(ref _haze, value); }
     public double Exposure { get => _exposure; set => Set(ref _exposure, value); }
     public bool AutoOrbit { get => _autoOrbit; set => Set(ref _autoOrbit, value); }
+    /// Show Cam: the camera films the show by itself (moving the camera by hand ends it).
+    public bool ShowCam { get => _showCam; set => Set(ref _showCam, value); }
     /// Fly through the room: you are the camera (the stage takes the keys).
     public bool Fly { get => _fly; set => Set(ref _fly, value); }
     /// The LED wall's scene (WallScene's raw value; "auto": the director's choice).
@@ -49,7 +62,7 @@ public static class StageHost
     /// the page switches back from Perform Only (no stage at all meanwhile: nothing drawn 60 times a second).
     public static FrameworkElement Create(AppModel model, StageSettings stage)
     {
-        var controller = new StageController { Input = () => (model.StageInput(), model.Feed.LatestFullFrame) };
+        var controller = new StageController { FollowsRoom = true, Input = () => (model.StageInput(), model.Feed.LatestFullFrame) };
         bool applying = false;
         void Apply()   // StageControls' bindings
         {
@@ -58,16 +71,19 @@ public static class StageHost
             controller.Haze = stage.Haze;
             controller.Exposure = stage.Exposure;
             controller.AutoOrbit = stage.AutoOrbit;
+            controller.ShowCam = stage.ShowCam;
             controller.Fly = stage.Fly;
             if (WallScenes.FromRawValue(stage.WallScene) is { } w) controller.WallScene = w;
             applying = false;
         }
         Apply();
         stage.PropertyChanged += (_, _) => Apply();
-        // and back: the stage's own F / Esc fly and land
+        // and back: the stage's own F / Esc fly and land; moving the camera by hand ends Show Cam
         controller.PropertyChanged += (_, e) =>
         {
-            if (!applying && e.PropertyName == nameof(StageController.Fly)) stage.Fly = controller.Fly;
+            if (applying) return;
+            if (e.PropertyName == nameof(StageController.Fly)) stage.Fly = controller.Fly;
+            if (e.PropertyName == nameof(StageController.ShowCam)) stage.ShowCam = controller.ShowCam;
         };
         return new StageView(controller);
     }

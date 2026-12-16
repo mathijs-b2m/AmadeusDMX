@@ -44,6 +44,8 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var maxKg: Double?
     public var maxHeightM: Double?
     public var minHeightM: Double?
+    /// A light stand's bar: "deco" a triangle of deco truss (about 22 cm across); nil the 40 mm tube.
+    public var bar: String?
 
     /// The usual round truss sizes (any other works too) and arcs.
     public static let ringDiameters: [Double] = [2, 3, 4, 5, 6, 8]
@@ -53,12 +55,17 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public static let carreSizes: [(Double, Double)] = [(3, 3), (4, 3), (4, 4), (6, 4)]
     public static let carreHeightM = 3.0
     public static let cornerClearM = 0.25
+    /// Flight cases as they are sold, length × depth × the lid's height (any other size works too), how many fixtures
+    /// one carries on its lid, and how far above the lid a fixture's centre is (as on the floor).
+    public static let caseSizes: [(Double, Double, Double)] = [(1.0, 0.6, 0.7), (1.2, 0.6, 0.9), (0.6, 0.6, 1.0)]
+    public static let caseMax = 2
+    public static let caseTop = 0.3
     /// Scaffold walls to start from, width × height (any other size works too).
     public static let scaffoldSizes: [(Double, Double)] = [(8, 5), (12, 7), (16, 9), (20, 11)]
 
     enum CodingKeys: String, CodingKey {
         case id, type, lengthM = "length_m", xM = "x_m", yM = "y_m", zM = "z_m", rotDeg = "rot_deg", vertical
-        case shape, diameterM = "diameter_m", arcDeg = "arc_deg", widthM = "width_m", depthM = "depth_m", bayM = "bay_m", liftM = "lift_m", aim, maxKg = "max_kg", maxHeightM = "max_height_m", minHeightM = "min_height_m"
+        case shape, diameterM = "diameter_m", arcDeg = "arc_deg", widthM = "width_m", depthM = "depth_m", bayM = "bay_m", liftM = "lift_m", aim, maxKg = "max_kg", maxHeightM = "max_height_m", minHeightM = "min_height_m", bar
     }
 
     /// A light stand as it is sold (amadeus/rig/trusses.py): a bridge on two tripods or a T-bar on one.
@@ -106,6 +113,7 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
         maxKg = try c.decodeIfPresent(Double.self, forKey: .maxKg)
         maxHeightM = try c.decodeIfPresent(Double.self, forKey: .maxHeightM)
         minHeightM = try c.decodeIfPresent(Double.self, forKey: .minHeightM)
+        bar = try c.decodeIfPresent(String.self, forKey: .bar)
         normalise()
     }
 
@@ -134,6 +142,13 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
         return t
     }
 
+    /// A flight case on the floor, `length` × `depth`, its lid `height` above the floor.
+    public static func flightCase(id: String, length: Double, depth: Double, height: Double, xM: Double, yM: Double) -> Truss {
+        var t = Truss(id: id, lengthM: length, xM: xM, yM: yM, zM: height)
+        t.type = "case"; t.depthM = depth
+        return t
+    }
+
     /// A truss this far in front of the stage edge hangs over the crowd (amadeus/rig/trusses.py OVER_CROWD_M).
     public static let overCrowdM = 1.0
 
@@ -141,6 +156,7 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var lightAim: String? {
         if let aim, aim == "audience" || aim == "down" { return aim }
         if isScaffold { return "audience" }  // a wall: nothing to play behind it
+        if isCase { return nil }  // on the floor: plays like the floor heads
         return !vertical && yM >= Self.overCrowdM ? "down" : nil
     }
 
@@ -149,7 +165,20 @@ public struct Truss: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var isStand: Bool { (type == "bridge" || type == "tbar") && !vertical && !isLoop }
     /// A scaffold wall: tube, bays across and lifts up, standing on the floor.
     public var isScaffold: Bool { type == "scaffold" && !vertical && !isLoop }
+    /// A flight case on the floor: a riser for one or two fixtures standing on its lid.
+    public var isCase: Bool { type == "case" && !vertical && !isLoop }
+    public var caseDepth: Double { depthM ?? 0.6 }
+    /// Where on a case's lid a fixture dropped at `u` stands (amadeus/rig/trusses.py case_spot): in the middle when
+    /// alone, a quarter of the case from an end when it shares it (`others`: where the ones on it stand).
+    public func caseSpot(_ u: Double, others: [Double] = []) -> Double {
+        let q = lengthM / 4
+        guard let o = others.first else { return abs(u) < q / 2 ? 0 : (u < 0 ? -q : q) }
+        if abs(o) > 1e-3 { return o > 0 ? -q : q }
+        return u < 0 ? -q : q
+    }
     /// A bar fixtures clamp close to: a light stand's tube, or a ledger of a scaffold.
+    /// A light stand whose bar is a triangle of deco truss.
+    public var isDeco: Bool { isStand && bar == "deco" }
     public var isTube: Bool { isStand || type == "ledger" }
     public var scaffoldDepth: Double { depthM ?? 1 }
     /// How many bays across and lifts up: the standards and ledgers share its size evenly, the top ledger at zM.
@@ -335,9 +364,41 @@ public struct FixtureDefinition: Decodable, Sendable {
     public var warning: String?
     /// Made here from a common layout and not yet checked channel by channel on the fixture.
     public var needsCheck: Bool
+    /// The lights a fixture is made of, per mode (a GigBAR: pars, derbies, a laser, a strobe, moving heads), as the
+    /// converters read them from the channel names (amadeus/library/parts.py). Empty: it is one light.
+    public var parts: [String: [Part]]
+
+    public struct Part: Decodable, Sendable {
+        public var name: String
+        public var kind: String        // par | effect | strobe | laser | moving_head
+        public var at: Double          // its place along the bar, from the middle (-0.5…0.5)
+        enum CodingKeys: String, CodingKey { case name, kind, at }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? "part"
+            kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "par"
+            at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
+        }
+        /// Its id after the set fixture's: "gig/par-1" (parts.py slug).
+        public var slug: String {
+            let s = name.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            return s.isEmpty ? "part" : s
+        }
+        public var elementKind: FixtureKind {
+            switch kind {
+            case "moving_head": .head
+            case "laser": .laser
+            case "strobe": .strobe
+            default: .par
+            }
+        }
+        /// How it is drawn: an effect light (a derby) as a box with a dome, the rest as their kind.
+        public var look: String { kind == "effect" ? "effect" : kind }
+    }
 
     struct Made: Decodable { var checked: Bool? }
-    enum CodingKeys: String, CodingKey { case manufacturer, model, kind, physical, modes, inert, warning, laser, made }
+    enum CodingKeys: String, CodingKey { case manufacturer, model, kind, physical, modes, inert, warning, laser, made, parts }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -348,6 +409,7 @@ public struct FixtureDefinition: Decodable, Sendable {
         modes = (try? c.decodeIfPresent([String: [[String: JSONValue]]].self, forKey: .modes)) ?? [:]
         warning = try c.decodeIfPresent(String.self, forKey: .warning)
         needsCheck = (try? c.decodeIfPresent(Made.self, forKey: .made)).flatMap { $0 }.map { !($0.checked ?? false) } ?? false
+        parts = (try? c.decodeIfPresent([String: [Part]].self, forKey: .parts)) ?? [:]
         let reason = try c.decodeIfPresent(String.self, forKey: .inert) ?? ""
         inert = !reason.isEmpty ? reason
             : kind == "smoke" && !modes.values.joined().contains(where: { $0["attr"]?.string == "fog" })
@@ -387,6 +449,34 @@ public struct FixtureDefinition: Decodable, Sendable {
         return max(1, heads.count)
     }
     public func channels(_ mode: String) -> Int { modes[mode]?.count ?? 0 }
+    /// A party effect light (a magic ball, a derby, a moonflower): drawn as a box with a dome lens, not a par can
+    /// (amadeus/library/fixtures.py effect_light).
+    public var isEffectLight: Bool {
+        guard kind == "par" else { return false }
+        if modes.values.joined().contains(where: { $0["attr"]?.string?.contains("laser") == true }) { return true }
+        return model.range(of: #"magic|derby|moon ?flower|kaleido|mushroom|butterfly|\d[ -]?in[ -]?1|effect|laser"#,
+                           options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// An LED tube (a Freedom Stick, an Astera Titan): a stick that glows all round. Standing, it stands upright with
+    /// its cells stacked from the bottom; hung, it lies along its truss (amadeus/library/fixtures.py tube).
+    public var isTube: Bool {
+        guard kind == "par" || kind == "par_bar", !isEffectLight else { return false }
+        if model.range(of: #"\btubes?\b|\bstick\b|titan|helios|hyperion|pavotube"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        guard kind == "par_bar", let s = physical?.sizeMM, s.count == 3, s.allSatisfy({ $0 > 0 }) else { return false }
+        let o = s.sorted()
+        return o[2] >= 12 * o[1]   // (fixtures.py TUBE_SLENDER)
+    }
+    /// What it is drawn and shown as (FixtureIcon, the stage's models): its kind, or "tube" / "effect".
+    public var look: String { isTube ? "tube" : isEffectLight ? "effect" : kind }
+    /// Its icon: "multi" for a fixture made of several lights (a GigBAR), else its look.
+    public var iconLook: String { parts.values.contains { !$0.isEmpty } ? "multi" : look }
+    /// A bar's length in metres: along its width, a tube's longest side (fixtures.py bar_length_m).
+    public var barLength: Double {
+        if isTube, let s = physical?.sizeMM, s.count == 3, let m = s.max(), m > 0 { return m / 1000 }
+        return size.x
+    }
     /// A zoom channel in any mode: the lens has a tightest and a widest beam.
     public var hasZoom: Bool { modes.values.joined().contains { $0["attr"]?.string == "zoom" } }
     /// Does the show light anything in this mode? (amadeus/library/mapper.py `plays`) A fixture that plays
@@ -455,12 +545,21 @@ public struct RigDocument: Equatable {
     public var fixtures: [PlacedFixture]
     public var zones: [Zone]
     public var stage: Stage
+    /// When it was read (`_loaded`, amadeus/rig/links.py): sent back on save, never part of comparing documents.
+    public var loaded = LoadStamp()
+
+    /// A stamp every equal document shares: a fresh read of the same file is still the same document.
+    public struct LoadStamp: Equatable, Sendable {
+        public var ns: Double?
+        public init(ns: Double? = nil) { self.ns = ns }
+        public static func == (a: Self, b: Self) -> Bool { true }
+    }
 
     /// What belongs to the rig rather than the set, and a fixture's fields that say where it is
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
     public static let rigKeys = ["stage", "trusses", "zones", "screen"]
     public static let placementKeys = ["x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side",
-                                       "mount_roll_deg", "reverse", "width", "group"]
+                                       "mount_roll_deg", "reverse", "width", "group", "bar_aim"]
     public static let unplacedKey = "_unplaced"
 
     /// The set placed on the rig (amadeus/rig/store.py compose).
@@ -493,6 +592,7 @@ public struct RigDocument: Equatable {
         self.rig = rig
         self.set = set
         raw = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        loaded = LoadStamp(ns: raw.removeValue(forKey: "_loaded")?.number)
         stage = (raw["stage"]).flatMap { try? JSONDecoder().decode(Stage.self, from: JSONEncoder().encode($0)) } ?? Stage()
         trusses = (raw["trusses"]).flatMap { try? JSONDecoder().decode([Truss].self, from: JSONEncoder().encode($0)) } ?? []
         zones = (raw["zones"]).flatMap { try? JSONDecoder().decode([Zone].self, from: JSONEncoder().encode($0)) } ?? []
@@ -557,6 +657,27 @@ public struct RigDocument: Equatable {
         for id in ids { updateRaw(id) { o in o["group"] = name.isEmpty ? nil : .string(name) } }
     }
 
+    /// Where a row of tilting bars points (amadeus/engine/barrow.py): "audience" low over the floor into the room,
+    /// "up" over the stage; nil: by where the row stands.
+    public func barAim(_ id: String) -> String? { rawFixture(id)["bar_aim"]?.string }
+
+    /// The bars standing in a row with these: the same model on the same mount, at about their depth and height
+    /// (amadeus/rig/barrows.py). The show plays such a row as one, so a row's setting goes to all of it.
+    public func barRow(_ ids: Set<String>) -> Set<String> {
+        let picked = fixtures.filter { ids.contains($0.id) && !$0.waiting }
+        let row = fixtures.filter { f in
+            !f.waiting && picked.contains { $0.key == f.key && $0.mount == f.mount
+                && abs($0.yM - f.yM) <= 0.5 && abs($0.zM - f.zM) <= 0.5 }
+        }
+        return Set(row.map(\.id))
+    }
+
+    /// The row of these bars points there ("audience", "up"), or by where it stands again (nil or blank).
+    public mutating func setBarAim(_ ids: Set<String>, _ aim: String?) {
+        let aim = aim ?? ""
+        for id in barRow(ids) { updateRaw(id) { o in o["bar_aim"] = aim.isEmpty ? nil : .string(aim) } }
+    }
+
     public func rawFixture(_ id: String) -> [String: JSONValue] {
         (raw["fixtures"]?.array ?? []).compactMap(\.object).first { $0["id"]?.string == id } ?? [:]
     }
@@ -577,9 +698,15 @@ public struct RigDocument: Equatable {
         }
     }
 
+    /// The LED wall's pixels (`screen.pixels`), nil when not given.
+    public var screenPixels: (w: Int, h: Int)? { ScreenShape.pixels(raw["screen"]) }
+    /// The LED wall's shape, width over height.
+    public var screenAspect: Double { ScreenShape.aspect(screenPixels) }
+
     /// The set as JSON, with the editor's changes merged into what was there.
     public func json() throws -> Data {
         var out = raw
+        out["_loaded"] = loaded.ns.map(JSONValue.number)
         out["trusses"] = trusses.isEmpty ? nil : try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(trusses))
         out["zones"] = zones.isEmpty ? nil : try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(zones))
         let old = Dictionary((raw["fixtures"]?.array ?? []).compactMap { v -> (String, [String: JSONValue])? in
@@ -636,17 +763,40 @@ public enum RigElements {
             let def = definitions(f.key)
             let kind = def?.elementKind ?? .par
             let n = def?.cells(f.mode) ?? 1
-            let length = def?.size.x ?? 1
+            let length = def?.barLength ?? 1
             let base = f.position(width: doc.width)
             let r = f.rotDeg * .pi / 180
+            // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
+            let upright = f.mount != "hang" && def?.isTube == true
+            if let parts = def?.parts[f.mode], !parts.isEmpty, let def {   // a GigBAR: one element per light on it
+                for part in parts {
+                    let off = part.at * length
+                    var info = FixtureInfo(id: "\(f.id)/\(part.slug)", kind: part.elementKind, label: "\(def.name) \(part.name)",
+                                           pos: base + SIMD3(off * cos(r), off * sin(r), 0), mount: f.mount,
+                                           beamDeg: part.kind == "effect" ? max(def.physical?.beamDeg ?? 25, 40) : def.physical?.beamDeg ?? 25)
+                    info.fixture = info.id
+                    info.partOf = f.id
+                    info.body = part.look
+                    info.rot = f.rotDeg
+                    info.truss = f.truss
+                    if info.kind == .head { info.up = f.up; info.flux = BeamLight.flux(lumens: nil) }
+                    if info.kind == .par || info.kind == .strobe {
+                        // hung: down over the floor; standing: the bar's face to the dance floor (geometry.static_aim)
+                        let aim = f.aim ?? (info.kind == .par && f.mount == "hang" ? [0, -40] : [0, -20])
+                        info.dir = direction(azimuth: aim.x - f.rotDeg, elevation: aim.y)
+                    }
+                    out.append(info)
+                }
+                continue
+            }
             for k in 0..<n {
                 let off = n == 1 ? 0 : -length / 2 + length * (Double(k) + 0.5) / Double(n)
-                let pos = base + SIMD3(off * cos(r), off * sin(r), 0)
+                let pos = upright ? base + SIMD3(0, 0, length / 2 + off) : base + SIMD3(off * cos(r), off * sin(r), 0)
                 var info = FixtureInfo(id: n == 1 ? f.id : "\(f.id).\(k + 1)", kind: kind, label: def?.name ?? f.key,
                                        pos: pos, mount: f.mount, beamDeg: def?.physical?.beamDeg ?? 25,
                                        beamWide: def?.physical?.beamDegMax)
                 info.fixture = f.id
-                info.body = def?.kind
+                info.body = def?.look
                 if kind == .head {
                     info.flux = BeamLight.flux(lumens: def?.physical?.lumens)
                     if let fd = def?.physical?.fieldDeg, fd > info.beamDeg { info.field = fd / info.beamDeg }
@@ -655,9 +805,10 @@ public enum RigElements {
                 info.truss = f.truss
                 if kind == .head { info.up = f.up }
                 info.size = def.map { [$0.size.x, $0.size.y, $0.size.z] }
-                if n > 1 { info.cells = n; info.length = length }
+                if n > 1 || upright { info.cells = n; info.length = length }
                 if kind == .par || kind == .blinder || kind == .strobe || kind == .smoke {
-                    let aim = f.aim ?? staticAim[kind] ?? [0, 80]
+                    // a hung par shines down over the floor in front (geometry.static_aim): an uplighter's aim is up
+                    let aim = f.aim ?? (kind == .par && f.mount == "hang" ? [0, -40] : staticAim[kind] ?? [0, 80])
                     info.dir = direction(azimuth: aim.x - f.rotDeg, elevation: aim.y)
                 }
                 out.append(info)

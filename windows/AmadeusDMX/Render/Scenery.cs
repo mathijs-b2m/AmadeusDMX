@@ -45,12 +45,15 @@ public sealed class Scenery
     /// What stands at the back (the room's back wall, the LED wall and its frame): its vertices and the depth of its
     /// back. While the camera is behind that (orbiting round the stage), it isn't drawn, so it doesn't hide the stage.
     public List<(int Start, int End, float Y)> Cutaways { get; } = [];
+    /// The rest of the room's shell (side walls, the far wall, the ceiling), drawn only while the room is shown: its
+    /// vertices and a point and direction of its inside. Seen from behind (Plan, gliding out) it isn't drawn.
+    public List<(int Start, int End, Vector3 At, Vector3 Inward)> Shell { get; } = [];
 
     static Vector3 V(float x, float y, float z) => new(x, y, z);
     static Vector3 V(double x, double y, double z) => new((float)x, (float)y, (float)z);
 
     public Scenery(IReadOnlyList<FixtureInfo> fixtures, Stage stage, bool screen, IReadOnlyList<Truss>? trusses = null,
-                   IReadOnlySet<string>? selected = null)
+                   IReadOnlySet<string>? selected = null, double screenAspect = ScreenShape.DefaultAspect)
     {
         trusses ??= [];
         selected ??= new HashSet<string>();
@@ -66,7 +69,7 @@ public sealed class Scenery
         if (screen && scaffoldWall is null)  // the LED wall stands behind the DJ: the room's back wall is behind it
         {
             var wallY = Big ? MathF.Min(-4.5f, Room.Back + 1.5f) - 2.2f : -2.0f;
-            Room = Room with { Back = MathF.Min(Room.Back, wallY - 0.8f) };
+            if (!Room.BackFixed) Room = Room with { Back = MathF.Min(Room.Back, wallY - 0.8f) };
         }
         var back = Room.Back;
 
@@ -78,15 +81,17 @@ public sealed class Scenery
         Quad(V(-Room.Side - 8, back, 0), V(W + Room.Side + 8, back, 0), V(W + Room.Side + 8, back, Room.Ceiling),
              V(-Room.Side - 8, back, Room.Ceiling), V(0.018f, 0.019f, 0.024f), normal: V(0, 1, 0));
         Cutaways.Add((wallAt, Vertices.Count, back));
+        RoomShell();
 
         // stage, DJ riser and booth
         // a raised stage (stage.deck_m): a solid platform that high up to the stage's front edge, its face to the
-        // audience; else a big rig's deck stands 15 cm high
-        float boothY, boothZ;
+        // audience; else a big rig's deck stands 15 cm high. A DJ on the floor (stage.dj_floor) has no riser, no such
+        // deck under them (a raised stage stays: that is their floor) and a lower, narrower console
+        float boothY = stage.DjYM is { } djY ? (float)djY : Room.BackFixed ? MathF.Max(-1.3f, back + 1.1f) : -1.3f, boothZ = 0;
         var raised = MathF.Max(0, (float)stage.DeckM);
-        if (Big || raised > 0)
+        var deckBack = wallFront ?? (Room.BackFixed ? back : MathF.Min(-3, back + 1.0f));
+        if (raised > 0 || (Big && !stage.DjFloor))
         {
-            var deckBack = wallFront ?? MathF.Min(-3, back + 1.0f);
             float deckTop = raised > 0 ? raised : 0.15f, front = raised > 0 ? 0 : -0.2f;
             if (stage.DeckScaffold && raised > 0)  // a plate on open tube
             {
@@ -98,49 +103,55 @@ public sealed class Scenery
                 Box(-0.5f, W + 0.5f, deckBack, front, 0, deckTop, V(0.055f, 0.058f, 0.07f));
             }
             Deck = (-0.5f, W + 0.5f, deckBack, front, deckTop);
-            if (Big)
-            {
-                // (against a scaffold: the riser and the DJ stay in front of the LED wall)
-                float ry = MathF.Max(deckBack + (wallFront is null ? 0.5f : 2.8f), -4.5f), rd = wallFront is null ? 2.2f : MathF.Min(2.2f, ry - deckBack), rw = MathF.Min(5, W * 0.3f);
-                Box(cx - rw / 2, cx + rw / 2, ry - rd, ry, deckTop, deckTop + 0.8f, V(0.07f, 0.074f, 0.09f));
-                boothY = ry - 0.4f; boothZ = deckTop + 0.8f;
-            }
-            else
-            {
-                boothY = -1.3f; boothZ = deckTop;
-            }
+            boothZ = deckTop;
             // a lit edge along the front of the deck
             Box(-0.5f, W + 0.5f, front - 0.04f, front, deckTop - 0.02f, deckTop, V(0.25f, 0.27f, 0.35f), emissive: 0.6f);
         }
-        else
+        if (Big)
         {
-            boothY = -1.3f; boothZ = 0;
+            // (against a scaffold: the riser and the DJ stay in front of the LED wall)
+            // (a back wall the rig fixes: all of it in front of that wall)
+            var ry = MathF.Max(deckBack + (wallFront is null ? 0.5f : 2.8f), -4.5f);
+            if (Room.BackFixed && wallFront is null) ry = MathF.Min(-0.3f, MathF.Max(ry, back + 2.2f));
+            if (stage.DjYM is { } placed) ry = (float)placed + 0.4f;
+            float rd = wallFront is null && !Room.BackFixed ? 2.2f : MathF.Min(2.2f, ry - deckBack), rw = MathF.Min(5, W * 0.3f);
+            boothY = ry - 0.4f;
+            if (!stage.DjFloor)
+            {
+                Box(cx - rw / 2, cx + rw / 2, ry - rd, ry, boothZ, boothZ + 0.8f, V(0.07f, 0.074f, 0.09f));
+                Room.Solids.Add((new Vector3(cx - rw / 2, ry - rd, boothZ), new Vector3(cx + rw / 2, ry, boothZ + 0.8f)));
+                boothZ += 0.8f;
+            }
         }
-        var bw = Big ? 2.4f : 1.6f;
-        Box(cx - bw / 2, cx + bw / 2, boothY - 0.55f, boothY, boothZ, boothZ + 1.0f, V(0.08f, 0.085f, 0.10f));
-        Box(cx - bw / 2 - 0.05f, cx + bw / 2 + 0.05f, boothY - 0.6f, boothY + 0.05f, boothZ + 1.0f, boothZ + 1.05f,
+        float bw = Big && !stage.DjFloor ? 2.4f : 1.6f, bh = stage.DjFloor ? 0.8f : 1.0f;
+        Box(cx - bw / 2, cx + bw / 2, boothY - 0.55f, boothY, boothZ, boothZ + bh, V(0.08f, 0.085f, 0.10f));
+        Box(cx - bw / 2 - 0.05f, cx + bw / 2 + 0.05f, boothY - 0.6f, boothY + 0.05f, boothZ + bh, boothZ + bh + 0.05f,
             V(0.12f, 0.13f, 0.16f));
+        // beams stop on the booth (and its riser) instead of shining through it onto the floor
+        Room.Solids.Add((new Vector3(cx - bw / 2 - 0.05f, boothY - 0.6f, boothZ), new Vector3(cx + bw / 2 + 0.05f, boothY + 0.05f, boothZ + bh + 0.05f)));
         // decks: two faintly lit platters
         foreach (var ddx in new[] { -0.45f, 0.45f })
-            Box(cx + ddx - 0.18f, cx + ddx + 0.18f, boothY - 0.45f, boothY - 0.1f, boothZ + 1.05f, boothZ + 1.08f,
+            Box(cx + ddx - 0.18f, cx + ddx + 0.18f, boothY - 0.45f, boothY - 0.1f, boothZ + bh + 0.05f, boothZ + bh + 0.08f,
                 V(0.3f, 0.35f, 0.5f), emissive: 0.5f);
-        // the DJ
+        // the DJ (where the engine thinks their head is, to keep beams from meeting on it: geometry.dj_head)
         float dy = boothY - 0.9f, dz = boothZ;
         Box(cx - 0.12f, cx + 0.12f, dy - 0.1f, dy + 0.1f, dz, dz + 0.85f, V(0.05f, 0.05f, 0.06f));            // legs
         Box(cx - 0.22f, cx + 0.22f, dy - 0.13f, dy + 0.13f, dz + 0.85f, dz + 1.45f, V(0.06f, 0.06f, 0.07f));  // torso
         Box(cx - 0.11f, cx + 0.11f, dy - 0.11f, dy + 0.11f, dz + 1.5f, dz + 1.75f, V(0.07f, 0.065f, 0.065f)); // head
-        Box(cx - 0.36f, cx - 0.22f, dy + 0.0f, dy + 0.4f, dz + 1.15f, dz + 1.25f, V(0.06f, 0.06f, 0.07f));    // arms on the decks
-        Box(cx + 0.22f, cx + 0.36f, dy + 0.0f, dy + 0.4f, dz + 1.15f, dz + 1.25f, V(0.06f, 0.06f, 0.07f));
+        Box(cx - 0.36f, cx - 0.22f, dy + 0.0f, dy + 0.4f, dz + bh + 0.15f, dz + bh + 0.25f, V(0.06f, 0.06f, 0.07f));    // arms on the decks
+        Box(cx + 0.22f, cx + 0.36f, dy + 0.0f, dy + 0.4f, dz + bh + 0.15f, dz + bh + 0.25f, V(0.06f, 0.06f, 0.07f));
         DjHead = V(cx, dy, dz + 1.62f);
 
         // the LED wall behind the DJ
         if (screen)
         {
-            var sw = Big ? MathF.Min(10, W * 0.55f) : 2.6f;
-            var sh = sw * 9 / 16;
-            var sy = wallFront is { } wf ? wf + 0.37f
-                : Big ? MathF.Min(-4.5f, new Room(stage, fixtures, trusses).Back + 1.5f) - 2.2f : -2.0f;
             var sz = (Big ? 1.4f : 1.15f) + raised;  // over the stage, as high as it stands
+            // as wide as the rule gives, as high as its shape (the rig's pixels) makes it (trusses.screen_rect)
+            var size = ScreenShape.Size(Big ? MathF.Min(10, W * 0.55f) : 2.6f, screenAspect, sz, stage.Outdoor ? null : stage.CeilingM);
+            float sw = (float)size.W, sh = (float)size.H;
+            var free = Big ? MathF.Min(-4.5f, new Room(stage, fixtures, trusses).Back + 1.5f) - 2.2f : -2.0f;
+            var sy = wallFront is { } wf ? wf + 0.37f
+                : Room.BackFixed ? MathF.Max(free, back + 0.45f) : free;  // (its frame against a back wall the rig fixes)
             Wall = new WallPlacement(V(cx, sy, sz + sh / 2), sw, sh);
             var screenAt = Vertices.Count;
             Box(cx - sw / 2 - 0.12f, cx + sw / 2 + 0.12f, sy - 0.35f, sy - 0.02f, sz - 0.12f, sz + sh + 0.12f, V(0.03f, 0.03f, 0.035f));
@@ -177,6 +188,8 @@ public sealed class Scenery
                     LightStand(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 else if (t.IsScaffold)
                     Scaffold(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
+                else if (t.IsCase)
+                    FlightCase(t, tint: sel ? pick : hov ? lit : null, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 else
                     TrussBeam(t, color: sel ? pick : hov ? lit : truss, emissive: sel ? 0.6f : hov ? 0.3f : 0);
                 if (sel && !t.IsLoop)  // the end handles: drag one to stretch or turn the truss
@@ -217,16 +230,17 @@ public sealed class Scenery
     }
 
     /// The parts of `Vertices` to draw with the camera at `eye` (start, count): all but what stands at the back while
-    /// the camera is behind it.
-    public void VisibleRanges(Vector3 eye, List<(int Start, int Count)> into)
+    /// the camera is behind it, and the room's shell unless it is shown (`inRoom`) and seen from inside.
+    public void VisibleRanges(Vector3 eye, List<(int Start, int Count)> into, bool inRoom = false)
     {
         into.Clear();
         var at = 0;
-        foreach (var c in Cutaways.OrderBy(c => c.Start))
+        var hidden = Cutaways.Where(c => eye.Y < c.Y).Select(c => (c.Start, c.End))
+            .Concat(Shell.Where(s => !inRoom || Vector3.Dot(eye - s.At, s.Inward) < 0).Select(s => (s.Start, s.End)));
+        foreach (var (start, end) in hidden.OrderBy(r => r.Start))
         {
-            if (eye.Y >= c.Y) continue;
-            if (c.Start > at) into.Add((at, c.Start - at));
-            at = Math.Max(at, c.End);
+            if (start > at) into.Add((at, start - at));
+            at = Math.Max(at, end);
         }
         if (at < Vertices.Count) into.Add((at, Vertices.Count - at));
     }
@@ -234,10 +248,37 @@ public sealed class Scenery
     /// Whether the room's back wall is cut away with the camera at `eye` (beams then leave no spot on it).
     public bool BackCut(Vector3 eye) => eye.Y < Room.Back;
 
+    /// Whether a surface of the room shown (`inRoom`) is seen from behind, and so not drawn.
+    public bool ShellCut(Room.Surface surf, Vector3 eye)
+    {
+        var n = Room.Normal(surf);
+        return Shell.Any(s => Vector3.Dot(s.Inward, n) > 0.5f && Vector3.Dot(eye - s.At, n) < 0);
+    }
+
     /// Whether the LED wall is cut away with the camera at `eye`.
     public bool ScreenCut(Vector3 eye) => Wall is { } w && eye.Y < w.Center.Y - 0.35f;
 
     // MARK: building blocks
+
+    /// The walls and ceiling that make the room a room. Outdoors there is none.
+    void RoomShell()
+    {
+        if (Room.Outdoor) return;
+        float x0 = -Room.Side, x1 = Room.Width + Room.Side, y0 = Room.Back, y1 = Room.Depth, h = Room.Ceiling;
+        Vector3 wall = V(0.075f, 0.078f, 0.09f), ceiling = V(0.05f, 0.052f, 0.06f);
+        void Add(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 color, Vector3 inward)
+        {
+            var at = Vertices.Count;
+            Quad(a, b, c, d, color, normal: inward);
+            Shell.Add((at, Vertices.Count, a, inward));
+        }
+        // (the back wall as well, just in front of the darker one the stage always has)
+        Add(V(x0, y0 + 0.002f, 0), V(x1, y0 + 0.002f, 0), V(x1, y0 + 0.002f, h), V(x0, y0 + 0.002f, h), wall, V(0, 1, 0));
+        Add(V(x0, y0, 0), V(x0, y1, 0), V(x0, y1, h), V(x0, y0, h), wall, V(1, 0, 0));
+        Add(V(x1, y1, 0), V(x1, y0, 0), V(x1, y0, h), V(x1, y1, h), wall, V(-1, 0, 0));
+        Add(V(x0, y1, 0), V(x1, y1, 0), V(x1, y1, h), V(x0, y1, h), wall, V(0, -1, 0));
+        Add(V(x0, y0, h), V(x1, y0, h), V(x1, y1, h), V(x0, y1, h), ceiling, V(0, 0, -1));
+    }
 
     void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 color, Vector3? normal = null, float emissive = 0)
     {
@@ -289,6 +330,29 @@ public sealed class Scenery
         Quad(P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), P(-1, -1, -1), color, normal: -ay, emissive: emissive);
         Quad(P(1, 1, -1), P(1, 1, 1), P(1, -1, 1), P(1, -1, -1), color, normal: ax, emissive: emissive);
         Quad(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), color, normal: -ax, emissive: emissive);
+    }
+
+    /// A flight case on the floor: a black box up to its lid, aluminium edges and ball corners (`tint`: selected or
+    /// hovered).
+    void FlightCase(Truss t, Vector3? tint, float emissive)
+    {
+        float L = (float)t.LengthM, D = (float)t.CaseDepth, H = (float)t.ZM, r = (float)t.RotDeg * MathF.PI / 180;
+        Vector3 ex = V(MathF.Cos(r), MathF.Sin(r), 0), ey = V(-MathF.Sin(r), MathF.Cos(r), 0), ez = V(0, 0, 1);
+        var c = V(t.XM, t.YM, H / 2);
+        var body = tint is { } k ? k * 0.45f : V(0.07f, 0.07f, 0.08f);
+        var metal = tint ?? V(0.55f, 0.57f, 0.6f);
+        OrientedBox(c, ex, ez, V(L - 0.02f, D - 0.02f, H - 0.02f), body, emissive: emissive * 0.5f);
+        const float e = 0.025f;  // the aluminium angle along every edge
+        foreach (var i in new[] { -1f, 1f })
+            foreach (var j in new[] { -1f, 1f })
+            {
+                OrientedBox(c + ex * (i * L / 2) + ey * (j * D / 2), ex, ez, V(e, e, H), metal, emissive: emissive);
+                OrientedBox(c + ey * (j * D / 2) + ez * (i * H / 2), ex, ez, V(L, e, e), metal, emissive: emissive);
+                OrientedBox(c + ex * (j * L / 2) + ez * (i * H / 2), ex, ez, V(e, D, e), metal, emissive: emissive);
+            }
+        foreach (var i in new[] { -1f, 1f })  // the lid's ball corners
+            foreach (var j in new[] { -1f, 1f })
+                OrientedBox(c + ex * (i * L / 2) + ey * (j * D / 2) + ez * (H / 2), ex, ez, V(0.05f, 0.05f, 0.05f), metal, emissive: emissive);
     }
 
     /// A scaffold wall: two frames of standards and ledgers, transoms between them, every other bay braced, base plates.
@@ -366,13 +430,37 @@ public sealed class Scenery
     {
         var m = new MeshBuilder();
         float z = (float)t.ZM, r = (float)t.RotDeg * MathF.PI / 180;
-        m.Cylinder(V(t.XM, t.YM, z), V(MathF.Cos(r), MathF.Sin(r), 0), radius: 0.02f, length: (float)t.LengthM, color,
-                   emissive: emissive, segments: 10);
+        var pole = t.IsDeco ? z - 0.095f : z - 0.02f;  // where the stand's pole meets the bar
+        if (t.IsDeco)
+        {
+            // three chords, point up, laced on each face
+            Vector3 ax = V(MathF.Cos(r), MathF.Sin(r), 0), n = V(-MathF.Sin(r), MathF.Cos(r), 0), mid = V(t.XM, t.YM, z);
+            var len = (float)t.LengthM;
+            Vector3[] chords = [n * -0.11f + V(0, 0, -0.095f), n * 0.11f + V(0, 0, -0.095f), V(0, 0, 0.095f)];
+            foreach (var c in chords) m.Cylinder(mid + c, ax, radius: 0.012f, length: len, color, emissive: emissive, segments: 6);
+            var bays = Math.Max(1, (int)MathF.Round(len / 0.22f));
+            for (var i = 0; i < 3; i++)
+            {
+                Vector3 c = chords[i], d = chords[(i + 1) % 3];
+                for (var k = 0; k < bays; k++)
+                {
+                    float u0 = -len / 2 + len * k / bays, u1 = u0 + len / bays;
+                    Vector3 a = mid + ax * u0 + (k % 2 == 0 ? c : d), b = mid + ax * u1 + (k % 2 == 0 ? d : c);
+                    m.Cylinder((a + b) / 2, Vector3.Normalize(b - a), radius: 0.006f, length: (b - a).Length(), color,
+                               emissive: emissive, segments: 4);
+                }
+            }
+        }
+        else
+        {
+            m.Cylinder(V(t.XM, t.YM, z), V(MathF.Cos(r), MathF.Sin(r), 0), radius: 0.02f, length: (float)t.LengthM, color,
+                       emissive: emissive, segments: 10);
+        }
         var spread = MathF.Min(0.75f, 0.25f + z * 0.15f);  // a taller stand stands wider
         foreach (var f in t.StandFeet)
         {
             float px = (float)f.X, py = (float)f.Y;
-            m.Cylinder(V(px, py, (z - 0.02f) / 2), V(0, 0, 1), radius: 0.025f, length: z - 0.02f, color * 0.85f,
+            m.Cylinder(V(px, py, pole / 2), V(0, 0, 1), radius: 0.025f, length: pole, color * 0.85f,
                        emissive: emissive, segments: 8);
             var hub = V(px, py, MathF.Min(0.7f, z * 0.3f));
             // three legs out from the hub to the floor: a bridge's with one leg in along the bar (as a crew sets it,

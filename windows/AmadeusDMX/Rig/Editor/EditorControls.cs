@@ -41,7 +41,7 @@ public static class EditorUI
     {
         double Clamp(double v) => Math.Min(Math.Max(v, min()), Math.Max(min(), max()));
         string Text(double v) => unit == "°" ? $"{(int)Math.Round(v, MidpointRounding.AwayFromZero)}°"
-            : v.ToString("0.00", CultureInfo.InvariantCulture) + unit;
+            : Strings.Number(v, "0.00") + unit;
         var value = UI.Text(Text(get())).Secondary();
         value.TextAlignment = TextAlignment.Right;
         value.Width = 62;
@@ -52,7 +52,12 @@ public static class EditorUI
             var snapped = Math.Round(v / step, MidpointRounding.AwayFromZero) * step;
             if (Math.Abs(snapped - get()) > 1e-9) set(snapped);
         }, step).MinWidth(120);
-        var row = UI.HStack(8, UI.Text(title), UI.Spacer(), slider.Grow(), value);
+        // a drag of the thumb (or along the track) is one undo step, not one per tick
+        slider.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => editor.BeginGesture()), true);
+        slider.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => editor.EndGesture()), true);
+        slider.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => editor.EndGesture()), true);
+        // no spacer: the slider takes all the room the label leaves, and a long label wraps rather than squeeze it under its MinWidth
+        var row = UI.HStack(8, UI.Text(title).Wrap(), slider.Grow(), value);
         return row.Bind(editor, Follow, _ =>
         {
             following = true;
@@ -132,7 +137,7 @@ public static class EditorUI
     public static FrameworkElement Stepper(INotifyPropertyChanged model, Func<string> text, Action minus, Action plus, string? help = null)
     {
         var label = UI.Text(text());
-        var row = UI.HStack(4, label, UI.IconButton("minus", "Less", minus), UI.IconButton("plus", "More", plus)).Tooltip(help);
+        var row = UI.HStack(4, label, UI.IconButton("minus", L("Less"), minus), UI.IconButton("plus", L("More"), plus)).Tooltip(help);
         return row.BindAll(model, _ => label.Text = text());
     }
 
@@ -176,6 +181,9 @@ public static class EditorUI
     {
         "moving_head" => "light.overhead.right",
         "moving_bar" or "par_bar" => "light.strip.2",
+        "tube" => "capsule.portrait",   // an LED tube (FixtureDefinition.Look)
+        "multi" => "rectangle.split.3x1",   // several lights on a bar: a GigBAR (FixtureDefinition.IconLook)
+        "effect" => "circle.hexagongrid",
         "laser" => Symbol("rays"),
         "strobe" => Symbol("bolt"),
         "blinder" => "light.panel",
@@ -187,7 +195,7 @@ public static class EditorUI
     public static async Task Alert(XamlRoot? root, string title, string message)
     {
         if (root is null) return;
-        await new ContentDialog { XamlRoot = root, Title = title, Content = UI.Text(message).Wrap(), CloseButtonText = "OK" }.ShowAsync();
+        await new ContentDialog { XamlRoot = root, Title = title, Content = UI.Text(message).Wrap(), CloseButtonText = L("OK") }.ShowAsync();
     }
 
     /// A question with one action (SwiftUI's confirmationDialog): true if it was chosen.
@@ -196,7 +204,7 @@ public static class EditorUI
         if (root is null) return false;
         var d = new ContentDialog
         {
-            XamlRoot = root, Title = title, Content = UI.Text(message).Wrap(), PrimaryButtonText = action, CloseButtonText = "Cancel",
+            XamlRoot = root, Title = title, Content = UI.Text(message).Wrap(), PrimaryButtonText = action, CloseButtonText = L("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         return await d.ShowAsync() == ContentDialogResult.Primary;

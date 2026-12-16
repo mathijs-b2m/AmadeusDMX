@@ -22,6 +22,8 @@ public sealed class AppModel : Observable
     /// Updates (NetSparkle; a release build only: App.cs gives it its updater).
     public Updates Updates { get; }
     public LiveFeed Feed { get; } = new();
+    /// The LED wall's picture on a monitor (the HDMI into the LED processor), or in a window.
+    public WallOutputController WallOutput { get; } = new();
     public SetupAPI Api { get; } = new(8181);
     public LinkBrowser Djs { get; } = new();
 
@@ -50,12 +52,15 @@ public sealed class AppModel : Observable
     void Derived() => Changed(nameof(ShowLabel), nameof(Combinations), nameof(CurrentSet), nameof(CurrentRig), nameof(Mounted), nameof(DmxSetName));
 
     /// The set on the rig, in words: "showcase on club".
-    public string ShowLabel => SelectedSet.Length == 0 ? "No Set" : $"{SelectedSet} on {SelectedRig}";
+    public string ShowLabel => SelectedSet.Length == 0 ? L("No Set") : L("{0} on {1}", SelectedSet, SelectedRig);
 
     /// Sheets: a new rig (from a template), and "mount the set on this rig?" when it isn't yet.
     bool _showNewRig;
     public bool ShowNewRig { get => _showNewRig; set => Set(ref _showNewRig, value); }
     /// Import from Documents… (a set and a rig built from a venue's files).
+    /// The Sets page opens Add Fixtures (a set just made without fixtures).
+    bool _openAddFixtures;
+    public bool OpenAddFixtures { get => _openAddFixtures; set => Set(ref _openAddFixtures, value); }
     bool _showImport;
     public bool ShowImport { get => _showImport; set => Set(ref _showImport, value); }
     /// Fixtures to select in the rig editor once it opens (a line of the import's report).
@@ -125,7 +130,7 @@ public sealed class AppModel : Observable
     public readonly record struct Combination(string Rig, string Set)
     {
         public string Id => $"{Set}@{Rig}";
-        public string Label => $"{Set} on {Rig}";
+        public string Label => L("{0} on {1}", Set, Rig);
     }
 
     /// Every set placed on a rig (with or without fixtures mounted yet).
@@ -141,6 +146,38 @@ public sealed class AppModel : Observable
 
     /// The sets placed on a rig.
     public IReadOnlyList<string> SetsOn(string rig) => Combinations.Where(c => c.Rig == rig).Select(c => c.Set).ToList();
+
+    /// <summary>The rig the set being edited hangs on: the show's rig when it is placed there, else the first rig it
+    /// is placed on (else the show's). A light test, check or calibration must use it: on a rig where the set isn't
+    /// placed its fixtures don't take part, so they can't be found.</summary>
+    public string EditingSetRig =>
+        SetsOn(SelectedRig).Contains(EditingSet) ? SelectedRig
+            : Combinations.FirstOrDefault(x => x.Set == EditingSet).Rig is { Length: > 0 } r ? r : SelectedRig;
+
+    /// The set on the rig the page in front edits, when it isn't the show's own choice: what Start plays. The Rigs
+    /// page: its rig with the set shown on it; the Sets page: its set on the show's rig when it hangs there, else on
+    /// the first rig it is placed on. Null elsewhere, or when it is the show's choice already.
+    public Combination? EditedShow
+    {
+        get
+        {
+            Combination? c = Section switch
+            {
+                Section.Rig when EditingRig.Length > 0 && EditingRigSet.Length > 0 => new Combination(EditingRig, EditingRigSet),
+                Section.Set when EditingSet.Length > 0 =>
+                    (SetsOn(SelectedRig).Contains(EditingSet) ? SelectedRig : Combinations.FirstOrDefault(x => x.Set == EditingSet).Rig) is { } rig
+                        ? new Combination(rig, EditingSet) : null,
+                _ => null,
+            };
+            return c is { } e && (e.Rig != SelectedRig || e.Set != SelectedSet) ? e : null;
+        }
+    }
+
+    /// Start plays what is being edited: it becomes the show's choice.
+    public void TakeEdited()
+    {
+        if (EditedShow is { } c) ChooseShow(c);
+    }
 
     /// The show runs this combination.
     public void ChooseShow(Combination c)
@@ -177,11 +214,13 @@ public sealed class AppModel : Observable
         {
             if (!Set(ref _mode, value)) return;
             Defaults.Standard.Set("showMode", value.RawValue());
-            Feed.Lite = !value.Renders3D();
+            UpdateFeedLite();
             Changed(nameof(SendArtNet));
         }
     }
     public bool SendArtNet => Mode.SendsDMX();
+    /// Status frames only while nothing draws the show (Perform mode, no LED wall output): the wall needs full frames.
+    void UpdateFeedLite() => Feed.Lite = !Mode.Renders3D() && !WallOutput.Settings.On;
     /// A mode change that needs the running show restarted, waiting for the operator's OK.
     ShowMode? _pendingMode;
     public ShowMode? PendingMode { get => _pendingMode; set => Set(ref _pendingMode, value); }
@@ -189,6 +228,10 @@ public sealed class AppModel : Observable
     string? _remoteCode;
     bool _showInspector = true;
     public bool ShowInspector { get => _showInspector; set => Set(ref _showInspector, value); }
+    bool _cleanStage;
+    /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
+    /// Show Cam filming. View › Clean Stage (Ctrl+Shift+C) or Escape to leave it.
+    public bool CleanStage { get => _cleanStage; set => Set(ref _cleanStage, value); }
 
     /// The brightness limiter (Workspace.LimiterLevel): a ceiling on every light while testing and setting up.
     /// 1 is off. The app starts at 100 %: a limiter left on from the afternoon's setup never dims the night's show.
@@ -259,12 +302,28 @@ public sealed class AppModel : Observable
     public bool ShowZones { get => _showZones; set => Set(ref _showZones, value); }
     string? _playingFile;
     public string? PlayingFile { get => _playingFile; private set { if (Set(ref _playingFile, value)) ShowChanged(); } }
-    bool _playingLightshow;
-    /// The track that plays is played as a Lightshow (a show piece that builds up; a live show switches it in the
-    /// night card).
-    public bool PlayingLightshow { get => _playingLightshow; private set => Set(ref _playingLightshow, value); }
+    PlayProgram _playingAs;
+    /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
+    /// ahead of time; a live show switches it in the night card).
+    public PlayProgram PlayingAs { get => _playingAs; private set => Set(ref _playingAs, value); }
+    string? _timecodeLine;
+    /// The engine's last word on the timecode show of the track that plays: the step it is writing, or that it was
+    /// written and saved, or played from the saved one (null: none yet).
+    public string? TimecodeLine { get => _timecodeLine; private set { if (Set(ref _timecodeLine, value)) Changed(nameof(TimecodeNote)); } }
+    /// …said for the now-playing card.
+    public string? TimecodeNote => PlayingAs != PlayProgram.Timecode || TimecodeLine is not { } line ? null
+        : System.Text.RegularExpressions.Regex.Match(line, @"\(\d/\d\): .*") is { Success: true } m
+            ? L("Writing the timecode show for this set and rig {0}…", m.Value)
+        : line.Contains("written and saved") ? L("Written and saved for this set and rig: it plays from the saved show next time")
+        : line.Contains("playing the saved show") ? L("Playing the saved show, written earlier for this set and rig")
+        : null;
     bool _setupReady;
     public bool SetupReady { get => _setupReady; private set => Set(ref _setupReady, value); }
+    string? _aiKeyChecked;
+    /// What the setup service found out about the key in use (it holds the current key), see AiKeyWarning.
+    public string? AiKeyChecked { get => _aiKeyChecked; private set => Set(ref _aiKeyChecked, value); }
+    /// OpenAI refuses the key: the warning. The running show has the last word, it may hold an older key.
+    public string? AiKeyWarning => Feed.AiKey ?? AiKeyChecked;
 
     (string Key, StageInput Input)? _previewCache;
     readonly SynchronizationContext? _ui = SynchronizationContext.Current;
@@ -278,6 +337,10 @@ public sealed class AppModel : Observable
     public AppModel(IUpdater? updater = null)
     {
         Updates = new Updates(updater) { IsBusy = () => EngineRunning };
+        Engine.OnLine = line =>
+        {
+            if (line.Contains("timecode show")) TimecodeLine = line.Trim();
+        };
         var d = Defaults.Standard;
         // the show's state follows the engine and the feed
         Engine.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(EngineProcess.State) or nameof(EngineProcess.IsRunning)) ShowChanged(); };
@@ -289,7 +352,14 @@ public sealed class AppModel : Observable
         EngineProcess.StopLeftover("setup");
         Workspace = Workspace.Locate(d.String("engineRoot"));
         Mode = ShowModes.Parse(d.String("showMode")) ?? (d.BoolIfSet("sendArtNet") == false ? ShowMode.Visualise : ShowMode.Both);
-        Feed.Lite = !Mode.Renders3D();
+        // the LED wall output reads the show on its own thread: LatestFrame is safe there, the hello a reference
+        WallOutput.Source = () =>
+        {
+            var hello = Feed.State == FeedState.Connected ? Feed.Hello : null;
+            return (hello, Feed.LatestFullFrame, (DateTime.UtcNow - Feed.LatestFrameArrival).TotalSeconds < 0.6);
+        };
+        WallOutput.OnToggle = _ => UpdateFeedLite();
+        UpdateFeedLite();
         ReloadSets();
         if (SectionExtensions.Parse(d.String("section")) is { } s) Section = s;  // -section rig
         if (d.String("editSet") is { } editSet && SetsOn(EditingRig).Contains(editSet))
@@ -298,11 +368,11 @@ public sealed class AppModel : Observable
             Later(() => StartLive());
         else if (d.String("startDJ") is { } dj && d.String("djCode") is { } code)  // -startDJ NAME -djCode 1234
             Later(() => StartLive(dj, code));
-        if (d.String("play") is { } file)  // -play FILE [-playFrom SECONDS] [-lightshow YES]: start with a track
+        if (d.String("play") is { } file)  // -play FILE [-playFrom SECONDS] [-timecode YES] (-lightshow YES: the timecode show, which replaced it)
         {
             var from = d.Double("playFrom");
-            var lightshow = d.Bool("lightshow");
-            Later(() => Play(file, from, lightshow));
+            var program = d.Bool("timecode") || d.Bool("lightshow") ? PlayProgram.Timecode : PlayProgram.Looks;
+            Later(() => Play(file, from, program));
         }
         Feed.Start();
         Later(() => EditorSelfTest.RunIfRequested(this));  // -editorSelfTest SET (development; it saves into the set and rig SET)
@@ -310,6 +380,8 @@ public sealed class AppModel : Observable
         WatchLimiter();
         WatchConfig();
         _ = RefreshClaudeDesktop();
+        // with a key the setup service asks OpenAI about it now: an expired key is news before the show, not during it
+        if (KeySource.Current(Keychain.OpenAIKey, Workspace).Where != KeySource.Kind.None) _ = EnsureSetupService();
     }
 
     public bool NeedsSetup => Workspace is null;
@@ -436,11 +508,11 @@ public sealed class AppModel : Observable
     public string DjName => RemoteDJ ?? LiveSource?.App ?? "VirtualDJ";
 
     /// What to do while the show waits for the DJ software.
-    public string DjWaiting => RemoteDJ is { } r ? $"Waiting for {r}…"
-        : LiveSource?.Waiting ?? "Load a track in VirtualDJ with AmadeusLink as master effect.";
+    public string DjWaiting => RemoteDJ is { } r ? L("Waiting for {0}…", r)
+        : LiveSource?.Waiting ?? L("Load a track in VirtualDJ with AmadeusLink as master effect.");
 
     /// The show's state for people: "Waiting for djay Pro" rather than a fixed name.
-    public string ShowTitle => ShowState.Kind == ShowStateKind.WaitingForDJ ? $"Waiting for {DjName}" : ShowState.Title;
+    public string ShowTitle => ShowState.Kind == ShowStateKind.WaitingForDJ ? L("Waiting for {0}", DjName) : ShowState.Title;
 
     /// The DJ software Start (Ctrl+R) follows: the last one chosen in the Start menu.
     public string NextSourceName => Workspace?.DJSource(Defaults.Standard.String("djSource") ?? "vdj")?.App ?? "VirtualDJ";
@@ -481,18 +553,20 @@ public sealed class AppModel : Observable
         Engine.Start(ws, args, EngineEnvironment, readyWhen: "Live mode", keepAwake: true);
     }
 
-    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `lightshow`: as a Lightshow
-    /// (null: as the track before).
-    public void Play(string file, double from = 0, bool? lightshow = null)
+    /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `program`: as a timecode
+    /// show or not (null: as the track before). A timecode show is written first if there is none for this set
+    /// and rig yet (the engine says "Visualiser" once it is).
+    public void Play(string file, double from = 0, PlayProgram? program = null)
     {
         if (Workspace is not { } ws || SelectedSet.Length == 0) return;
         Section = Section.Show;  // starting a show: watch it
         PlayingFile = file;
-        if (lightshow is { } ls) PlayingLightshow = ls;
+        if (program is { } p) PlayingAs = p;
+        TimecodeLine = null;
         WatchFirewall(null);
         _runningWithDMX = SendArtNet;
         var args = new List<string> { "play", file, "--set", SelectedSet, "--rig", SelectedRig };
-        if (PlayingLightshow) args.AddRange(["--director", "lightshow"]);
+        if (PlayingAs.Director() is { } director) args.AddRange(["--director", director]);
         if (SendArtNet) args.Add("--artnet");
         if (from > 0) args.AddRange(["--start", ((int)from).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         if (Defaults.Standard.Bool("muted")) args.Add("--mute");  // -muted YES (testing)
@@ -501,11 +575,11 @@ public sealed class AppModel : Observable
 
     public void StopShow() => Engine.Stop();
 
-    /// The Lightshow on or off for the track that plays: it starts again where it was.
-    public void SetPlayLightshow(bool on)
+    /// The track that plays as a timecode show or the show of looks: it starts again where it was.
+    public void SetPlayProgram(PlayProgram program)
     {
-        if (PlayingFile is null || !EngineRunning || on == PlayingLightshow) return;
-        PlayingLightshow = on;
+        if (PlayingFile is null || !EngineRunning || program == PlayingAs) return;
+        PlayingAs = program;
         JumpTo(Feed.Time);
     }
 
@@ -554,15 +628,22 @@ public sealed class AppModel : Observable
 
     public async Task<bool> EnsureSetupService()
     {
-        if (await Api.IsUp()) { SetupReady = true; return true; }
+        if (await Api.IsUp()) { SetupUp(); return true; }
         if (Workspace is not { } ws) return false;
         if (!Setup.IsRunning) Setup.Start(ws, ["setup", "--port", "8181"], EngineEnvironment, readyWhen: "Fixture setup");
         for (var i = 0; i < 60; i++)
         {
-            if (await Api.IsUp()) { SetupReady = true; return true; }
+            if (await Api.IsUp()) { SetupUp(); return true; }
             await Task.Delay(250);
         }
         return false;
+    }
+
+    async void SetupUp()
+    {
+        SetupReady = true;
+        try { AiKeyChecked = await Api.AiKeyProblem(); }  // (the service asks OpenAI once, not for every call)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SetupAPIException) { }
     }
 
     /// Start the setup service again (e.g. with a new OpenAI key or Ollama address), when it runs.
@@ -589,8 +670,8 @@ public sealed class AppModel : Observable
         if (Feed.Hello is { } h && Feed.State == FeedState.Connected)
             return new StageInput
             {
-                Key = $"show:{h.Stage.WidthM}:{h.Screen}:{AmadeusDMX.StageInput.Layout(h.Fixtures, h.Trusses)}", Fixtures = h.Fixtures,
-                Stage = h.Stage, Screen = h.Screen, Hello = h, Trusses = h.Trusses, Zones = ShowZones ? h.Zones : [],
+                Key = $"show:{h.Stage.WidthM}:{h.Screen}:{h.ScreenAspect.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{AmadeusDMX.StageInput.Layout(h.Fixtures, h.Trusses)}", Fixtures = h.Fixtures,
+                Stage = h.Stage, Screen = h.Screen, ScreenAspect = h.ScreenAspect, Hello = h, Trusses = h.Trusses, Zones = ShowZones ? h.Zones : [],
             };
         return Preview(SelectedRig, SelectedSet);
     }
@@ -603,10 +684,23 @@ public sealed class AppModel : Observable
         if (Workspace?.Preview(rig, set) is not { } p) return null;
         var input = new StageInput
         {
-            Key = $"preview:{key}:{AmadeusDMX.StageInput.Layout(p.Fixtures, p.Trusses)}", Fixtures = p.Fixtures, Stage = p.Stage,
-            Screen = p.Screen, Trusses = p.Trusses,
+            Key = $"preview:{key}:{p.ScreenAspect.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{AmadeusDMX.StageInput.Layout(p.Fixtures, p.Trusses)}",
+            Fixtures = p.Fixtures, Stage = p.Stage, Screen = p.Screen, ScreenAspect = p.ScreenAspect, Trusses = p.Trusses,
         };
         _previewCache = (key, input);
         return input;
     }
+}
+
+/// How a track on its own is played (Start › Play a Track…).
+public enum PlayProgram { Looks, Timecode }
+
+public static class PlayPrograms
+{
+    /// The engine's director for it (null: the set's own).
+    public static string? Director(this PlayProgram p) => p switch
+    {
+        PlayProgram.Timecode => "timecode",
+        _ => null,
+    };
 }

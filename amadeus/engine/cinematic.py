@@ -4,7 +4,7 @@ Every hit the analysis found (amadeus/audio/hits.py) is played at its exact time
 
 - **the orchestra**: fixtures of one kind form a **section** (the four Sharpys, the pixel bars on the floor,
   the two washes…; a big uniform rig is split by where its fixtures hang). Each section is suited to some
-  parts: beams to the stabs and cymbals, floor lights and blinders to the booms, pixel bars to the ticks
+  parts: beams to the stabs and cymbals, floor lights to the booms (not the blinders), pixel bars to the ticks
   and the melody, washes to a held pad;
 - **the score**: per phrase the program orchestrates. Every voice of the music (booms, stabs, ticks…) gets
   a *lead* section and, when the music is big enough, an *answer* section, and the parts move to other
@@ -35,7 +35,7 @@ Every hit the analysis found (amadeus/audio/hits.py) is played at its exact time
 
 Colours come from the cinematic director's arc (amadeus/director/cinematic.py): ice when calm, warm when
 it swells, fire at the climax; an answer plays in the next colour of the palette. Flashes and strobes stay
-within the set's max_flash_hz.
+within the flash limit when it is on (else at most WHITE_HIT_HZ: a musical spacing, not a strobe).
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ import math
 
 import numpy as np
 
+from amadeus.dmx import flashlimit
 from amadeus.engine import motion
 from amadeus.engine.state import State
 from amadeus.library import fixtures as fxlib
@@ -53,6 +54,7 @@ VERSION = 4  # bump when the program changes what the heads do (their trajectori
 RETRIGGER_S = 0.33  # a fixture is not hit again within this (no flicker faster than ~3 Hz)
 PRE_IMPACT_S = 0.5  # heads move to their next picture this long before an impact, in the dark
 WHITE = (1.0, 1.0, 1.0)
+WHITE_HIT_HZ = 4.0  # the whole rig's white hits on impacts: at most this often (the flash limit, when lower)
 GRID_HZ = 100  # the slow layers (glow, room, melody) are sampled this often
 
 # played notes
@@ -189,12 +191,13 @@ class CinematicMixin:
         units (one fixture: its elements, left to right) and of segments (its pixels in a few blocks)."""
         by_fixture: dict[str, list[dict]] = {}
         for e in rig["elements"]:
-            if e["kind"] not in ("laser", "strobe"):
+            # (blinders: engine/blinders.py; wall uplighters: engine/uplights.py)
+            if e["kind"] not in ("laser", "strobe", "blinder") and not e.get("uplight"):
                 by_fixture.setdefault(e["fixture"], []).append(e)
         groups: dict[tuple, list[dict]] = {}
         for f in rig["fixtures"]:
             if f["id"] in by_fixture:
-                groups.setdefault((f["fixture"],), []).append(f)
+                groups.setdefault((fxlib.family(f),), []).append(f)
         split: list[list[dict]] = []
         for fs in groups.values():
             if len(fs) <= MAX_SECTION:
@@ -211,10 +214,10 @@ class CinematicMixin:
             cells = sorted([e for f in fs for e in by_fixture[f["id"]]], key=lambda e: e["x"])
             n_seg = min(MELODY_SEGMENTS, len(cells))
             segments = [[e["id"] for e in part] for part in np.array_split(np.array(cells, dtype=object), n_seg)]
-            phys = fxlib.get(fs[0]["fixture"]).get("physical", {})
+            phys = fxlib.get(fxlib.family(fs[0])).get("physical", {})
             kind = by_fixture[fs[0]["id"]][0]["kind"]
             sections.append({
-                "name": fs[0]["fixture"].split("/")[-1],
+                "name": fxlib.family(fs[0]).split("/")[-1],
                 "units": units,
                 "segments": segments,
                 "kind": kind,
@@ -230,7 +233,7 @@ class CinematicMixin:
         """How well a section suits a part of the score (higher is better)."""
         head, wash = s["kind"] == "head", s["kind"] == "head" and not s["beam"]
         score = {
-            "low": 3 * (s["kind"] == "blinder") + 2 * s["floor"] + (s["kind"] == "par") - 2 * s["beam"],
+            "low": 2 * s["floor"] + (s["kind"] == "par") - 2 * s["beam"],
             "mid": 2 * wash + s["pixel"] + s["floor"],
             "cymbal": 3 * s["beam"] + head,
             "tick": 2 * s["pixel"] - 3 * s["big"] + s["beam"],
@@ -310,7 +313,8 @@ class CinematicMixin:
                 opts.append(sorted({a, n - 1 - a}))
             return opts
         if gesture == "alternate":
-            return [[m for m in range(n) if m % 2 == (k + j) % 2] for j in range(2)]
+            place = [min(m, n - 1 - m) if n > 2 else m for m in range(n)]  # from the outside in: left and right alike
+            return [[m for m in range(n) if place[m] % 2 == (k + j) % 2] for j in range(2)]
         if gesture == "keys":  # the pitch picks the place: low in the centre, high out to the sides
             half = (n + 1) // 2
             j = int(round(pitch * (half - 1)))
@@ -347,7 +351,7 @@ class CinematicMixin:
                 events.setdefault(eid, []).append((t, lv, hold, fade, colour, False))
 
         motif = {r: [-1e9, -1, 0] for r in ROLES}  # per voice: last hit, motif number, step in the motif
-        max_hz = float(self.rig["safety"].get("max_flash_hz", 4.0))
+        max_hz = flashlimit.limit(self.rig["safety"]) or WHITE_HIT_HZ
         last_flash = -1e9
         self.cine_played = []  # (time, level) of every hit the show played: how busy it is
         everything = [i for s in self.cine_sections for u in s["units"] for i in u]
@@ -531,7 +535,8 @@ class CinematicMixin:
     def _cinematic_scene(self, t: float) -> dict[str, State]:
         i, d = self.decision_at(t)
         cols = self._colours(d)
-        score = self.cine_score[min(i, len(self.cine_score) - 1)]
+        score = self._score_at(t, i)
+        floor = self._floor_now(score)
         before_impact = len(self.cine_moves) and self._pre_move(t)
         room = self._at(self.cine_room, t)
         glow = self._at(self.cine_lowglow, t)
@@ -556,7 +561,7 @@ class CinematicMixin:
             power = self.cine_power.get(eid, 0.0)
             duck = 1 - self.duck_depth * power * room  # the powerful lights step down for the small ones' accents
             dim, col = 0.0, cols[0]
-            if eid in self.cine_floor and glow > 0:  # the lows glow on the floor
+            if eid in floor and glow > 0:  # the lows glow on the floor
                 dim = glow * duck
             if eid in layer:
                 v, c = layer[eid]
@@ -584,6 +589,12 @@ class CinematicMixin:
                 s.fx, s.lcolor, s.size, s.phase = ("fan" if s.dimmer > 0.05 else "off"), "base", 0.8, -1.0
             out[eid] = s
         return out
+
+    def _score_at(self, t: float, i: int) -> dict:
+        return self.cine_score[min(i, len(self.cine_score) - 1)]
+
+    def _floor_now(self, score: dict) -> set:
+        return self.cine_floor
 
     def _pre_move(self, t: float) -> bool:
         q = bisect.bisect_right(self.cine_moves, t)
