@@ -547,6 +547,20 @@ public struct SetupAPI: Sendable {
         return try await post("api/test-light", body)
     }
 
+    /// The test bench: what every fixture of a layout can do on it (nothing is lit).
+    public func benchFixtures(layout: [String: Any]) async throws -> [BenchFixture] {
+        struct R: Decodable { var lights: [BenchFixture] }
+        let r: R = try await post("api/bench", ["rig": layout, "describe": true])
+        return r.lights
+    }
+
+    /// The test bench: these lights at once, each as it is set, every other one of the layout dark; none: all dark.
+    /// They go dark by themselves after the reply's `seconds` without another call. `preview`: only what each light
+    /// would get. `strike`: the lights whose lamps get their lamp on for a few seconds.
+    public func bench(layout: [String: Any], lights: [BenchOrder], strike: [String] = [], preview: Bool = false) async throws -> BenchReply {
+        try await post("api/bench", ["rig": layout, "lights": lights.map(\.body), "strike": strike, "preview": preview])
+    }
+
     /// Light one fixture of a layout (an editor's, saved or not); `point`: a moving head points its beam the way the
     /// check after hanging says.
     public func testLight(fixture: String, on: Bool, layout: [String: Any], point: Bool) async throws -> LightTest {

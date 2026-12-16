@@ -13,6 +13,9 @@ POST /api/test-light         {"fixture": id, "rig": {...}, "on": bool}: keep tha
                              "raw": [v, …] sends those values to its channels instead (the DMX mapper);
                              "point": true / "front" aims a head (check after hanging, calibration); "cells": true
                              lights a bar's cells red, green, blue, white along it ("order" says which end is red)
+POST /api/bench              {"rig": {...}, "lights": [{"fixture", "look", "on", "hand"}, …], "strike": [id, …]}: the
+                             test bench: several lights at once, each as it is set (rig/bench.py); "describe": true
+                             lights nothing and says what every fixture can do
 GET  /api/fixture/map?key=…&mode=…   a mode channel by channel, with the library's names and ranges (DMX mapper)
 POST /api/fixture/map        {"key", "mode", "kind", "channels": [{"role", "cell", "value"}]}: save a hand mapping
                              ("wheel": colour wheel slots, "ring": a ring colour channel's, "checked": true from

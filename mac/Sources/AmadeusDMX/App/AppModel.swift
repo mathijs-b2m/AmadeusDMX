@@ -35,9 +35,17 @@ final class AppModel {
     var selectedRig: String = "" { didSet { if selectedRig != oldValue { selectionChanged() } } }
     /// The DMX Output page: it outlives the page, so what you haven't saved is still there when you come back.
     let dmx = DMXModel()
+    /// The Test Bench page: its lights and how you set them are still there when you come back.
+    let bench = BenchModel()
     /// The set the DMX Output page shows, when you chose one there or came from the Sets page ("": the show's set).
     var dmxSet = ""
     var dmxSetName: String { sets.contains { $0.name == dmxSet } ? dmxSet : selectedSet }
+    /// The set whose lights are on the bench ("": the one the Sets page shows).
+    var benchSet = ""
+    var benchSetName: String {
+        for n in [benchSet, editingSet] where sets.contains(where: { $0.name == n }) { return n }
+        return selectedSet
+    }
     /// The set on the rig, in words: "showcase on club".
     var showLabel: String { selectedSet.isEmpty ? "No Set" : "\(selectedSet) on \(selectedRig)" }
     /// Sheets: a new rig (from a template), and "mount the set on this rig?" when it isn't yet.
