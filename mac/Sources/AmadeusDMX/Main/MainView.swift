@@ -24,6 +24,7 @@ struct MainView: View {
                         switch model.section {
                         case .show: ShowView(stage: stage)
                         case .dmx: DMXPage()
+                        case .bench: BenchPage()
                         case .rig: RigView()
                         case .set: SetView()
                         case .engine: EngineView()
@@ -76,6 +77,8 @@ struct MainView: View {
             return r.map { $0.summary + (model.editingRigSet.isEmpty ? "" : " · \(model.editingRigSet) on it") } ?? ""
         case .dmx:
             return "set “\(model.dmxSetName)”"
+        case .bench:
+            return "set “\(model.benchSetName)”"
         case .engine, .settings:
             return ""
         case .show:

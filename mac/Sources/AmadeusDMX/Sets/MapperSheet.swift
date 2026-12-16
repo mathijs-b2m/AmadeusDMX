@@ -629,14 +629,10 @@ private struct ChannelRow: View {
                 Color.clear.frame(width: 110, height: 1)
             }
 
-            Slider(value: Binding(get: { Double(channel.value) }, set: { channel.value = Int($0.rounded()); changed() }), in: 0...255)
-                .frame(minWidth: 120)
+            Fader(value: Binding(get: { Double(channel.value) }, set: { channel.value = Int($0.rounded()); changed() }),
+                  tint: channel.role == "hold" ? .accentColor : .secondary)
+                .frame(minWidth: 200)
                 .help(channel.role == "hold" ? "The value it is held at" : "A value to try on the lights (the show plays this channel)")
-            TextField("", value: Binding(get: { channel.value }, set: { channel.value = min(max($0, 0), 255); changed() }),
-                      format: .number)
-                .frame(width: 44)
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(channel.role == "hold" ? .primary : .secondary)
         }
         .padding(.vertical, 2)
     }

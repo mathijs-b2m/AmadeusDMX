@@ -430,7 +430,7 @@ def _identify(rig: dict, fixture_id: str, seconds: float = 2.0):
 # switched off, or for TEST_SECONDS at most.
 TEST_SECONDS = 60.0
 _test_lock = threading.Lock()
-_test: dict = {"rig": None, "lit": {}, "raw": {}, "aim": {}, "cells": {}, "thread": None}
+_test: dict = {"rig": None, "lit": {}, "raw": {}, "aim": {}, "cells": {}, "strike": {}, "thread": None}
 
 
 def test_light(req):
@@ -536,6 +536,48 @@ def test_light(req):
     }
 
 
+def bench_lights(req):
+    """{"rig": {...}, "lights": [{"fixture": id, "look": {...}, "on": bool, "hand": [[channel, value, played], …]}, …],
+    "strike": [id, …]}: the test bench (rig/bench.py): these lights, all at once, each as it is set, every other light
+    dark; none: the bench goes dark. "strike" gives those lights' lamps their lamp on for a few seconds. They go dark
+    by themselves after "seconds" without another call (the app calls again while the page is open). Says what each
+    light gets. With "preview": true only that, nothing is lit; with "describe": true what every fixture
+    of the set can do on the bench."""
+    from amadeus.dmx import lamps
+    from amadeus.rig import bench
+    from amadeus.rig.loader import load_rig_dict
+
+    body = req.body()
+    rig = load_rig_dict(body["rig"], keep_unplaced=True, parts=False)
+    fixtures = {f["id"]: f for f in rig["fixtures"]}
+    if body.get("describe"):
+        return {"lights": [bench.describe(f) for f in rig["fixtures"]]}
+    lights, out = list(body.get("lights") or []), []
+    if len(lights) > bench.MAX_LIGHTS:
+        return {"error": f"The bench holds {bench.MAX_LIGHTS} lights at most"}, 400
+    for light in lights:
+        fx = fixtures.get(light.get("fixture"))
+        if fx is None:
+            return {"error": f"The set has no fixture called {light.get('fixture')}"}, 400
+        if why := bench.refusal(fx):
+            return {"error": why}, 400
+        out.append({"fixture": fx["id"], **bench.values(fx, light)})
+    if body.get("preview"):
+        return {"lights": out, "seconds": 0}
+    now = time.monotonic()
+    with _test_lock:
+        _test["rig"] = rig
+        _test["lit"] = {v["fixture"]: now + TEST_SECONDS for v in out}
+        _test["raw"] = {v["fixture"]: (v["values"], set()) for v in out}
+        _test["aim"], _test["cells"] = {}, {}
+        strike = {fid: now + lamps.STRIKE_S for fid in body.get("strike") or [] if fid in _test["lit"]}
+        _test["strike"] = {fid: t for fid, t in _test["strike"].items() if fid in _test["lit"]} | strike
+        if _test["lit"] and not (_test["thread"] and _test["thread"].is_alive()):
+            _test["thread"] = threading.Thread(target=_test_loop, daemon=True)
+            _test["thread"].start()
+    return {"lights": out, "seconds": TEST_SECONDS}
+
+
 SWEEP_HOLD_S, SWEEP_MOVE_S = 1.5, 2.0  # the pan test: held straight out, turned, held there, turned back
 
 
@@ -558,12 +600,23 @@ def _aim_now(aim, now: float):
     return p0 + (p1 - p0) * k, t0 + (t1 - t0) * k
 
 
+def _wiring(rig: dict) -> str:
+    """Where a layout's DMX goes and what is patched: the same, and the light test's output stays open."""
+    from amadeus.dmx import outputs
+
+    keys = ("id", "fixture", "mode", "universe", "address")
+    return json.dumps(
+        [outputs._specs(rig), rig.get("artnet"), [[f.get(k) for k in keys] for f in rig["fixtures"]]], sort_keys=True
+    )
+
+
 def _test_loop():
+    from amadeus.dmx import lamps
     from amadeus.dmx.artnet import hold, release
     from amadeus.dmx.outputs import open_output
     from amadeus.engine.state import State
 
-    rig, sender = None, None
+    rig, sender, wiring = None, None, ""
     try:
         while True:
             with _test_lock:
@@ -572,7 +625,13 @@ def _test_loop():
                     if until < now:
                         del _test["lit"][fid]
                 lit, raw, aim, cells = set(_test["lit"]), dict(_test["raw"]), dict(_test["aim"]), dict(_test["cells"])
-                if _test["rig"] is not rig:
+                strike = {fid for fid, until in _test["strike"].items() if until > now}
+                # every call brings the layout again: only another patch or output opens it anew. Opening it for each
+                # value tried blacked the lights out at every step of a slider, and heads jumped home and back
+                if _test["rig"] is not rig and (new := _wiring(_test["rig"])) == wiring:
+                    rig = _test["rig"]
+                elif _test["rig"] is not rig:
+                    wiring = new
                     if sender:
                         sender.blackout(sorted({f["universe"] for f in rig["fixtures"]}))
                         sender.close()
@@ -590,6 +649,11 @@ def _test_loop():
                     fxlib.test_light(buf, f, aim=_aim_now(aim.get(f["id"]), now), colors=cells.get(f["id"]))
                 else:  # dark, and heads where a blackout leaves them (DMX 0): they don't move on every test
                     fxlib.patch(buf, f, {e["id"]: State(pan=0.0, tilt=0.0) for e in fxlib.expand(f)})
+            if strike:
+                struck = {"fixtures": [f for f in rig["fixtures"] if f["id"] in strike]}
+                for u, vals in lamps.strike_values(struck).items():
+                    for i, v in vals.items():
+                        unis[u][i] = v
             sender.send(unis)
             time.sleep(0.025)
     finally:
@@ -792,6 +856,7 @@ POST = {
     "/api/discover": discover,
     "/api/identify": identify,
     "/api/test-light": test_light,
+    "/api/bench": bench_lights,
     "/api/log": page_log,
     "/api/devices": save_devices,
     "/api/fixture/rename": rename_fixture,

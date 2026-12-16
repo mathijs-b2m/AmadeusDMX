@@ -536,6 +536,17 @@ public sealed class SetupAPI
         return await Post("api/test-light", body, LightTest.From, ct: ct);
     }
 
+    /// The test bench: what every fixture of a layout can do on it (nothing is lit).
+    public Task<BenchFixture[]> BenchFixtures(IReadOnlyDictionary<string, JSONValue> layout, CancellationToken ct = default) =>
+        Post("api/bench", new { rig = layout, describe = true }, c => J.Req(c, "lights", J.ArrayOf(BenchFixture.From)), ct: ct);
+
+    /// The test bench: these lights at once, each as it is set, every other one of the layout dark; none: all dark.
+    /// `preview`: only what each light would get. `strike`: the lights whose lamps get their lamp on for a few seconds.
+    public Task<BenchSent[]> Bench(IReadOnlyDictionary<string, JSONValue> layout, IReadOnlyList<BenchOrder> lights,
+                                   IReadOnlyList<string>? strike = null, bool preview = false, CancellationToken ct = default) =>
+        Post("api/bench", new { rig = layout, lights = lights.Select(l => l.Body).ToArray(), strike = strike ?? [], preview },
+             c => J.Req(c, "lights", J.ArrayOf(BenchSent.From)), ct: ct);
+
     /// Light one fixture of a layout (an editor's, saved or not); `point`: a moving head points its beam the way the
     /// check after hanging says.
     public Task<LightTest> TestLight(string fixture, bool on, IReadOnlyDictionary<string, JSONValue> layout, bool point,
