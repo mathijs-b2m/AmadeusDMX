@@ -98,3 +98,19 @@ import simd
     let picked = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "running": true, "picked": true, "closed": ["warmup"]}"#).utf8))
     #expect(picked.isPicked && picked.closed == ["warmup"])
 }
+
+@Test func theShowPreferencesDecode() throws {
+    let base = #"{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2"#
+    #expect(try JSONDecoder().decode(ArcStatus.self, from: Data((base + "}").utf8)).prefs == nil)  // an older engine
+    let got = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "high"}]}"#).utf8))
+    #expect(got.prefs == [ShowPref(name: "sequencing", steps: ["low", "auto", "high"], value: "high")])
+}
+
+@Test func aReplanDecodes() throws {
+    let base = #"{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2"#
+    #expect(try JSONDecoder().decode(ArcStatus.self, from: Data((base + "}").utf8)).replan == nil)
+    let waiting = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "replan": {"state": "waiting", "in": 12.0}}"#).utf8))
+    #expect(waiting.replan == Replan(state: "waiting", inSeconds: 12))
+    let last = try JSONDecoder().decode(ArcStatus.self, from: Data((base + #", "replan": {"state": "waiting", "in": null}}"#).utf8))
+    #expect(last.replan == Replan(state: "waiting", inSeconds: nil))
+}

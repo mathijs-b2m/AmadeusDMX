@@ -59,7 +59,11 @@ struct NightCard: View {
             if let level = arc.level {
                 IntensityLevelRow(level: level, levels: arc.levels ?? 5, open: open, send: send)
             }
+            if let replan = arc.replan { ReplanLine(replan: replan) }
             if open {
+                if let prefs = arc.prefs, !prefs.isEmpty {
+                    PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
+                }
                 Divider()
                 if arc.lightshow != nil {
                     TimecodeRow(on: arc.lightshow ?? false, send: send)
@@ -326,6 +330,87 @@ private struct IntensityLevelRow: View {
             }
         }
         .help("How hard the show plays, whatever the knobs say: 2 is the show as designed, 1 a step gentler, 5 really intense (a lot of strobing, every look harder, the heads twice as fast, very fast waves now and then). Within the set's flash limit. Re-plans the tracks in a few seconds")
+    }
+}
+
+/// A change on its way to the lights: the tracks being planned again, then the playing track's new plan waiting
+/// for the next phrase (it takes over as the phrase starts: the phrase change is the transition).
+private struct ReplanLine: View {
+    var replan: Replan
+
+    private var text: String {
+        if replan.state != "waiting" { return "Re-planning the tracks…" }
+        guard let s = replan.inSeconds else { return "New plan starts with the next track" }
+        return s < 1 ? "New plan starts now" : "New plan starts with the next phrase, in \(Int(s.rounded())) s"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if replan.state == "waiting" {
+                Image(systemName: "clock").frame(width: 18)
+            } else {
+                ProgressView().controlSize(.mini).frame(width: 18)
+            }
+            Text(text).font(.caption).monospacedDigit()
+        }
+        .foregroundStyle(.secondary)
+        .help("A change you made (intensity, a knob, a preference) is planned into the tracks first, then the playing track takes it over as the next phrase starts, so the switch lands with the music")
+    }
+}
+
+/// The operator's show preferences (show/prefs.py): their taste for the whole night, a row of buttons each, Auto the
+/// show's own way. The arc still turns the night within them. Not in the Lightshow: it plays its plan as made.
+private struct PrefsRows: View {
+    var prefs: [ShowPref]
+    var lightshow: Bool
+    var send: ([String: Any]) -> Void
+
+    private static let titles = ["sequencing": "Sequencing"]
+    private static let icons = ["sequencing": "square.grid.3x3"]
+    private static let notes = [
+        "sequencing": [
+            "auto": "Now and then neighbouring lights take turns",
+            "boost": "Lots of lights taking turns, in smaller groups, faster",
+        ],
+    ]
+    private static let help = [
+        "sequencing": "How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("PREFERENCES").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                if prefs.contains(where: { $0.value != "auto" }) {
+                    Circle().fill(Color.accentColor).frame(width: 5, height: 5)
+                    Spacer()
+                    Button("Back to Auto") {
+                        send(["prefs": Dictionary(uniqueKeysWithValues: prefs.map { ($0.name, "auto") })])
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+            }
+            .padding(.top, 2)
+            ForEach(prefs) { p in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Image(systemName: Self.icons[p.name] ?? "slider.horizontal.3").frame(width: 18)
+                            .foregroundStyle(p.value == "auto" ? Color.secondary : Color.accentColor)
+                        Text(Self.titles[p.name] ?? p.name.capitalized).font(.callout.weight(.semibold))
+                            .frame(width: 86, alignment: .leading)
+                        Picker(Self.titles[p.name] ?? p.name, selection: Binding(
+                            get: { p.value }, set: { send(["prefs": [p.name: $0]]) }
+                        )) {
+                            ForEach(p.steps, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden()
+                    }
+                    Text(lightshow ? "Not in the Lightshow: it plays its own show" : Self.notes[p.name]?[p.value] ?? "")
+                        .font(.caption).foregroundStyle(.secondary).padding(.leading, 26)
+                }
+                .help(Self.help[p.name] ?? "")
+            }
+        }
     }
 }
 

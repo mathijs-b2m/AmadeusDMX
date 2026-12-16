@@ -434,11 +434,16 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var uncleJoe: Bool?
     /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
     public var uplighters: Int?
+    /// The operator's show preferences, in order (show/prefs.py; nil: an engine without them).
+    public var prefs: [ShowPref]?
+    /// The tracks being planned again after a change (a level, a knob, a preference), or the playing track's new
+    /// plan waiting for the next phrase (nil: nothing on its way).
+    public var replan: Replan?
 
     enum CodingKeys: String, CodingKey {
         case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
         case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
-        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters
+        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters, prefs, replan
     }
 
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }
@@ -449,6 +454,25 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var standingBy: Bool { running == false }
     /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
     public var isPicked: Bool { picked == true }
+}
+
+/// A change on its way to the lights (amadeus/show/live.py, replan_status): "planning" (the tracks planned again),
+/// or "waiting" (the playing track's new plan takes over as the next phrase starts, `inSeconds` from now; nil: in
+/// its last phrase, the next track brings it).
+public struct Replan: Decodable, Sendable, Equatable {
+    public var state: String
+    public var inSeconds: Double?
+
+    enum CodingKeys: String, CodingKey { case state, inSeconds = "in" }
+}
+
+/// One of the operator's show preferences (amadeus/show/prefs.py): its steps ("auto": the show's own way) and where
+/// it stands, for the whole night.
+public struct ShowPref: Decodable, Sendable, Equatable, Identifiable {
+    public var name: String
+    public var steps: [String]
+    public var value: String
+    public var id: String { name }
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.

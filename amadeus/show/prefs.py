@@ -1,0 +1,130 @@
+"""The operator's show preferences: their taste for the whole night, whatever the stage.
+
+The show arc (show/arc.py) says where the night is, the intensity level how hard it plays; the preferences say what
+the operator likes and doesn't. Each is a few steps with "auto" the show as it plays without them, and each reshapes
+the director's plan (`shape`: after the intensity level's push, before the arc's calming knobs, so a preference
+holds at every level and the arc still turns the night within it). They're remembered night after night.
+
+A new preference is one entry in PREFS: its steps and its plan step. The app's night card draws a row of buttons per
+preference from the feed (`snapshot`), in this order.
+
+- **Sequencing** (engine/sequence.py): how much of the music's rhythm runs through the lights as neighbours taking
+  turns. Auto: now and then one, in a groove or a build (at intensity levels 1 and 2 gentler: fewer, colours only,
+  a beat a step). Boost: every energetic phrase plays one, from a menu per
+  section (each section's next in turn, so the drops don't all look alike): more steps, smaller groups, faster
+  clocks, on more lines. (No "less": 2026-12-10 the user found a Low step made no sense; the show's own amount is
+  the least.)
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+AUTO = "auto"
+VOICED = ("dembow", "drums", "cumbia", "dubstep")  # (engine/looks.py TWO_VOICES: their own parts, no sequence)
+
+# Sequencing. Auto: one groove in AUTO_GROOVE_EVERY and every other build-up into a drop; their menus.
+AUTO_GROOVE_EVERY = 3
+# Auto at the intensity levels up to the show as designed (1, 2: 2026-12-10 the user found Auto too intense at 2):
+# one groove in four, colours turning a beat a group, build-ups climbing in colour: no lights going out.
+GENTLE_LEVEL = 2
+GENTLE_GROOVE_EVERY = 4
+GENTLE_MENU = {
+    "groove": ("2x2 colour 1/4 auto", "4x1 colour 1/4 auto"),
+    "buildup": ("4x1 colour build auto",),
+}
+AUTO_MENU = {
+    "groove": ("2x2 colour 1/4 auto", "4x1 colour 1/8 auto", "2x1 onoff 1/4 auto"),
+    "buildup": ("4x1 onoff build auto", "8x1 onoff build auto"),
+}
+BOOST_MENU = {
+    "drop": ("4x1 onoff 1/8 all", "8x1 onoff 1/16 pars", "2x2 onoff 1/4 all", "4x2 colour 1/8 all",
+             "6x1 onoff 1/16 all", "8x2 onoff 1/8 all"),
+    "chorus": ("4x2 colour 1/8 all", "2x1 onoff 1/4 all", "4x1 onoff 1/8 pars", "6x1 colour 1/8 all"),
+    "groove": ("2x2 colour 1/4 all", "4x1 onoff 1/8 auto", "8x1 colour 1/8 pars", "2x1 onoff 1/4 heads",
+               "4x2 onoff 1/8 all"),
+    "buildup": ("8x1 onoff build all", "4x2 onoff build all", "4x1 colour build pars"),
+    "verse": ("2x2 colour 1/4 pars", "4x1 colour 1/4 pars"),
+    "bridge": ("2x2 colour 1/4 pars",),
+}  # fmt: skip
+
+
+def _into_drop(plan: list, k: int) -> bool:
+    return k + 1 < len(plan) and plan[k + 1].section == "drop" and plan[k].section != "drop"
+
+
+def _free(d) -> bool:
+    """A phrase a sequence may play in: no genre's voices, no run of its own (the run is a sequence already)."""
+    return d.trigger not in VOICED and "run" not in (d.par_accent, d.head_light) and d.movement not in ("pour",)
+
+
+def sequencing(plan: list, step: str, level: int | None = None) -> list:
+    """The plan at a sequencing step (see the module's doc), at the operator's intensity level (None: as at 3)."""
+    gentle = step != "boost" and level is not None and level <= GENTLE_LEVEL
+    menu = BOOST_MENU if step == "boost" else GENTLE_MENU if gentle else AUTO_MENU
+    every = GENTLE_GROOVE_EVERY if gentle else AUTO_GROOVE_EVERY
+    out, turns = [], {}
+    for k, d in enumerate(plan):
+        sec = d.section
+        if d.sequence or not _free(d) or sec not in menu or (sec == "buildup" and not _into_drop(plan, k)):
+            out.append(d)
+            continue
+        n = turns[sec] = turns.get(sec, -1) + 1
+        if step != "boost":  # auto: a little
+            if sec == "groove" and n % every != 1 or sec == "buildup" and n % 2 or d.intensity < 1:
+                out.append(d)
+                continue
+            n //= every if sec == "groove" else 2
+        options = menu[sec]
+        out.append(replace(d, sequence=options[(n + d.phrase // 7) % len(options)]))
+    return out
+
+
+@dataclass(frozen=True)
+class Pref:
+    name: str
+    steps: tuple[str, ...]
+    plan: Callable[[list, str, int | None], list]
+
+
+PREFS = (Pref("sequencing", (AUTO, "boost"), sequencing),)
+RENAMED = {"sequencing": {"high": "boost"}}  # (steps saved under an earlier name)
+BY_NAME = {p.name: p for p in PREFS}
+DEFAULT = {p.name: AUTO for p in PREFS}
+
+
+def clean(d: dict | None) -> dict[str, str]:
+    """Known preferences at known steps, the rest at auto."""
+    d = {k: RENAMED.get(k, {}).get(v, v) for k, v in (d or {}).items()}
+    return {p.name: d[p.name] if d.get(p.name) in p.steps else AUTO for p in PREFS}
+
+
+def key(prefs: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    """The preferences as a part of the arc's plan shape (hashable, in PREFS's order)."""
+    c = clean(prefs)
+    return tuple((p.name, c[p.name]) for p in PREFS)
+
+
+def shape(plan: list, prefs, level: int | None = None) -> list:
+    """The plan at the preferences (a dict, or `key`'s tuple). Every preference's plan step runs, auto too: auto is
+    the show's own way (sequencing's auto plays a sequence now and then)."""
+    c = clean(dict(prefs))
+    for p in PREFS:
+        plan = p.plan(plan, c[p.name], level)
+    return plan
+
+
+def calm(seq: str) -> str:
+    """A sequence in the arc's calmest looks (the warm-up's): its colours turning a beat a group, no lights going
+    out (engine/sequence.py)."""
+    parts = seq.split()
+    if len(parts) < 3:
+        return seq
+    return " ".join([parts[0], "colour", "1/4", *parts[3:]])
+
+
+def snapshot(prefs: dict[str, str]) -> list[dict]:
+    """For the feed: every preference in order, its steps and where it stands."""
+    c = clean(prefs)
+    return [{"name": p.name, "steps": list(p.steps), "value": c[p.name]} for p in PREFS]

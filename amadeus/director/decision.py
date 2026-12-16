@@ -81,6 +81,9 @@ class Decision:
     # The operator's intensity level speeds the heads up (show/arc.py push_plan): their paths this many times as
     # fast as the intensity's own tempo (1: as designed). Beat-landed moves keep landing on a beat.
     pace: float = 1.0
+    # Sequencing (engine/sequence.py): neighbouring lights taking turns, "<steps>x<size> <mode> <clock> <lines>",
+    # e.g. "4x2 onoff 1/8 pars"; empty: none. Set by the show's sequencing preference (show/prefs.py).
+    sequence: str = ""
 
     def look(self) -> tuple:
         return tuple(getattr(self, n) for n in LAYER_NAMES)

@@ -55,6 +55,7 @@ from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 from amadeus.rig import geometry
 from amadeus.rig.groups import head_groups
+from amadeus.show import prefs as show_prefs
 
 FILE = "show-arc.json"
 DEFAULT_LENGTH_S = 4 * 3600.0
@@ -378,6 +379,7 @@ def calm_plan(plan: list, level: int, ambient: bool = False) -> list:
                 dynamics="steady" if d.dynamics == "impact" else d.dynamics,
                 grouping=CALM_GROUPING.get(d.grouping, d.grouping),
                 layer_split="none",  # (an accent layer plays the hits: on, off, on)
+                sequence=show_prefs.calm(d.sequence),  # (its colours turning, no lights going out)
                 intensity=min(d.intensity, 1),
                 brightness=bright,
             )
@@ -524,10 +526,13 @@ def push_plan(plan: list, level: int) -> list:
 
 def shape_plan(plan: list, shape: tuple) -> list:
     """The director's plan in the show arc's shape: (movement level, phrases a look is held, new look at drops,
-    the warm-up's ambient look, the operator's intensity level). The level pushes the director's plan first; the
-    knobs calm it after (a calm movement knob still calms a pushed plan)."""
+    the warm-up's ambient look, the operator's intensity level, the operator's preferences: show/prefs.py key).
+    The level pushes the director's plan first, the preferences follow; the knobs calm it after (a calm movement
+    knob still calms a pushed plan)."""
     level = shape[4] if len(shape) > 4 else PLAIN_LEVEL
     pushed = push_plan(plan, level)
+    if len(shape) > 5:  # the operator's preferences: after the level (they hold at every level), before the knobs
+        pushed = show_prefs.shape(pushed, shape[5], level)
     return hold_looks(calm_plan(pushed, shape[0], len(shape) > 3 and shape[3]), shape[1], shape[2])
 
 
@@ -567,6 +572,7 @@ class ShowArc:
         self.named = ""  # the DJ's named show (director/style.py, NAMED): every track lit in it ("": none)
         self.level = DEFAULT_LEVEL  # the operator's intensity level (LEVELS): how hard the show plays
         self.uncle_joe = False  # the uplighting never goes dark (engine/uplights.py; joe() here, whatever plays)
+        self.prefs = dict(show_prefs.DEFAULT)  # the operator's taste for the whole night (show/prefs.py)
         self.joe_colour: dict[str, tuple[float, float, float]] = {}  # each uplighter's last colour
         self.fast = self.slow = None  # heat, followed quickly and slowly
         self.bpm_fast = self.bpm_slow = None
@@ -875,15 +881,16 @@ class ShowArc:
         """How many phrases a look is held for (1: every phrase as directed)."""
         return HOLD_PHRASES[self._level("changes", CHANGE_LEVELS)] if self.enabled else 1
 
-    def plan_shape(self) -> tuple[int, int, bool, bool]:
+    def plan_shape(self) -> tuple:
         """What the plans are shaped to (show/tracks.py rebuilds a track's engine when it changes): the movement
         level, how many phrases a look is held, whether a drop still brings its own look (not for small drops),
-        and the warm-up's ambient look (in the warm-up while the heads are calm)."""
+        the warm-up's ambient look (in the warm-up while the heads are calm), the intensity level and the
+        preferences (not in the lightshow: it plays the plan as its director made it)."""
         if self.lightshow:  # the program plays the plan as its director made it
             return 2, 1, True, False, PLAIN_LEVEL
         move = self.movement_level()
         drops = self._level("drops", (DROPS_OWN_LOOK,)) == 1 if self.enabled else True
-        return move, self.hold(), drops, self.ambient(), self.level
+        return move, self.hold(), drops, self.ambient(), self.level, show_prefs.key(self.prefs)
 
     def ambient(self) -> bool:
         """The warm-up's ambient look (shape_plan): in the warm-up while the heads are calm. A rig without heads (a
@@ -1236,7 +1243,8 @@ class ShowArc:
         haze: {level: 0..1, seconds, every} (push the hazers, then keep the room that hazy: a burst every `every` s)
         | "auto" (back to the show), lightshow: bool (every track played as a show piece), named: a named show's key
         | "" (the DJ's fixed style for the set, or none), level: the operator's intensity level (LEVELS),
-        uncle_joe: bool (the uplighting never goes dark)."""
+        uncle_joe: bool (the uplighting never goes dark), prefs: {name: step} (the operator's preferences,
+        show/prefs.py)."""
         now = time.time() if now is None else now
         haze = msg.get("haze")
         if isinstance(haze, dict):
@@ -1283,6 +1291,12 @@ class ShowArc:
         if "uncle_joe" in msg:
             self.uncle_joe = bool(msg["uncle_joe"])
             print(f"  ☾ show arc: Uncle Joe {'on: the uplighting stays lit' if self.uncle_joe else 'off'}", flush=True)
+        if isinstance(msg.get("prefs"), dict):
+            was = self.prefs
+            self.prefs = show_prefs.clean({**self.prefs, **msg["prefs"]})
+            if self.prefs != was:
+                changed = ", ".join(f"{k} {v}" for k, v in self.prefs.items() if was.get(k) != v)
+                print(f"  ☾ show arc: preferences: {changed}", flush=True)
         if "level" in msg:
             try:
                 level = int(msg["level"])
@@ -1330,6 +1344,7 @@ class ShowArc:
             "levels": len(LEVELS),
             "uncle_joe": self.uncle_joe,
             "uplighters": len(self.uplighters),
+            "prefs": show_prefs.snapshot(self.prefs),
         }
 
     # ------------------------------------------------------------ remembered between engine starts
@@ -1354,6 +1369,7 @@ class ShowArc:
             "named": self.named,
             "level": self.level,
             "uncle_joe": self.uncle_joe,
+            "prefs": self.prefs,
             "revealed": sorted(getattr(self, "revealed", ())),
             "countdowns": self.countdowns,
             "heat": [self.fast, self.slow],
@@ -1379,6 +1395,7 @@ class ShowArc:
         self.locked = bool(d.get("locked", False))
         self.level = d.get("level") if d.get("level") in LEVELS else DEFAULT_LEVEL  # (the operator's: it stays)
         self.uncle_joe = bool(d.get("uncle_joe", False))  # (a safety setting: it stays, night after night)
+        self.prefs = show_prefs.clean(d.get("prefs"))  # (the operator's taste: it stays, night after night)
         recent = now - float(d.get("seen") or 0) <= NEW_NIGHT_AFTER_S
         if recent:
             self.seen = float(d["seen"])

@@ -49,6 +49,30 @@ public class ProtocolTests
         Assert.True(started.Running == true && !started.StandingBy && started.Remaining == 14340);
     }
 
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void TheShowPreferencesDecode()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Null(Arc(head + "}").Prefs);  // an older engine
+        var got = Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "high"}]}""");
+        Assert.Equal(new ShowPref { Name = "sequencing", Steps = ["low", "auto", "high"], Value = "high" }, Assert.Single(got.Prefs!));
+        Assert.Equal(got, Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "high"}]}"""));
+        Assert.NotEqual(got, Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "low"}]}"""));
+    }
+
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void AReplanDecodes()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Null(Arc(head + "}").Replan);
+        Assert.Equal(new Replan { State = "waiting", In = 12 }, Arc(head + """, "replan": {"state": "waiting", "in": 12.0}}""").Replan);
+        Assert.Equal(new Replan { State = "waiting", In = null }, Arc(head + """, "replan": {"state": "waiting", "in": null}}""").Replan);
+    }
+
     [Fact]
     public void OutdoorStageRoundTrips()
     {

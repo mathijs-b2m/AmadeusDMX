@@ -764,7 +764,7 @@ class LooksMixin:
             if eid in dark:
                 continue
             s = out[eid]
-            if solo:
+            if solo or eid in self.seq_played:  # (a sequence's light: the stabs over its turns, not instead)
                 if v > s.dimmer:
                     s.dimmer, (s.r, s.g, s.b) = v, col
             else:
@@ -1270,6 +1270,7 @@ class LooksMixin:
             st.fx_reverse = role["formation"] == "mirror" and role["side"] > 0  # mirrored heads turn opposite ways
             out[f["id"]] = st
 
+        self._sequence_states(d, t, out, cols)  # neighbours taking turns (engine/sequence.py); under the accents
         self._laser_states(d, t, out, env, acc_env, beat, phase, cols, base, accent, bar)
         self._blinder_states(d, t, out, acc_env)
         self._strobe_states(d, t, out, acc_env, base, accent)

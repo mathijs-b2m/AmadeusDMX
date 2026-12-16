@@ -36,6 +36,7 @@ from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_he
 from amadeus.engine.party_lasers import PartyLasersMixin
 from amadeus.engine.rings import RingsMixin
 from amadeus.engine.rolls import RollsMixin
+from amadeus.engine.sequence import SequenceMixin
 from amadeus.engine.state import State
 from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.timecode import TimecodeMixin
@@ -86,6 +87,7 @@ class Engine(
     TubesMixin,
     BarRowMixin,
     LeadMixin,
+    SequenceMixin,
     CapsMixin,
 ):
     def __init__(
@@ -255,6 +257,7 @@ class Engine(
         self._init_uplights(rig, fixtures)
         self._init_tubes(rig, fixtures)
         self._init_lead(rig)  # the rig's main character: the plan told around its heads (lead.py)
+        self._init_sequence(rig)  # lines of neighbours for the phrases' sequences (sequence.py)
         self._init_caps(rig)  # each group's ceiling, set by eye (rig/group_settings.py)
         self.program = program_of(analysis, plan)
         if self.program:
