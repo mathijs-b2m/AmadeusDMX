@@ -197,6 +197,8 @@ public sealed partial class MainWindow : Window
                     ? r.Summary + (m.EditingRigSet.Length == 0 ? "" : L(" · {0} on it", m.EditingRigSet)) : "";
             case Section.Dmx:
                 return L("set “{0}”", m.DmxSetName);
+            case Section.Bench:
+                return L("set “{0}”", m.BenchSetName);
             case Section.Engine or Section.Settings:
                 return "";
         }
@@ -217,6 +219,7 @@ public sealed partial class MainWindow : Window
             {
                 Section.Show => new ShowView(_model).Build(),
                 Section.Dmx => new DMXPage(_model).Build(),
+                Section.Bench => new BenchPage(_model).Build(),
                 Section.Rig => new RigView(_model).Build(),
                 Section.Set => new SetView(_model, this).Build(),
                 Section.Engine => new EngineView(_model).Build(),

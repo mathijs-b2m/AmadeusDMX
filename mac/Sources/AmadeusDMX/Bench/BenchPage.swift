@@ -35,8 +35,10 @@ struct BenchPage: View {
                     Button("Open the Set") { model.editingSet = model.benchSetName; model.section = .set }
                 }
             } else {
-                BenchTogether(bench: bench).padding(.horizontal, 16).padding(.vertical, 12)
-                Divider()
+                if bench.lights.contains(where: { $0.can.smoke == nil }) {
+                    BenchTogether(bench: bench).padding(.horizontal, 16).padding(.vertical, 12)
+                    Divider()
+                }
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(bench.lights) { BenchCard(bench: bench, light: $0) }
@@ -98,7 +100,7 @@ private struct BenchTogether: View {
     let bench: BenchModel
 
     var body: some View {
-        let cans = bench.lights.map(\.can)
+        let cans = bench.lights.map(\.can).filter { $0.smoke == nil }
         let lamps = cans.filter(\.lamp).map(\.fixture)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -130,17 +132,21 @@ private struct BenchCard: View {
                     Text("\(light.can.name) · \(light.can.patchText)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Toggle("Only", isOn: Binding(get: { bench.only == light.id }, set: { bench.only = $0 ? light.id : nil }))
+                if light.can.smoke == nil { Toggle("Only", isOn: Binding(get: { bench.only == light.id }, set: { bench.only = $0 ? light.id : nil }))
                     .toggleStyle(.button).controlSize(.small)
-                    .help("Only this light, the others dark: go back and forth to compare")
+                    .help("Only this light, the others dark: go back and forth to compare") }
                 Toggle("On", isOn: Binding(get: { light.on }, set: { on in bench.edit(light.id) { $0.on = on } }))
                     .toggleStyle(.switch).controlSize(.small).labelsHidden()
                     .help("This light on or off")
                 Button { bench.remove(light.id) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Take it off the bench")
             }
-            BenchControls(look: light.look, cans: [light.can], columns: 1) { change in
-                bench.edit(light.id) { change.apply(to: &$0.look) }
+            if let s = light.can.smoke {
+                smoke(s)
+            } else {
+                BenchControls(look: light.look, cans: [light.can], columns: 1) { change in
+                    bench.edit(light.id) { change.apply(to: &$0.look) }
+                }
             }
             Divider()
             HStack {
@@ -165,6 +171,21 @@ private struct BenchCard: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
         .opacity(light.on ? 1 : 0.6)
+    }
+
+    @ViewBuilder private func smoke(_ s: BenchFixture.Smoke) -> some View {
+        HStack(spacing: 8) {
+            Text(s.type == "haze" ? "Haze" : "Smoke").font(.callout).frame(width: 52, alignment: .leading)
+            Fader(value: Binding(get: { light.look.smoke * 100 }, set: { v in bench.edit(light.id) { $0.look.smoke = v / 100 } }), range: 0...100)
+        }
+        HStack {
+            Button("Puff", systemImage: "smoke") { bench.puff(light.id) }
+                .disabled(!bench.live).help("Full for 4 seconds, then nothing")
+            Button("Stop") { bench.edit(light.id) { $0.look.smoke = 0 } }.disabled(light.look.smoke == 0)
+        }
+        Text("Blackout and Only leave it on; it stops with the bench. It has to be warm first."
+             + (s.min > 0 ? " This one makes smoke from \(Int((s.min * 100).rounded()))% up." : ""))
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func channel(_ c: BenchFixture.Channel) -> some View {

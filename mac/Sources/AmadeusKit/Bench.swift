@@ -11,10 +11,11 @@ public struct BenchLook: Equatable, Sendable {
     public var gobo = 0
     public var pan = 0.0           // degrees from the middle of its travel
     public var tilt = 0.0
+    public var smoke = 0.0         // a hazer: its output
     public init() {}
 
     var body: [String: Any] {
-        ["dimmer": dimmer, "rgb": rgb, "zoom": zoom, "iris": iris, "beam": beam, "gobo": gobo, "pan": pan, "tilt": tilt]
+        ["dimmer": dimmer, "rgb": rgb, "zoom": zoom, "iris": iris, "beam": beam, "gobo": gobo, "pan": pan, "tilt": tilt, "smoke": smoke]
     }
 }
 
@@ -63,6 +64,9 @@ public struct BenchFixture: Decodable, Sendable, Identifiable, Equatable {
         /// What a value does, when the library knows.
         public func what(_ value: Int) -> String? { ranges.first { $0.lo <= value && value <= $0.hi }?.what }
     }
+    /// A hazer or fog machine; `min`: the output it needs to make any.
+    public struct Smoke: Decodable, Sendable, Equatable { public var type: String; public var min: Double }
+    public var smoke: Smoke?
     public var fixture: String
     public var name: String
     public var mode: String
@@ -83,7 +87,7 @@ public struct BenchFixture: Decodable, Sendable, Identifiable, Equatable {
     public var patchText: String { address.map { "\(universe).\(String(format: "%03d", $0))" } ?? "no address" }
 
     enum CodingKeys: String, CodingKey {
-        case fixture, name, mode, universe, address, refusal, moves, colour, zoom, iris, beams, gobos, lamp, channels
+        case smoke, fixture, name, mode, universe, address, refusal, moves, colour, zoom, iris, beams, gobos, lamp, channels
         case panDeg = "pan_deg", tiltDeg = "tilt_deg"
     }
 }

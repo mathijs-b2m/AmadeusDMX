@@ -1,7 +1,7 @@
 // The app's pages, the show's state, and what a show does with the computer (the mode).
 namespace AmadeusDMX;
 
-public enum Section { Show, Set, Rig, Engine, Dmx, Settings }
+public enum Section { Show, Set, Rig, Engine, Dmx, Bench, Settings }
 
 public static class SectionExtensions
 {
@@ -12,13 +12,14 @@ public static class SectionExtensions
     public static Section? Parse(string? raw) => raw switch
     {
         "show" => Section.Show, "dmx" => Section.Dmx, "set" or "sets" => Section.Set, "rig" => Section.Rig, "engine" => Section.Engine,
-        "settings" => Section.Settings, _ => null,
+        "bench" => Section.Bench, "settings" => Section.Settings, _ => null,
     };
 
     public static string Title(this Section s) => s switch
     {
         Section.Show => L("Show"),
         Section.Dmx => L("DMX Output"),
+        Section.Bench => L("Test Bench"),
         Section.Rig => L("Rigs"),
         Section.Set => L("Sets"),
         Section.Engine => L("Engine"),
@@ -29,6 +30,7 @@ public static class SectionExtensions
     {
         Section.Show => "sparkles.tv",
         Section.Dmx => "cable.connector",
+        Section.Bench => "slider.horizontal.3",
         Section.Rig => "square.split.bottomrightquarter",
         Section.Set => "light.overhead.right",
         Section.Engine => "terminal",
@@ -40,6 +42,7 @@ public static class SectionExtensions
     {
         Section.Show => L("The show: the stage, the music and the director"),
         Section.Dmx => L("Your DMX devices (Art-Net and sACN nodes, USB interfaces), and where each universe of the set goes (Ctrl+Shift+D)"),
+        Section.Bench => L("Try lights by hand: several next to each other, together or channel by channel"),
         Section.Rig => L("Your rigs (the venues: trusses, stage, zones), and the sets placed on them"),
         Section.Set => L("Your sets of fixtures: their DMX patch and where the DMX goes"),
         Section.Engine => L("The engine's log"),

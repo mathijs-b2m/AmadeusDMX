@@ -138,3 +138,11 @@ def test_every_fixture_says_what_it_can_do():
     p, a = web_rig.bench_lights(Req({"rig": rig, "describe": True}))["lights"]
     assert p["moves"] and p["beams"] and p["channels"][0]["n"] == 1
     assert a["colour"] and a["zoom"] and not a["refusal"]
+
+
+def test_a_hazer_makes_smoke_only_when_asked():
+    f = fx({"id": "h", "fixture": "mdg/atme", "universe": 1, "address": 1})
+    assert not bench.refusal(f) and bench.describe(f)["smoke"]["type"] in ("haze", "fog")
+    assert at(f, bench.values(f, {"look": {"dimmer": 1.0}})["values"], "fog") == 0
+    assert at(f, bench.values(f, {"look": {"smoke": 1.0}})["values"], "fog") == 255
+    assert at(f, bench.values(f, {"look": {"smoke": 1.0}, "on": False})["values"], "fog") == 0

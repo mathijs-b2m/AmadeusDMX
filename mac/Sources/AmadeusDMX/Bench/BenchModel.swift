@@ -110,10 +110,20 @@ final class BenchModel {
     /// The lamps on: a discharge lamp stays dark until it is told to.
     func strike(_ ids: [String]) { strikes += ids; changed() }
 
+    /// A puff of smoke: full for a few seconds, then nothing.
+    func puff(_ id: String) {
+        edit(id) { $0.on = true; $0.look.smoke = 1 }
+        Task { try? await Task.sleep(for: .seconds(4)); edit(id) { $0.look.smoke = 0 } }
+    }
+
     // MARK: sending
 
     func start() { live = true; changed(); keepLit() }
-    func stop() { guard live else { return }; live = false; keep?.cancel(); changed() }
+    func stop() {
+        for i in lights.indices { lights[i].look.smoke = 0 }   // no smoke by surprise the next time
+        guard live else { return }
+        live = false; keep?.cancel(); changed()
+    }
 
     /// The engine switches the bench off when it hears nothing: while this page is open it hears from us.
     private func keepLit() {
@@ -145,7 +155,7 @@ final class BenchModel {
         guard let api else { return }
         let sent = lights, struck = live ? strikes : []
         if live { strikes = [] }
-        let orders = sent.map { BenchOrder(fixture: $0.id, look: $0.look, on: $0.on && !blackout && (only == nil || only == $0.id), hand: $0.hand) }
+        let orders = sent.map { BenchOrder(fixture: $0.id, look: $0.look, on: $0.on && ($0.can.smoke != nil || (!blackout && (only == nil || only == $0.id))), hand: $0.hand) }
         do {
             if lit && (!live || orders.isEmpty) {      // off
                 _ = try await api.bench(layout: layout, lights: [])

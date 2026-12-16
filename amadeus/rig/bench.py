@@ -4,7 +4,8 @@ beside a new LED profile).
 Each light has a look in the words of any light (dimmer, colour, zoom, beam, pan and tilt in degrees from the middle of
 its travel), which the engine plays on its channels as in a show: the same look on two models is the same order to both.
 On top of that any channel can be set by hand. A hand-set channel gives way as soon as the look itself changes what
-goes out on it: set the dimmer channel to 100, then move the dimmer, and the dimmer has it again."""
+goes out on it: set the dimmer channel to 100, then move the dimmer, and the dimmer has it again.
+A hazer stands on it too, with an output of its own that starts at nothing, so the beams can be seen."""
 
 from __future__ import annotations
 
@@ -18,8 +19,8 @@ MAX_LIGHTS = 12
 def refusal(fx: dict) -> str:
     """Why this fixture can't be on the bench ('' if it can)."""
     defn = fxlib.get(fx["fixture"])
-    if why := fxlib.test_refusal(defn):
-        return why
+    if fxlib.inert(defn):
+        return f"Not tested: {fxlib.inert(defn)}."
     if defn["kind"] == "laser":
         return "Lasers aren't driven by hand."
     return "" if fxlib.patched(fx) else f"{fx['id']} has no start address yet: give it one first"
@@ -30,7 +31,17 @@ def _num(look: dict, key: str, default: float, lo: float = 0.0, hi: float = 1.0)
     return min(max(float(v), lo), hi) if isinstance(v, (int, float)) and not isinstance(v, bool) else default
 
 
+def _smoke(defn: dict) -> dict | None:
+    """A hazer or fog machine the show can drive: {"type", "min" (the output it needs to make any)}."""
+    if defn["kind"] != "smoke":
+        return None
+    fog = defn["physical"].get("fog", {})
+    return {"type": fog.get("type", "fog"), "min": float(fog.get("min_level") or 0.0)}
+
+
 def _state(fx: dict, look: dict, dark: bool) -> State:
+    if _smoke(fxlib.get(fx["fixture"])):  # its own control, at nothing until asked: never the lights' dimmer
+        return State(dimmer=0.0 if dark else _num(look, "smoke", 0.0))
     phys = fxlib.get(fx["fixture"]).get("physical", {})
 
     def motor(axis: str) -> float:
@@ -87,6 +98,7 @@ def describe(fx: dict) -> dict:
     beams = [b for b in defn.get("beam_fx", {}) if b != "open" and fxlib.beam_effect(defn, chans, b) == b]
     return {
         "fixture": fx["id"],
+        "smoke": _smoke(defn),
         "name": known["name"],
         "mode": fx["mode"],
         "universe": fx["universe"],

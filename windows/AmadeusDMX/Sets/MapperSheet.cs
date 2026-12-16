@@ -593,9 +593,7 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
 {
     FixtureMapping.Channel Channel => m.Mapping!.Channels[index];
     readonly ContentControl _cell = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false, Width = 110 };
-    Slider? _slider;
-    TextBox? _value;
-    bool _quiet;
+    Fader? _fader;
 
     public FrameworkElement Build()
     {
@@ -616,21 +614,16 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
         name.Width = 200;
 
         var role = RolePicker().Frame(width: 150);
-        _slider = UI.Slider(c.Value, 0, 255, v => SetValue((int)Math.Round(v)), step: 1).MinWidth(120)
-            .Tooltip(c.Role == "hold" ? L("The value it is held at") : L("A value to try on the lights (the show plays this channel)"));
-        _value = new TextBox { Text = c.Value.ToString(), Width = 56, TextAlignment = TextAlignment.Right };
-        _value.TextChanged += (_, _) =>
-        {
-            if (_quiet || !int.TryParse(_value.Text, out var v)) return;
-            SetValue(Math.Clamp(v, 0, 255), fromField: true);
-        };
+        _fader = new Fader(c.Value, 0, 255, v => SetValue((int)v));
+        _fader.Tip(c.Role == "hold" ? L("The value it is held at") : L("A value to try on the lights (the show plays this channel)"));
+        _fader.View.MinWidth(220);
+        if (c.Role != "hold") _fader.View.Opacity = 0.75;
         Cell();
         Note();
         var row = UI.HStack(12, number, name, role);
         if (m.Mapping!.Lights.Count > 0) row.Children.Add(LightPicker().Frame(width: 140));
         row.Children.Add(_cell);
-        row.Children.Add(_slider.Grow());
-        row.Children.Add(_value);
+        row.Children.Add(_fader.View.Grow());
         return UI.VStack(4, row, _note);
     }
 
@@ -668,8 +661,8 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
                 m.SetRole(index, role);
                 Cell();
                 Note();
-                _slider?.Tooltip(role == "hold" ? L("The value it is held at") : L("A value to try on the lights (the show plays this channel)"));
-                if (_value is not null) _value.Opacity = role == "hold" ? 1 : 0.6;
+                _fader?.Tip(role == "hold" ? L("The value it is held at") : L("A value to try on the lights (the show plays this channel)"));
+                if (_fader is not null) _fader.View.Opacity = role == "hold" ? 1 : 0.75;
             }
         };
         return box;
@@ -710,17 +703,11 @@ public sealed class ChannelRow(MapperModel m, int index, int? address, int unive
                 : null;
     }
 
-    void SetValue(int v, bool fromField = false)
+    void SetValue(int v)
     {
         m.SetValue(index, v);
         Note();
-        _quiet = true;
-        try
-        {
-            _slider?.SetValueQuietly(Channel.Value);
-            if (!fromField && _value is not null) _value.Text = Channel.Value.ToString();
-        }
-        finally { _quiet = false; }
+        _fader?.Show(Channel.Value);
         changed();
     }
 }
