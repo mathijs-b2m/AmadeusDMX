@@ -73,9 +73,9 @@ public sealed class LimiterBanner(AppModel model)
             Padding = new Thickness(14, 7, 14, 7),
             Child = UI.HStack(12, UI.Icon("sun.max.trianglebadge.exclamationmark.fill", 18).Foreground(black), title, line, UI.Spacer(8), back),
         }.Tooltip(LimiterText.Explanation);
-        return banner.Bind(model, nameof(AppModel.Limiter), b =>
+        return banner.Bind(model, [nameof(AppModel.Limiter), nameof(AppModel.CleanStage)], b =>
         {
-            b.Visible(model.LimiterOn);
+            b.Visible(model.LimiterOn && !model.CleanStage);  // Clean Stage hides it too: one place decides, or one undoes the other
             title.Text = L("Brightness limited to {0}", Percent(model.Limiter));
             line.Text = L("lights above it play at {0}, the rest as the show plays them · set it to 100 % for a show", Percent(model.Limiter));
         });
