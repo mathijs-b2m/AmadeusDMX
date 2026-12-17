@@ -458,6 +458,8 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
 
     /// The operator's Ambience is on: slow light, whatever the intensity level.
     public var ambience: Bool { prefs?.contains(where: \.isAmbienceOn) == true }
+    /// The operator's Sequencing at Boost: lights taking turns in every energetic part (Ambience rests it).
+    public var sequencingBoost: Bool { !ambience && prefs?.contains { $0.name == "sequencing" && $0.value == "boost" } == true }
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }
     /// The named show that plays, if any.
     public var namedShow: NamedShow? { namedShows?.first { $0.key == named } }

@@ -631,6 +631,8 @@ public sealed record ArcStatus
 
     /// The operator's Ambience (amadeus/engine/ambience.py) is on: slow light, whatever the intensity level.
     public bool Ambience => (Prefs ?? []).Any(p => p.Name == "ambience" && p.Value == "on");
+    /// The operator's Sequencing at Boost: lights taking turns in every energetic part (Ambience rests it).
+    public bool SequencingBoost => !Ambience && (Prefs ?? []).Any(p => p.Name == "sequencing" && p.Value == "boost");
 
     public string StageName => Stages.FirstOrDefault(s => s.Count > 0 && s[0] == Stage) is { Count: > 0 } s ? s[^1] : Stage;
     public double? Remaining => Elapsed is { } e ? Length - e : null;

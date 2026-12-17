@@ -73,6 +73,8 @@ public class ProtocolTests
         Assert.False(Arc(Prefs("off")).Ambience);
         Assert.Equal([false, true], Arc(Prefs("off")).Prefs!.Select(p => p.IsDefault));
         Assert.False(Arc(head + "}").Ambience);
+        Assert.True(Arc(Prefs("off")).SequencingBoost);
+        Assert.False(Arc(Prefs("on")).SequencingBoost);   // (Ambience rests the sequencing)
     }
 
     // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift

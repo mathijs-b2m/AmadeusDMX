@@ -5,10 +5,15 @@ namespace AmadeusDMX;
 
 public sealed class NowPlayingCard(AppModel model)
 {
+    /// The banner's program: the track's own, else the operator's Sequencing Boost on the show of looks.
+    string Program(Hello h) => h.Program.Length == 0 && model.Feed.Arc?.SequencingBoost == true ? "sequencing" : h.Program;
+
     /// The banner's off button: the program switched on by hand, switched off where it was switched on.
     Action? ProgramOff(string program, bool playing) => program switch
     {
         "ambience" => () => model.Feed.Send(ArcMessage.Prefs(new() { ["ambience"] = "off" })),
+        // (the show of looks with the operator's Boost: back to the show's own way)
+        "sequencing" => () => model.Feed.Send(ArcMessage.Prefs(new() { ["sequencing"] = "auto" })),
         "timecode" or "lightshow" when playing => () => model.SetPlayProgram(PlayProgram.Looks),   // a track on its own
         "timecode" or "lightshow" => () => model.Feed.Send(ArcMessage.Lightshow(false)),          // the night card's Timecode Show
         _ => null,
@@ -43,7 +48,7 @@ public sealed class NowPlayingCard(AppModel model)
             next is null ? null : Metric.Build("", $"→ {next.Section}", bind: t => t.Text = NowPlaying.NextValue(next, feed.Time), feed: feed));
         var rows = new List<UIElement?>
         {
-            ProgramBanner.Build(h.Program, ProgramOff(h.Program, state.Kind == ShowStateKind.Playing)),
+            ProgramBanner.Build(Program(h), ProgramOff(Program(h), state.Kind == ShowStateKind.Playing)),
             UI.HStack(8,
                 UI.Icon(state.Kind == ShowStateKind.Playing ? "music.note" : "dot.radiowaves.left.and.right").Secondary(),
                 UI.Text(h.Title, Font.Headline).Lines(1),

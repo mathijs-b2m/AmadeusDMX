@@ -30,6 +30,8 @@ public static class ProgramBanner
             L("A show written for this song on this set and rig ahead of time, and saved: every part you hear (kick, snare, riff, voice, bass) has lights of its own for the whole song, a melody climbs across its lights by pitch, and it plays the same to the frame every time.")),
         "ambience" => ("moon.haze", L("AMBIENCE"), L("Slow light in the music’s atmosphere, nothing on the beat"),
             L("You switched Ambience on: the heads glide and gobos, prisms and colours mix gently. The music only sets how full the light is and its colours.")),
+        "sequencing" => ("square.grid.3x3", L("SEQUENCING BOOST"), L("Lots of lights taking turns, in smaller groups, faster"),
+            L("You set Sequencing to Boost: in every energetic part neighbouring lights take turns, alternating in colour or switching on and off, faster and in smaller groups than the show’s own way.")),
         "cinematic" => ("film.stack", L("CINEMATIC PROGRAM"), L("Every hit played by its own fixtures, exactly on time"),
             L("A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")),
         _ => null,

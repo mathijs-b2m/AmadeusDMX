@@ -114,6 +114,7 @@ import simd
     #expect(try arc("on").ambience && !arc("off").ambience)
     #expect(try arc("off").prefs?.map(\.isDefault) == [false, true])
     #expect(try !JSONDecoder().decode(ArcStatus.self, from: Data((base + "}").utf8)).ambience)
+    #expect(try arc("off").sequencingBoost && !arc("on").sequencingBoost)   // (Ambience rests the sequencing)
 }
 
 @Test func aReplanDecodes() throws {

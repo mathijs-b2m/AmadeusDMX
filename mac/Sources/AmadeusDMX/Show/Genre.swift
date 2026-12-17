@@ -72,6 +72,9 @@ struct ProgramBanner: View {
         case "ambience":
             ("moon.haze", "AMBIENCE", "Slow light in the music’s atmosphere, nothing on the beat",
              "You switched Ambience on: the heads glide and gobos, prisms and colours mix gently. The music only sets how full the light is and its colours.")
+        case "sequencing":
+            ("square.grid.3x3", "SEQUENCING BOOST", "Lots of lights taking turns, in smaller groups, faster",
+             "You set Sequencing to Boost: in every energetic part neighbouring lights take turns, alternating in colour or switching on and off, faster and in smaller groups than the show’s own way.")
         case "cinematic":
             ("film.stack", "CINEMATIC PROGRAM", "Every hit played by its own fixtures, exactly on time",
              "A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")

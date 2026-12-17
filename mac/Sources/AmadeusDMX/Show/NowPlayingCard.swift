@@ -10,6 +10,8 @@ struct NowPlayingCard: View {
         switch program {
         case "ambience":
             return { model.feed.send(["type": "arc", "prefs": ["ambience": "off"]]) }
+        case "sequencing":   // (the show of looks with the operator's Boost: back to the show's own way)
+            return { model.feed.send(["type": "arc", "prefs": ["sequencing": "auto"]]) }
         case "timecode", "lightshow":
             if playing { return { model.setPlayProgram(.looks) } }   // a track on its own
             return { model.feed.send(["type": "arc", "lightshow": false]) }   // the night card's Timecode Show
@@ -26,7 +28,8 @@ struct NowPlayingCard: View {
                 let d = h.plan.indices.contains(i) ? h.plan[i] : nil
                 let next = h.plan.indices.contains(i + 1) ? h.plan[i + 1] : nil
                 VStack(alignment: .leading, spacing: 8) {
-                    ProgramBanner(program: h.program, off: programOff(h.program, playing: state == .playing))
+                    let program = h.program.isEmpty && model.feed.arc?.sequencingBoost == true ? "sequencing" : h.program
+                    ProgramBanner(program: program, off: programOff(program, playing: state == .playing))
                     HStack(spacing: 8) {
                         Image(systemName: state == .playing ? "music.note" : "dot.radiowaves.left.and.right")
                             .foregroundStyle(.secondary)
