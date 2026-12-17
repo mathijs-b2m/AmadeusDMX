@@ -29,7 +29,7 @@ FIXTURES_DIR = REPO_DIR / "resources" / "fixtures"
 REPO_URL = "https://github.com/mcallegari/qlcplus.git"
 RAW_URL = "https://raw.githubusercontent.com/mcallegari/qlcplus/master/resources/fixtures/{path}"
 NS = {"q": "http://www.qlcplus.org/FixtureDefinition"}
-CONVERTER_VERSION = 14
+CONVERTER_VERSION = 15  # 15: animation wheels and a second gobo wheel scrolling (_animation)
 
 PRESET_ATTR = {
     "IntensityMasterDimmer": "dimmer",
@@ -287,6 +287,58 @@ def _rotation(caps: list[dict]) -> dict:
     return spin
 
 
+# an animation wheel (a disc that turns in front of the gobo: flames, water, clouds), from its channels' names
+ANIMATION = re.compile(r"animation", re.I)  # ("effect wheel" is a prism, a frost or macros as often)
+NOT_ANIMATION = re.compile(r"macro|fine|lsb|library|pattern|laser|mode|time|control|function\s*select", re.I)
+ANIM_OUT = re.compile(r"\bout\b|open|clos|^no\b|none|disengage|stop|\boff\b", re.I)  # the wheel out of the beam
+ANIM_TURNING = re.compile(r"cont|rotat", re.I)  # in, and turning ("Cont. Rot Horiz", "continuous rotation")
+ANIM_ANGLE = re.compile(r"index|angle", re.I)  # only where it stands: held
+
+# words a library leaves to the manual ("See manual"), from that manual: {file: {channel: (its name, [(min, max,
+# words)])}}. Only words: the channels are then read like any other library's.
+MANUAL_WORDS = {
+    "Martin/Martin-MAC-700-Profile.qxf": {  # user manual rev. G, DMX protocol (16-bit basic channels 12 and 13)
+        "Gobo animation wheel control 1": (
+            "Animation wheel insertion",
+            [
+                (0, 9, "Open"),
+                (10, 19, "Horizontal indexed position"),
+                (20, 29, "Vertical indexed position"),
+                (30, 39, "Horizontal position, continuous rotation"),
+                (40, 49, "Vertical position, continuous rotation"),
+                (50, 139, "Indexed angled position, horizontal to vertical"),
+                (140, 229, "Angled position, vertical to horizontal, continuous rotation"),
+                (230, 255, "Open"),
+            ],
+        ),
+        "Gobo animation wheel control 2": (
+            "Animation wheel rotation",
+            [
+                (0, 2, "No rotation"),
+                (3, 127, "CCW, slow -> fast"),
+                (128, 252, "CW, fast -> slow"),
+                (253, 255, "No rotation"),
+            ],
+        ),
+    },
+}
+
+
+def _animation(name: str, caps: list[dict], default: int) -> dict | None:
+    """An animation wheel's channel: its rotation ("anim_rot", the speeds each way) or its insertion ("anim", the
+    values that bring it into the beam, turning ones first). Where one channel does both, the turning brings it in.
+    Its rest value: the wheel out, or stopped. None: not one the show can play (an index angle on its own)."""
+    out = next((c for c in caps if ANIM_OUT.search(c["name"])), None)
+    rest = out["min"] if out else default
+    if rot := _rotation(caps):
+        return {"attr": "anim_rot", "default": rest, "_rot": rot}
+    if ANIM_ANGLE.search(name):
+        return None
+    inn = [c for c in caps if not ANIM_OUT.search(c["name"])]
+    pick = ([c for c in inn if ANIM_TURNING.search(c["name"])] or inn)[:3]
+    return {"attr": "anim", "default": rest, "_in": [(c["min"] + c["max"]) // 2 for c in pick]} if pick else None
+
+
 def _roll(caps: list[dict]) -> dict | None:
     """A bee eye's barrel roll (its front turning): a still position (its first value) and the speeds each way,
     [slow, fast], from the presets or the names ("Clockwise Barrel Roll", "Anti-clockwise …"). None: no turning."""
@@ -320,14 +372,19 @@ def _strobe_ranges(ch) -> list[tuple]:
     return out
 
 
-def _classify(ch) -> dict:
-    name = ch.get("Name", "")
+def _classify(ch, words: tuple | None = None) -> dict:
+    """A channel's part in the show. `words`: its name and ranges from the manual (MANUAL_WORDS)."""
+    name = words[0] if words else ch.get("Name", "")
     preset = ch.get("Preset", "")
     if preset in PRESET_ATTR:
         return {"attr": PRESET_ATTR[preset]}
     group = (ch.find("q:Group", NS).text or "").strip() if ch.find("q:Group", NS) is not None else ""
     caps = _caps(ch)
+    if words:
+        caps = [{"min": a, "max": b, "preset": "", "res": "", "res2": "", "name": w} for a, b, w in words[1]]
     default = int(ch.get("Default", 0))
+    if ANIMATION.search(name) and not NOT_ANIMATION.search(name) and (anim := _animation(name, caps, default)):
+        return anim
     if preset in ("BeamZoomBigSmall", "BeamZoomSmallBig"):
         big_first = preset == "BeamZoomBigSmall"  # DMX 0 = widest
         return {"attr": "zoom", "tight": 255 if big_first else 0, "wide": 0 if big_first else 255}
@@ -417,6 +474,7 @@ def _classify(ch) -> dict:
             "_shake_images": [_gobo_image(c) for c in shakes],
             "_spin": [[c["min"], c["max"]] for c in spin[:1]],
             "_rotating": "rot" in name.lower(),
+            "_scroll": _rotation([c for c in caps if c["preset"] != "GoboMacro"]),  # (a second wheel scrolling)
         }
     if group == "Prism":
         on = next((c for c in caps if c["preset"] == "PrismEffectOn"), None)
@@ -544,7 +602,8 @@ def convert(rel: str) -> dict:
         specs = []
         for n in range(len(order)):
             ch = channels.get(order.get(n))
-            spec = _classify(ch) if ch is not None else {"attr": "unused", "default": 0}
+            words = MANUAL_WORDS.get(rel, {}).get(ch.get("Name", "")) if ch is not None else None
+            spec = _classify(ch, words) if ch is not None else {"attr": "unused", "default": 0}
             if ch is not None:
                 strobe.mark(spec, _strobe_ranges(ch))
                 strike = lamps.lamp_on_value(_ranges(_caps(ch))) if not dark else None
@@ -594,11 +653,22 @@ def convert(rel: str) -> dict:
                 values = [spec["_gobos"][spec["_gobo_names"].index(n)] for n in firsts]
                 if len(values) >= 2:
                     beam_fx["gobo2"] = {"gobo2": values}
+                    pics = [spec["_gobo_images"][spec["_gobo_names"].index(n)] for n in firsts]
+                    if len(spec["_gobo_images"]) == len(spec["_gobo_names"]) and any(pics):
+                        images.setdefault("gobo2", pics)
+                    if spec.get("_scroll"):  # the whole wheel turning: its gobos slide through the beam
+                        beam_fx["gobo2_scroll"] = {"gobo2": spec["_scroll"]}
                     spec = {"attr": "gobo2", "default": spec["default"]}
                 else:
                     spec = {"attr": "gobo_wheel", "default": spec["default"]}
             elif spec["attr"] == "gobo":  # another wheel: left open
                 spec = {"attr": "gobo_wheel", "default": spec["default"]}
+            if spec["attr"] in ("anim", "anim_rot"):
+                if any(c["attr"] == spec["attr"] for c in chans):  # a second animation wheel: left out
+                    spec = {"attr": "animation_wheel", "default": spec["default"]}
+                else:  # turning in front of the gobo (State.layer "animation")
+                    entry = beam_fx.setdefault("animation", {})
+                    entry[spec["attr"]] = spec["_in"] if spec["attr"] == "anim" else spec["_rot"]
             if spec["attr"] == "prism" and spec.get("_on") is not None and not (spec["_words"] and "prism" in beam_fx):
                 beam_fx["prism"] = {"prism": spec["_on"]}
                 if spec.get("_spin"):

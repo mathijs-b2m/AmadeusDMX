@@ -83,6 +83,8 @@ public sealed partial class StageRenderer
     internal int GoboSlices;
     internal int GoboVersion;
     internal readonly Dictionary<string, float> GoboTurn = [];
+    internal readonly Dictionary<string, float> LayerScroll = [];     // how far a head's second wheel has scrolled (gobos)
+    internal readonly Dictionary<string, float> AnimationTurn = [];   // a head's animation wheel's angle
     internal readonly Dictionary<string, Vector3> GoboAxis = [];
     internal float GoboT;
     internal readonly Dictionary<string, float> BeeRoll = [];   // each bee eye's front, turned this far (radians)

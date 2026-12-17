@@ -248,7 +248,9 @@ class Feed:
         if gates:
             lights = max(1, len(self.ids) - len(self.dark))
             out["strobe"] = [round(len(gates) / lights, 2), round(sum(gates) / len(gates), 2)]
-        if any(b[1] for b in beams.values()):  # a gobo in a beam: [picture, next, wheel turn, rotation, shake, prism]
+        # a gobo in a beam: [picture, next, wheel turn, rotation, shake, prism, the second wheel's picture, its
+        # scroll, animation wheel 0/1, its turn] (realism.beams)
+        if any(b[1] for b in beams.values()):
             out["gobo"] = [beams[e][1] if e in beams else None for e in self.ids]
         if any(b[2] is not None for b in beams.values()):  # zoom 0 (tightest) .. 1 (widest), lights that have one
             out["zoom"] = [round(beams[e][2], 3) if e in beams and beams[e][2] is not None else None for e in self.ids]

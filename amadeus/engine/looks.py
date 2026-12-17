@@ -95,6 +95,11 @@ HAMMER_BARS = 4  # the hammer (head light): this many bars of beams punching on 
 
 
 TEXTURE_SECTIONS = ("intro", "breakdown", "bridge", "outro")  # a gobo gets a second wheel's texture over it here
+# …the textures a head can lay over it (fixtures.textures), one a phrase; none it has: the second wheel as before
+CALM_TEXTURES = ("gobo2", "animation", "animation+gobo2", "gobo2_scroll")
+CALM_TEXTURE_SPEED = 0.12  # an animation wheel or the second wheel turning slowly
+GOBO_FX = ("gobo", "gobo_rotate", "gobo_shake")  # a gobo in the beam
+BUILD_TEXTURE_SPEED = (0.1, 0.75)  # a build-up's animation wheel in front of the gobo: faster as it builds
 
 
 def kick_turn(pattern: str, k: int, n: int, hit: int) -> bool:
@@ -764,7 +769,7 @@ class LooksMixin:
             if eid in dark:
                 continue
             s = out[eid]
-            if solo:
+            if solo or eid in self.seq_played:  # (a sequence's light: the stabs over its turns, not instead)
                 if v > s.dimmer:
                     s.dimmer, (s.r, s.g, s.b) = v, col
             else:
@@ -1265,11 +1270,24 @@ class LooksMixin:
             if bed:  # needles: an iris narrows each shaft further
                 st.iris = 1.0
             elif d.beam_fx in ("gobo", "gobo_rotate") and d.section in TEXTURE_SECTIONS:
-                st.layer = "gobo2"  # calm: a second wheel's gobo over it, when the head has one (fixtures.patch)
+                # calm: a second wheel's gobo over it, an animation wheel, … when the head has one (fixtures.patch)
+                has = self.head_textures[j]
+                options = [x for x in CALM_TEXTURES if set(x.split("+")) <= has] or ["gobo2"]
+                st.layer = options[d.phrase % len(options)]
+                if "animation" in st.layer:
+                    st.layer_gobo = d.phrase  # (one place of the animation wheel, a phrase long)
+                if st.layer != "gobo2":
+                    st.layer_speed = CALM_TEXTURE_SPEED
+            elif d.beam_fx in GOBO_FX and d.section == "buildup" and "animation" in self.head_textures[j]:
+                st.layer = "animation"  # the animation wheel turning ever faster in front of the gobo
+                st.layer_gobo = d.phrase
+                lo, hi = BUILD_TEXTURE_SPEED
+                st.layer_speed = lo + (hi - lo) * progress
             st.fx_speed = 0.3 + 0.2 * max(0, min(3, d.intensity))  # calm: slow rotation, drops: fast
             st.fx_reverse = role["formation"] == "mirror" and role["side"] > 0  # mirrored heads turn opposite ways
             out[f["id"]] = st
 
+        self._sequence_states(d, t, out, cols)  # neighbours taking turns (engine/sequence.py); under the accents
         self._laser_states(d, t, out, env, acc_env, beat, phase, cols, base, accent, bar)
         self._blinder_states(d, t, out, acc_env)
         self._strobe_states(d, t, out, acc_env, base, accent)

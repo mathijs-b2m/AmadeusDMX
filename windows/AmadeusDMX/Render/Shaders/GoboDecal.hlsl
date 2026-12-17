@@ -12,7 +12,7 @@ GoboDecalOut gobo_decal_vertex(uint vid : SV_VertexID, GoboDecalInstance g)
     GoboDecalOut o;
     o.world = g.centerRadius.xyz + n * 0.014 + (a * q.x + b * q.y) * g.centerRadius.w * g.normal.w;
     o.pos = project(o.world);
-    o.colorIntensity = g.colorIntensity; o.apexLen = g.apexLen; o.dirK = g.dirK; o.wheel = g.wheel; o.axis = g.axis;
+    o.colorIntensity = g.colorIntensity; o.apexLen = g.apexLen; o.dirK = g.dirK; o.wheel = g.wheel; o.axis = g.axis; o.layer = g.layer;
     return o;
 }
 
@@ -27,6 +27,6 @@ float4 gobo_decal_fragment(GoboDecalOut g) : SV_Target
     // sharp where the picture is big on screen, blurred (a lower mip) where it is small
     float lod = log2(max(max(length(ddx(q)), length(ddy(q))) * 64.0, 1e-4));
     if (dot(q, q) >= 1.0) discard;
-    float3 m = gobo_at(goboPictures, q, g.wheel, g.axis.w, max(lod, 0.0));
+    float3 m = gobo_at(goboPictures, q, g.wheel, g.axis.w, max(lod, 0.0)) * gobo_layers(goboPictures, q, g.layer, max(lod, 0.0));
     return float4(clean(g.colorIntensity.rgb * m * g.colorIntensity.a), 0);
 }

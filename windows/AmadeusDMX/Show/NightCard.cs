@@ -100,7 +100,7 @@ public sealed class NightCard(AppModel model)
     void Refresh()
     {
         if (Arc is not { } arc || _card is null) return;
-        var shape = $"{_open}|{_knobsOpen}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        var shape = $"{_open}|{_knobsOpen}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -153,8 +153,10 @@ public sealed class NightCard(AppModel model)
         // what is reached for most, there without opening the card: the stage and the intensity
         if (arc.On) _body.Children.Add(StageRow(arc));
         if (arc.Level is not null) _body.Children.Add(LevelRow(arc));
+        _body.Children.Add(ReplanLine());
         _body.Visible(_body.Children.Count > 0);
         if (!_open) return;
+        if (arc.Prefs is { Count: > 0 } prefs) _body.Children.Add(PrefsRows(prefs));
         _body.Children.Add(UI.Divider());
         if (arc.Lightshow is not null)
         {
@@ -280,7 +282,7 @@ public sealed class NightCard(AppModel model)
         {
             var level = a.Level ?? 2;
             foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is int t && t == level;
-            status.Text = Night.LevelStatus(level);
+            status.Text = a.Ambience && a.Lightshow != true ? L("Rests while Ambience is on") : Night.LevelStatus(level);
             var tint = level > 2 ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             status.Foreground(tint);
             icon.Foreground(tint);
@@ -290,6 +292,63 @@ public sealed class NightCard(AppModel model)
         var row = UI.HStack(8, icon, title, picker.Grow());
         status.Visible(_open);
         return UI.VStack(4, row, status.Wrap().Leading().Margin(26, 0, 0, 0)).Tooltip(Night.LevelHelp);
+    }
+
+    // MARK: a change on its way to the lights: the tracks being planned again, then the playing track's new plan
+    // waiting for the next phrase (it takes over as the phrase starts: the phrase change is the transition)
+
+    UIElement ReplanLine()
+    {
+        var clock = UI.Icon("clock").Frame(width: 18);
+        clock.Foreground(Theme.Brush("TextFillColorSecondaryBrush"));
+        var spin = UI.HStack(0, UI.Spinner(12)).Frame(width: 18);
+        var text = UI.Text("", Font.Caption).Secondary();
+        var line = UI.HStack(8, clock, spin, text).Tooltip(Night.ReplanHelp);
+        _updates.Add(a =>
+        {
+            line.Visible(a.Replan is not null);
+            if (a.Replan is not { } r) return;
+            clock.Visible(r.State == "waiting");
+            spin.Visible(r.State != "waiting");
+            text.Text = Night.ReplanText(r);
+        });
+        return line;
+    }
+
+    // MARK: the operator's show preferences (amadeus/show/prefs.py): their taste for the whole night, a row of
+    // buttons each, Auto the show's own way. The arc still turns the night within them. Not in the Lightshow.
+
+    UIElement PrefsRows(IReadOnlyList<ShowPref> prefs)
+    {
+        var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 5, Height = 5, Fill = Theme.Brush("AccentFillColorDefaultBrush") };
+        var back = UI.Link(L("Back to Auto"), () => Send(ArcMessage.Prefs((Arc?.Prefs ?? prefs).ToDictionary(p => p.Name, p => p.Default))));
+        var header = UI.HStack(6, UI.Text(L("PREFERENCES"), Font.Caption2).Bold().Secondary(), dot, UI.Spacer(), back).Margin(0, 2, 0, 0);
+        var stack = UI.VStack(6, header);
+        _updates.Add(a =>
+        {
+            var changed = (a.Prefs ?? []).Any(p => !p.IsDefault);
+            dot.Visible(changed);
+            back.Visible(changed);
+        });
+        foreach (var pref in prefs)
+        {
+            var name = pref.Name;
+            var icon = UI.Icon(name switch { "sequencing" => "square.grid.3x3", "ambience" => "moon.haze", _ => "slider.horizontal.3" }).Frame(width: 18);
+            var status = UI.Text("", Font.Caption).Secondary();
+            var picker = UI.Segmented(pref.Steps, pref.Value, Night.PrefStep,
+                v => Send(ArcMessage.Prefs(new Dictionary<string, string> { [name] = v })));
+            _updates.Add(a =>
+            {
+                if (a.Prefs?.FirstOrDefault(p => p.Name == name) is not { } now) return;
+                foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is string t && t == now.Value;
+                status.Text = Night.PrefStatus(now, a.Lightshow == true, a.Ambience);
+                icon.Foreground(now.IsDefault ? Theme.Brush("TextFillColorSecondaryBrush") : Theme.Brush("AccentFillColorDefaultBrush"));
+            });
+            var title = UI.Text(Night.PrefTitle(name), Font.Callout).Bold().Frame(width: 86);
+            var row = UI.HStack(8, icon, title, picker.Grow());
+            stack.Children.Add(UI.VStack(3, row, status.Wrap().Leading().Margin(26, 0, 0, 0)).Tooltip(Night.PrefHelp(name)));
+        }
+        return stack;
     }
 
     // MARK: the DJ's named show: a fixed style for their whole set (Prydz Tomorrow …), per genre; None: the house

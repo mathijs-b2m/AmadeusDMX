@@ -132,7 +132,8 @@ def test_the_visualiser_sees_the_wheel_turn_rotate_and_shake():
     assert first[0] == "gobo" and first[1][2] > 0  # on its way from the open hole
     for _ in range(80):
         shown = real.beams({"h1": s}, dt)["h1"]
-    pic, nxt, frac, turn, shake, prism = shown[1]
+    pic, nxt, frac, turn, shake, prism = shown[1][:6]
+    assert shown[1][6:] == [-1, 0.0, 0, 0.0]  # nothing over it (State.layer)
     assert frac == 0 and turn == 0 and shake == 0 and prism == 0
     assert pics[pic]["key"] == gobos.wheel(fxlib.get(fx["fixture"]), "gobo")[3]
     turning = real.beams({"h1": State(dimmer=1, fx="gobo_rotate", gobo=3, fx_speed=0.5)}, dt)["h1"][1]
@@ -175,7 +176,7 @@ def test_the_feed_sends_the_pictures_once_and_the_gobos_per_frame():
     states = {"h1": State(dimmer=1, fx="gobo_rotate", gobo=1), "h2": State(dimmer=1, fx="gobo_rotate", gobo=1)}
     out = feed.fixture_fields(states)
     assert out["beam"] == ["gobo_rotate", "gobo"]  # the Sharpy can't turn its gobos
-    assert len(out["gobo"]) == 2 and all(g and len(g) == 6 for g in out["gobo"])
+    assert len(out["gobo"]) == 2 and all(g and len(g) == 10 for g in out["gobo"])
     assert out["zoom"][0] is not None and out["zoom"][1] is None  # the Sharpy has no zoom channel
     json.dumps(out)
     assert {p["key"] for p in real.gobo_pictures()} >= set(gobos.wheel(fxlib.get("claypaky/sharpy"), "gobo"))

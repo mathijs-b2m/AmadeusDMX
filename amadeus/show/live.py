@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import json
+import math
 import sys
 import threading
 import time
@@ -21,10 +22,12 @@ from pathlib import Path
 from amadeus import aikey, paths
 from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
+from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.realism import Realism
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import group_settings
 from amadeus.show import feed as feedlib
+from amadeus.show import prefs
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
 from amadeus.show.looklog import LookLog
@@ -39,7 +42,13 @@ from amadeus.web.server import serve as serve_http
 
 DEFAULT_LINK_PORT = 7123
 SILENT_GRACE_S = 4.0  # the DJ software's readings late this long (a busy computer): the decks play on, never dark
-HANDOVER_S = 1.5  # a deck's stand-in groove, or the show a new plan replaces, crossfades into its new show this long
+HANDOVER_S = 1.5  # a deck's stand-in groove crossfades into its own show this long (a new plan: its heads glide)
+# A new plan for the playing track (a level, a knob, a preference, the AI's, separated instruments) waits for the
+# next phrase and takes over as it starts: the phrase change is the transition. A phrase this close is too close
+# (the next one then); the DJ jumping back this far past where it waited from: the new plan at once.
+SWITCH_AHEAD_S = 0.5
+SWITCH_SEEK_S = 1.0
+AMBIENCE_HANDOVER_S = 6.0  # in or out of the ambience program: the light melts over too
 DJ_LOOKUP_TRIES = 5  # × 3 s: how long to look for a DJ laptop by name before giving up
 
 
@@ -210,6 +219,29 @@ class _Tee:
         return getattr(self.out, name)
 
 
+def next_phrase(plan: list, t: float) -> float:
+    """When a new plan takes over from track time t: the next phrase's start at least SWITCH_AHEAD_S away (never,
+    in the last phrase: the next track brings its new plan)."""
+    return next((d.start for d in plan if d.start >= t + SWITCH_AHEAD_S), math.inf)
+
+
+def handover_s(old: tuple | None, new: tuple) -> float:
+    """How long a deck's new show takes over from the old one: gently when either is the ambience program's."""
+    slow = old is not None and AMBIENCE in (old[2].program, new[2].program)
+    return AMBIENCE_HANDOVER_S if slow else HANDOVER_S
+
+
+def replan_status(shows: TrackShows, waiting: dict, deck: int | None, t: float) -> dict:
+    """For the night card: tracks being planned again ("planning"), or the playing track's new plan waiting for the
+    next phrase ("waiting", `in` seconds of the track; None: in the last phrase)."""
+    w = waiting.get(deck) if deck is not None else None
+    if w is not None and w[1] is not None:
+        return {"replan": {"state": "waiting", "in": None if math.isinf(w[1]) else round(max(w[1] - t, 0.0), 1)}}
+    if shows.replanning() or w is not None:
+        return {"replan": {"state": "planning"}}
+    return {}
+
+
 async def run(
     rig: dict,
     director: str | None,
@@ -241,8 +273,14 @@ async def run(
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
     shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig))
     follower = DirectorFollower(show, shows, follow_set)
-    standins = StandIns(rig, shows.real_output, lambda: shows.named or shows.set_genre.current or "")
+    standins = StandIns(
+        rig,
+        shows.real_output,
+        lambda: shows.named or shows.set_genre.current or "",
+        lambda: not arc.lightshow and prefs.ambient(arc.prefs),
+    )
     handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
+    waiting: dict[int, tuple] = {}  # per deck: (its new plan's show, the track time it takes over, from when)
     own: dict[int, tuple] = {}  # per deck: (file, its own show last played)
     on_standin: set[int] = set()  # decks playing their stand-in groove
     grooves: dict[int, tuple] = {}  # per deck: the stand-in it played last (another part of the track: a fade)
@@ -316,8 +354,12 @@ async def run(
                         handover[deck.deck] = (now, standins.get(deck), True)
                     elif show is not None and own.get(deck.deck, (None, show))[0] == deck.file:
                         before = own[deck.deck][1]
-                        if before is not show and deck.play:  # a new plan for the playing track: fade, never a cut
-                            handover[deck.deck] = (now, before, False)  # (separated instruments, the AI, the arc)
+                        if before is not show and deck.play:  # a new plan for the playing track: at the next phrase
+                            was = waiting.get(deck.deck)
+                            waiting[deck.deck] = (show, *(was[1:] if was and was[0] is show else (None, None)))
+                            show = before  # (the old one plays on till then)
+                    if deck.deck in waiting and (show is None or own.get(deck.deck, (None,))[0] != deck.file):
+                        waiting.pop(deck.deck)  # (another track on the deck)
                     if show is None and standin is None:
                         handover.pop(deck.deck, None)
                     else:
@@ -364,15 +406,38 @@ async def run(
                                 aligned[deck.file] = _copy_offset(a, deck)
                             pos += aligned.get(deck.file, 0.0)
                         t = min(max(pos + lead, 0.0), a.duration - 0.05)  # the lights a little ahead (clock.py)
+                        if deck.deck in waiting:
+                            new, at, since_t = waiting[deck.deck]
+                            if at is None:
+                                at, since_t = next_phrase(new[1], t), t
+                                waiting[deck.deck] = (new, at, since_t)
+                            if t >= at or t < since_t - SWITCH_SEEK_S:
+                                del waiting[deck.deck]
+                                handover[deck.deck] = (now, show, False, True)  # (the heads glide over, no jump)
+                                show = new
+                                own[deck.deck] = (deck.file, show)
+                                a, _, engine, _ = show
+                                engine.colour_variety, engine.drop_strength = arc.colour_variety(), arc.drop_strength()
+                                engine.uncle_joe = arc.uncle_joe
+                                print(f"  ♪ deck {deck.deck}: its new plan took over as the phrase began ({t:.1f}s)")
                     i, states = engine.render(t)
-                    since, old, groove = handover.get(deck.deck, (0.0, None, False))
-                    if old is not None and now - since < HANDOVER_S:  # still fading out of the show before
-                        x = (now - since) / HANDOVER_S
+                    since, old, groove, *aim_only = handover.get(deck.deck, (0.0, None, False))
+                    fade = handover_s(old, show)
+                    if old is not None and now - since < fade:  # still fading out of the show before
+                        x = (now - since) / fade
                         k = x * x * (3 - 2 * x)  # eased: no step as the fade starts or ends
                         end = old[0].duration - 0.05
                         was_t = standins.position(old, pos + lead, bar_beat) if groove else min(t, end)
                         _, was = old[2].render(was_t)
-                        states = {eid: was[eid].blend(s, k) if eid in was else s for eid, s in states.items()}
+                        if (
+                            aim_only and aim_only[0] and fade == HANDOVER_S
+                        ):  # a new plan at the phrase: its light at once, the heads glide
+                            for eid, s in states.items():
+                                if eid in was:
+                                    b = was[eid].blend(s, k)
+                                    s.pan, s.tilt, s.dmx_pan, s.dmx_tilt = b.pan, b.tilt, b.dmx_pan, b.dmx_tilt
+                        else:
+                            states = {eid: was[eid].blend(s, k) if eid in was else s for eid, s in states.items()}
                     elif old is not None:
                         del handover[deck.deck]
                         came = f"the {old[0].bpm:.1f} BPM groove" if groove else f"its {old[3]} show before"
@@ -402,13 +467,17 @@ async def run(
                         (deck.deck, deck.file, id(plan), i),
                         lambda deck=deck: feedlib.track_title(deck.file, deck.deck),
                         used,
-                        plan[i] if used != STANDIN and 0 <= i < len(plan) else None,
+                        plan[i] if used != STANDIN and 0 <= i < len(plan) and engine.program != AMBIENCE else None,
                     )
                     key = (deck.deck, deck.file, used, id(plan))
                     if key != showing:
                         showing = key
                         title = feedlib.track_title(deck.file, deck.deck)
-                        cd = None if used == STANDIN else arc.countdown(deck.file, a, plan, time.time())
+                        cd = (
+                            None
+                            if used == STANDIN or engine.program == AMBIENCE
+                            else arc.countdown(deck.file, a, plan, time.time())
+                        )
                         engine.surprise = cd  # the night's surprise: the wall uplighters lean in (engine/uplights.py)
                         feed.set_hello(feedlib.hello(a, plan, rig, real, title=title, director=used, countdown=cd))
                         name = Path(deck.file).name or f"{deck.artist} – {deck.title}".strip(" –")
@@ -448,7 +517,7 @@ async def run(
                         "phrase": i,
                         "decks": decks,
                         "bp": round(b + ph, 3),
-                        "arc": arc.snapshot(wall),
+                        "arc": {**arc.snapshot(wall), **replan_status(shows, waiting, deck.deck if parts else None, t)},
                         **({"link": listener.status()} if remote else {}),
                         **({"guard": guard} if guard else {}),
                         **({"ai_key": aikey.problem()} if aikey.problem() else {}),

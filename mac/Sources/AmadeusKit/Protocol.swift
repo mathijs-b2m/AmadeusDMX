@@ -371,9 +371,19 @@ public struct GoboState: Sendable, Equatable {
     public var shake: Float
     /// A prism splits the gobo beam into three.
     public var prism: Bool
+    /// Over it, a second wheel's gobo: its picture (-1: none, -2: one without a picture) and its wheel scrolling
+    /// (gobos per second, minus the other way).
+    public var layerPicture: Int
+    public var layerScroll: Float
+    /// An animation wheel turning in front of the gobo (flames, water), and its turn per second.
+    public var animation: Bool
+    public var animationTurn: Float
 
-    public init(picture: Int, next: Int = -1, slide: Float = 0, turn: Float = 0, shake: Float = 0, prism: Bool = false) {
+    public init(picture: Int, next: Int = -1, slide: Float = 0, turn: Float = 0, shake: Float = 0, prism: Bool = false,
+                layerPicture: Int = -1, layerScroll: Float = 0, animation: Bool = false, animationTurn: Float = 0) {
         self.picture = picture; self.next = next; self.slide = slide; self.turn = turn; self.shake = shake; self.prism = prism
+        self.layerPicture = layerPicture; self.layerScroll = layerScroll; self.animation = animation
+        self.animationTurn = animationTurn
     }
 }
 
@@ -434,13 +444,22 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var uncleJoe: Bool?
     /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
     public var uplighters: Int?
+    /// The operator's show preferences, in order (show/prefs.py; nil: an engine without them).
+    public var prefs: [ShowPref]?
+    /// The tracks being planned again after a change (a level, a knob, a preference), or the playing track's new
+    /// plan waiting for the next phrase (nil: nothing on its way).
+    public var replan: Replan?
 
     enum CodingKeys: String, CodingKey {
         case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
         case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
-        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters
+        case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters, prefs, replan
     }
 
+    /// The operator's Ambience is on: slow light, whatever the intensity level.
+    public var ambience: Bool { prefs?.contains(where: \.isAmbienceOn) == true }
+    /// The operator's Sequencing at Boost: lights taking turns in every energetic part (Ambience rests it).
+    public var sequencingBoost: Bool { !ambience && prefs?.contains { $0.name == "sequencing" && $0.value == "boost" } == true }
     public var stageName: String { stages.first { $0.first == stage }?.last ?? stage }
     /// The named show that plays, if any.
     public var namedShow: NamedShow? { namedShows?.first { $0.key == named } }
@@ -449,6 +468,29 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var standingBy: Bool { running == false }
     /// The stage is the operator's pick (the music hasn't moved the night on from it yet).
     public var isPicked: Bool { picked == true }
+}
+
+/// A change on its way to the lights (amadeus/show/live.py, replan_status): "planning" (the tracks planned again),
+/// or "waiting" (the playing track's new plan takes over as the next phrase starts, `inSeconds` from now; nil: in
+/// its last phrase, the next track brings it).
+public struct Replan: Decodable, Sendable, Equatable {
+    public var state: String
+    public var inSeconds: Double?
+
+    enum CodingKeys: String, CodingKey { case state, inSeconds = "in" }
+}
+
+/// One of the operator's show preferences (amadeus/show/prefs.py): its steps (the first: the show's own way) and where
+/// it stands, for the whole night.
+public struct ShowPref: Decodable, Sendable, Equatable, Identifiable {
+    public var name: String
+    public var steps: [String]
+    public var value: String
+    public var id: String { name }
+    /// At its first step: the show's own way.
+    public var isDefault: Bool { value == steps.first }
+    /// The operator's Ambience (amadeus/engine/ambience.py), switched on: slow light, the other preferences rest.
+    public var isAmbienceOn: Bool { name == "ambience" && value == "on" }
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.
@@ -535,8 +577,13 @@ public struct Frame: Decodable, Sendable {
             }
         }
         gobo = ((try? c.decodeIfPresent([[Float]?].self, forKey: .gobo)) ?? nil ?? []).map { g in
-            g.flatMap { $0.count >= 6 ? GoboState(picture: Int($0[0]), next: Int($0[1]), slide: $0[2], turn: $0[3], shake: $0[4],
-                                                  prism: $0[5] > 0.5) : nil }
+            g.flatMap { v in
+                guard v.count >= 6 else { return nil }
+                let more = v.count >= 10   // (an engine before the second wheel and the animation wheel sends six)
+                return GoboState(picture: Int(v[0]), next: Int(v[1]), slide: v[2], turn: v[3], shake: v[4], prism: v[5] > 0.5,
+                                 layerPicture: more ? Int(v[6]) : -1, layerScroll: more ? v[7] : 0,
+                                 animation: more && v[8] > 0.5, animationTurn: more ? v[9] : 0)
+            }
         }
         zoom = (try? c.decodeIfPresent([Float?].self, forKey: .zoom)) ?? nil ?? []
         ring = ((try? c.decodeIfPresent([[Float]?].self, forKey: .ring)) ?? nil ?? []).map { r in

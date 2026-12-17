@@ -149,10 +149,12 @@ fragment float4 decal_fragment(QuadOut in [[stage_in]]) {
 // ---------------------------------------------------------------- gobo beams: the pattern in the haze and where it lands
 // Every hole of a gobo throws its own shaft of light. A gobo beam is a volume: the view ray is marched through the
 // cone, the gobo picture (turned in its slot, sliding on its wheel) is its cross-section at every distance.
-struct GoboBeam { float4 apexLen; float4 dirRadius; float4 colorIntensity; float4 wheel; float4 axis; };
-struct GoboDecal { float4 centerRadius; float4 normal; float4 colorIntensity; float4 apexLen; float4 dirK; float4 wheel; float4 axis; };
+struct GoboBeam { float4 apexLen; float4 dirRadius; float4 colorIntensity; float4 wheel; float4 axis; float4 layer; };
+struct GoboDecal { float4 centerRadius; float4 normal; float4 colorIntensity; float4 apexLen; float4 dirK; float4 wheel; float4 axis; float4 layer; };
 // wheel: x the picture (texture slice; -1: the open hole), y the next one on the wheel, z how far the wheel has
-// turned towards it (0..1), w the lens radius; axis: xyz the picture's x direction across the beam, w its rotation
+// turned towards it (0..1), w the lens radius; axis: xyz the picture's x direction across the beam, w its rotation;
+// layer: what lies over the gobo: x a second wheel's picture (-1: none, -2: one without a picture), y how far that
+// wheel has scrolled (in gobos), z an animation wheel in front 0/1, w the animation wheel's angle
 struct GoboOut { float4 pos [[position]]; float3 world; uint iid [[flat]]; };
 
 constant float WHEEL_PITCH = 2.3;   // from one gobo to the next on the wheel, in gobo radii
@@ -174,6 +176,33 @@ float3 gobo_at(texture2d_array<float> pics, float2 q, float4 wheel, float rot, f
     pa = float2(c * pa.x + s * pa.y, -s * pa.x + c * pa.y);
     pb = float2(c * pb.x + s * pb.y, -s * pb.x + c * pb.y);
     return gobo_light(pics, pa, wheel.x, lod) + (wheel.z > 0.0 ? gobo_light(pics, pb, wheel.y, lod) : float3(0));
+}
+
+// a second wheel's gobo without a picture: an even breakup, holes of light between soft leaves
+float breakup(float2 p) {
+    float v = sin(p.x * 7.1 + sin(p.y * 4.3) * 1.7) * cos(p.y * 6.3 + sin(p.x * 3.7) * 1.4);
+    return smoothstep(-0.15, 0.35, v);
+}
+
+// an animation wheel: a big disc of radial slits turning below the gate, its slits running across the beam (rising
+// flames, water): the light it lets through at q
+float animation_at(float2 q, float angle) {
+    float2 c = q + float2(0.0, 2.4);   // (the disc's middle, well off the beam)
+    float a = atan2(c.y, c.x) + angle, r = length(c);
+    float s = sin(a * 34.0 + sin(r * 5.0 + a * 3.0) * 2.2);
+    return mix(0.18, 1.0, smoothstep(-0.25, 0.45, s));
+}
+
+// what lies over the gobo (layer): a second wheel's gobo (scrolling), an animation wheel; 1 where nothing is
+float3 gobo_layers(texture2d_array<float> pics, float2 q, float4 layer, float lod) {
+    float3 m = float3(1);
+    if (layer.x > -1.5) {   // the second wheel: its picture slides by as the wheel scrolls
+        float2 p = q + float2((fract(layer.y + 0.5) - 0.5) * WHEEL_PITCH, 0.0);
+        float edge = 1.0 - smoothstep(0.94, 1.0, length(p));
+        m *= layer.x >= 0.0 ? max(gobo_light(pics, p, layer.x, lod), float3(1.0 - edge)) : float3(mix(1.0, breakup(p), edge));
+    }
+    if (layer.z > 0.5) m *= animation_at(q, layer.w);
+    return m;
 }
 
 float3 beam_axis(float3 axis, float3 d) { return normalize(axis - d * dot(axis, d) + float3(1e-6, 0, 0)); }
@@ -261,7 +290,7 @@ fragment float4 gobo_beam_fragment(GoboOut in [[stage_in]], const device GoboBea
         float near = smoothstep(0.4, 2.5, s);
         // the picture as fine as a pixel there can show: near the lens it shrinks to a few pixels, blurred, not noise
         float lod = clamp(log2(64.0 * pixel * s / rr) + 1.0, 1.0, 6.0);
-        acc += gobo_at(pics, q, b.wheel, b.axis.w, lod) * (fade * near / rr);
+        acc += gobo_at(pics, q, b.wheel, b.axis.w, lod) * gobo_layers(pics, q, b.layer, lod) * (fade * near / rr);
     }
     // an open beam: as bright through its middle as the plain beams (their two faces), the pattern cuts it up
     float3 c = b.colorIntensity.rgb * acc * ds * b.colorIntensity.a * u.params.y;
@@ -293,7 +322,7 @@ fragment float4 gobo_decal_fragment(GoboOut in [[stage_in]], const device GoboDe
     // sharp where the picture is big on screen, blurred (a lower mip) where it is small
     float lod = log2(max(max(length(dfdx(q)), length(dfdy(q))) * 64.0, 1e-4));
     if (dot(q, q) >= 1.0) discard_fragment();
-    float3 m = gobo_at(pics, q, g.wheel, g.axis.w, max(lod, 0.0));
+    float3 m = gobo_at(pics, q, g.wheel, g.axis.w, max(lod, 0.0)) * gobo_layers(pics, q, g.layer, max(lod, 0.0));
     return float4(clean(g.colorIntensity.rgb * m * g.colorIntensity.a), 0);
 }
 

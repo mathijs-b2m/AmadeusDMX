@@ -56,8 +56,22 @@ struct GenreChip: View {
 }
 
 /// A program of its own: said loudly.
+/// The banner's Turn Off: dims and shrinks a little while held.
+private struct PressedOff: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
 struct ProgramBanner: View {
     let program: String
+    /// Switches the program off, for one switched on by hand (nil: none, e.g. a film score's own)
+    var off: (() -> Void)? = nil
+    /// Turn Off was pressed and the program still plays (the tracks are planned again): what to say meanwhile
+    var turningOff: String? = nil
 
     private var look: (symbol: String, title: String, line: String, help: String)? {
         switch program {
@@ -67,6 +81,12 @@ struct ProgramBanner: View {
         case "timecode":
             ("metronome", "TIMECODE SHOW", "Written for this song on this rig, every hit and swell in time",
              "A show written for this song on this set and rig ahead of time, and saved: every part you hear (kick, snare, riff, voice, bass) has lights of its own for the whole song, a melody climbs across its lights by pitch, and it plays the same to the frame every time.")
+        case "ambience":
+            ("moon.haze", "AMBIENCE", "Slow light in the music’s atmosphere, nothing on the beat",
+             "You switched Ambience on: the heads glide and gobos, prisms and colours mix gently. The music only sets how full the light is and its colours.")
+        case "sequencing":
+            ("square.grid.3x3", "SEQUENCING BOOST", "Lots of lights taking turns, in smaller groups, faster",
+             "You set Sequencing to Boost: in every energetic part neighbouring lights take turns, alternating in colour or switching on and off, faster and in smaller groups than the show’s own way.")
         case "cinematic":
             ("film.stack", "CINEMATIC PROGRAM", "Every hit played by its own fixtures, exactly on time",
              "A film-score track: no beat grid. The hits are found where they are, sorted into voices, and every voice plays its own fixtures; the biggest hits play the whole rig.")
@@ -83,6 +103,24 @@ struct ProgramBanner: View {
                     Text(look.line).font(.caption).opacity(0.85)
                 }
                 Spacer(minLength: 0)
+                if let turningOff {   // pressed: it says so until the banner goes
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini).tint(.white)
+                        Text(turningOff).font(.caption.weight(.semibold)).monospacedDigit()
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.white.opacity(0.12), in: .capsule)
+                    .help("Switching \(look.title.capitalized) off: the tracks are planned again, the new plan takes over as the next phrase starts")
+                } else if let off {
+                    Button(action: off) {
+                        Label("Turn Off", systemImage: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(.white.opacity(0.2), in: .capsule)
+                    }
+                    .buttonStyle(PressedOff())
+                    .help("Switch \(look.title.capitalized) off: back to the show on the beat")
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.vertical, 9)

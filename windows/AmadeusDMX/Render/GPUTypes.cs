@@ -59,23 +59,25 @@ public struct DecalInstance(Vector4 centerRadius, Vector4 normal, Vector4 color)
 }
 
 /// A beam with a gobo (Shaders/GoboBeam.hlsl): wheel = (picture, next picture, slide, lens radius), axis = (the
-/// picture's x direction across the beam, its rotation).
+/// picture's x direction across the beam, its rotation), layer = what lies over the gobo (a second wheel's picture,
+/// -1 none, -2 one without a picture; how far that wheel has scrolled; an animation wheel 0/1; its angle).
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public struct GoboBeamInstance(Vector4 apexLen, Vector4 dirRadius, Vector4 color, Vector4 wheel, Vector4 axis)
+public struct GoboBeamInstance(Vector4 apexLen, Vector4 dirRadius, Vector4 color, Vector4 wheel, Vector4 axis, Vector4 layer)
 {
     public Vector4 ApexLen = apexLen;       // xyz apex, w length
     public Vector4 DirRadius = dirRadius;   // xyz direction, w end radius
     public Vector4 Color = color;           // rgb, a intensity
     public Vector4 Wheel = wheel;           // x picture (texture slice; -1 the open hole), y next, z slide 0..1, w lens radius
     public Vector4 Axis = axis;             // xyz the picture's x direction, w its rotation (radians)
+    public Vector4 Layer = layer;
 
-    public const int Size = 80;
+    public const int Size = 96;
 }
 
 /// Where a gobo beam lands: the decal quad, and the beam it projects (apex and length, direction and spread per metre).
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct GoboDecalInstance(Vector4 centerRadius, Vector4 normal, Vector4 color, Vector4 apexLen, Vector4 dirK, Vector4 wheel,
-                                Vector4 axis)
+                                Vector4 axis, Vector4 layer)
 {
     public Vector4 CenterRadius = centerRadius;
     public Vector4 Normal = normal;         // xyz normal, w squash
@@ -84,8 +86,9 @@ public struct GoboDecalInstance(Vector4 centerRadius, Vector4 normal, Vector4 co
     public Vector4 DirK = dirK;             // xyz direction, w how much the radius grows per metre
     public Vector4 Wheel = wheel;
     public Vector4 Axis = axis;
+    public Vector4 Layer = layer;           // as GoboBeamInstance's
 
-    public const int Size = 112;
+    public const int Size = 128;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]

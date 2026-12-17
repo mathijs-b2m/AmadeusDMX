@@ -189,6 +189,51 @@ public static class Night
     /// The named shows' genres, in the engine's order (the menu's sections).
     public static IReadOnlyList<string> NamedShowGenres(IReadOnlyList<NamedShow> shows) => shows.Select(s => s.Genre).Distinct().ToList();
 
+    /// The line under the intensity while a change is on its way: planned into the tracks, then waiting for the
+    /// next phrase.
+    public static string ReplanText(Replan r) =>
+        r.State != "waiting" ? L("Re-planning the tracks…")
+        : r.In is not { } s ? L("New plan starts with the next track")
+        : s < 1 ? L("New plan starts now")
+        : L("New plan starts with the next phrase, in {0} s", Num.Round(s));
+
+    public static string ReplanHelp => L("A change you made (intensity, a knob, a preference) is planned into the tracks first, then the playing track takes it over as the next phrase starts, so the switch lands with the music");
+
+    /// A show preference's name, a step's, the line under it and its tooltip (amadeus/show/prefs.py).
+    public static string PrefTitle(string name) => name switch
+    {
+        "sequencing" => L("Sequencing"),
+        "ambience" => L("Ambience"),
+        _ => Formatting.Capitalized(name),
+    };
+
+    public static string PrefStep(string step) => step switch
+    {
+        "auto" => L("Auto"),
+        "boost" => L("Boost"),
+        "off" => L("Off"),
+        "on" => L("On"),
+        _ => Formatting.Capitalized(step),
+    };
+
+    public static string PrefStatus(ShowPref pref, bool lightshow, bool ambience) => lightshow ? L("Not in the Lightshow: it plays its own show")
+        : ambience && pref.Name != "ambience" ? L("Rests while Ambience is on")
+        : (pref.Name, pref.Value) switch
+        {
+            ("sequencing", "auto") => L("Now and then neighbouring lights take turns"),
+            ("sequencing", "boost") => L("Lots of lights taking turns, in smaller groups, faster"),
+            ("ambience", "off") => L("The show plays the music's beat"),
+            ("ambience", "on") => L("Slow light: gobos, prisms and colours melt into each other"),
+            _ => "",
+        };
+
+    public static string PrefHelp(string name) => name switch
+    {
+        "sequencing" => L("How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds"),
+        "ambience" => L("Slow, gentle light in place of the show on the beat: the heads glide, gobos, prisms and colours mix softly, and groups of lights take turns fading in and out. The music only sets the atmosphere, how full the light is and its colours: no hits, no drops, no strobes. The intensity level and the sequencing rest meanwhile. Best with a little haze. Re-plans the tracks in a few seconds"),
+        _ => "",
+    };
+
     public static string NamedShowHelp => L("A show with a style of its own, for a DJ who wants one look all set long: its colours, how the heads light and move. Every track is lit in it, whatever its genre. Takes a few seconds per track to prepare; the show keeps playing meanwhile.");
 
     /// The haze push's line: what the hazers do now.
@@ -228,6 +273,8 @@ public static class ArcMessage
     public static Dictionary<string, object> Named(string key) => Make("named", key);
     /// The operator's intensity level (1..5; 2: the show as designed).
     public static Dictionary<string, object> Level(int level) => Make("level", level);
+    /// The operator's show preferences, by name: a step each ("auto": the show's own way).
+    public static Dictionary<string, object> Prefs(Dictionary<string, string> steps) => Make("prefs", steps);
     /// Push the hazers at `level` (0..1) for `seconds`, then keep the room that hazy with a burst every `every`
     /// seconds; "auto" gives it back.
     public static Dictionary<string, object> Haze(double level, double seconds, double every) =>

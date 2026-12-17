@@ -5,13 +5,54 @@ namespace AmadeusDMX;
 
 public sealed class NowPlayingCard(AppModel model)
 {
+    /// The banner's program: the track's own, else the operator's Sequencing Boost on the show of looks.
+    string Program(Hello h) => h.Program.Length == 0 && model.Feed.Arc?.SequencingBoost == true ? "sequencing" : h.Program;
+
+    /// The banner's off button: the program switched on by hand, switched off where it was switched on.
+    Action? ProgramOff(string program, bool playing) => program switch
+    {
+        "ambience" => () => model.Feed.Send(ArcMessage.Prefs(new() { ["ambience"] = "off" })),
+        // (the show of looks with the operator's Boost: back to the show's own way)
+        "sequencing" => () => model.Feed.Send(ArcMessage.Prefs(new() { ["sequencing"] = "auto" })),
+        "timecode" or "lightshow" when playing => () => model.SetPlayProgram(PlayProgram.Looks),   // a track on its own
+        "timecode" or "lightshow" => () => model.Feed.Send(ArcMessage.Lightshow(false)),          // the night card's Timecode Show
+        _ => null,
+    };
+
+    /// Turn Off pressed: on which program, when (it says so until the program has gone, or for a while).
+    (string Program, DateTime At)? _turningOff;
+    string? _bannerShown;   // the banner as last built: program and note (the arc only rebuilds the card when it changes)
+
+    /// What the banner says after Turn Off while the program still plays: the new plan waiting for the next phrase,
+    /// or being made (null: not pressed, or long ago: the button again).
+    string? OffNote(string program)
+    {
+        if (_turningOff is not { } t || t.Program != program || (DateTime.Now - t.At).TotalSeconds >= 60) return null;
+        var replan = model.Feed.Arc?.Replan;
+        if (replan is { State: "waiting", In: { } s }) return L("Off in {0} s", (int)Math.Ceiling(s));
+        if (replan is { State: "waiting" }) return L("Off with the next track");
+        return L("Turning off…");
+    }
+
+    FrameworkElement? Banner(Hello h, bool playing)
+    {
+        var program = Program(h);
+        if (_turningOff?.Program != program) _turningOff = null;   // gone (or another one now): switched on again, the button
+        _bannerShown = BannerKey();
+        var off = ProgramOff(program, playing);
+        return ProgramBanner.Build(program, off is null ? null : () => { _turningOff = (program, DateTime.Now); off(); }, OffNote(program));
+    }
+
+    string BannerKey() => model.Feed.Hello is { } h ? $"{Program(h)}|{OffNote(Program(h))}" : "";
+
     readonly PadsCard _pads = new(model);  // (one for the card's life: its MIDI and keys outlive a rebuild)
 
     public FrameworkElement Build()
     {
         // rebuilt when the state, the track, the phrase or the guard changes; the times follow the feed by themselves
         var live = UI.Live(model, Content, nameof(AppModel.ShowState), nameof(AppModel.ShowTitle), nameof(AppModel.DjWaiting), nameof(AppModel.CurrentSet), nameof(AppModel.TimecodeNote))
-            .Bind(model.Feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.Phrase), nameof(LiveFeed.LaserGuard)], c => c.Rebuild(Content));
+            .Bind(model.Feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.Phrase), nameof(LiveFeed.LaserGuard)], c => c.Rebuild(Content))
+            .Bind(model.Feed, nameof(LiveFeed.Arc), c => { if (BannerKey() != _bannerShown) c.Rebuild(Content); });
         return ShowUI.Glass(live).MaxWidth(420).Leading();
     }
 
@@ -34,7 +75,7 @@ public sealed class NowPlayingCard(AppModel model)
             next is null ? null : Metric.Build("", $"→ {next.Section}", bind: t => t.Text = NowPlaying.NextValue(next, feed.Time), feed: feed));
         var rows = new List<UIElement?>
         {
-            ProgramBanner.Build(h.Program),
+            Banner(h, state.Kind == ShowStateKind.Playing),
             UI.HStack(8,
                 UI.Icon(state.Kind == ShowStateKind.Playing ? "music.note" : "dot.radiowaves.left.and.right").Secondary(),
                 UI.Text(h.Title, Font.Headline).Lines(1),

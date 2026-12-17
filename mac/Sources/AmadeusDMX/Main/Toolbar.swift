@@ -46,15 +46,17 @@ struct StatusPill: View {
                 .shadow(color: dot(state), radius: state.isActive ? 4 : 0)
             if let h = model.feed.hello, state.isActive {
                 let d = h.plan.indices.contains(model.feed.phrase) ? h.plan[model.feed.phrase] : nil
-                Text(h.title).lineLimit(1).frame(maxWidth: 260)
+                // short on room (a narrow window, a full toolbar): the title gives way, the section and time stay
+                Text(h.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 260).layoutPriority(-1)
                 if let d {
                     Text(d.section.capitalized)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color(simd: Sections.color(d.section)).opacity(0.85), in: .capsule)
                         .foregroundStyle(.white)
+                        .fixedSize()
                 }
-                Text(timeString(model.feed.time)).monospacedDigit().foregroundStyle(.secondary)
+                Text(timeString(model.feed.time)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             } else {
                 Text(model.showTitle).foregroundStyle(.secondary)
             }

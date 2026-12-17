@@ -563,8 +563,11 @@ public sealed record GoboPicture
 /// hole). Slide: how far the wheel has turned towards the next picture, 0..1. Turn: the gobo turning in its slot,
 /// turns per second, minus the other way. Shake: wobbles per second (0: still). Prism: a prism splits the gobo beam
 /// into three.
+/// Over it: a second wheel's gobo (LayerPicture -1 none, -2 one without a picture; LayerScroll gobos per second, ±)
+/// and an animation wheel turning in front (AnimationTurn turns per second, ±).
 public readonly record struct GoboState(int Picture, int Next = -1, float Slide = 0, float Turn = 0, float Shake = 0,
-                                        bool Prism = false);
+                                        bool Prism = false, int LayerPicture = -1, float LayerScroll = 0, bool Animation = false,
+                                        float AnimationTurn = 0);
 
 /// One laser beam: direction from the laser, colour and brightness.
 public readonly record struct LaserBeam(Vector3 Dir, Vector3 Color, float Bright);
@@ -620,6 +623,16 @@ public sealed record ArcStatus
     public bool? UncleJoe { get; init; }
     /// How many wall uplighters the rig has (Uncle Joe is offered when it has any).
     public int? Uplighters { get; init; }
+    /// The operator's show preferences, in order (amadeus/show/prefs.py; null: an engine without them).
+    public IReadOnlyList<ShowPref>? Prefs { get; init; }
+    /// The tracks being planned again after a change, or the playing track's new plan waiting for the next phrase
+    /// (null: nothing on its way).
+    public Replan? Replan { get; init; }
+
+    /// The operator's Ambience (amadeus/engine/ambience.py) is on: slow light, whatever the intensity level.
+    public bool Ambience => (Prefs ?? []).Any(p => p.Name == "ambience" && p.Value == "on");
+    /// The operator's Sequencing at Boost: lights taking turns in every energetic part (Ambience rests it).
+    public bool SequencingBoost => !Ambience && (Prefs ?? []).Any(p => p.Name == "sequencing" && p.Value == "boost");
 
     public string StageName => Stages.FirstOrDefault(s => s.Count > 0 && s[0] == Stage) is { Count: > 0 } s ? s[^1] : Stage;
     public double? Remaining => Elapsed is { } e ? Length - e : null;
@@ -649,6 +662,8 @@ public sealed record ArcStatus
             Named = J.Ref(c, "named", J.String), NamedShows = J.Ref(c, "named_shows", J.ArrayOf(AmadeusKit.NamedShow.From)),
             Level = J.Val(c, "level", J.Int), Levels = J.Val(c, "levels", J.Int),
             UncleJoe = J.Val(c, "uncle_joe", J.Bool), Uplighters = J.Val(c, "uplighters", J.Int),
+            Prefs = J.Ref(c, "prefs", J.ArrayOf(ShowPref.From)),
+            Replan = J.Ref(c, "replan", AmadeusKit.Replan.From),
         };
     }
 
@@ -663,9 +678,41 @@ public sealed record ArcStatus
         && MovementLevel == o.MovementLevel && Hold == o.Hold && Hazers == o.Hazers && Equals(Haze, o.Haze)
         && Lightshow == o.Lightshow && Named == o.Named && Level == o.Level && Levels == o.Levels
         && UncleJoe == o.UncleJoe && Uplighters == o.Uplighters
+        && (Prefs is null ? o.Prefs is null : o.Prefs is not null && Prefs.SequenceEqual(o.Prefs)) && Replan == o.Replan
         && (NamedShows is null ? o.NamedShows is null : o.NamedShows is not null && NamedShows.SequenceEqual(o.NamedShows));
 
     public override int GetHashCode() => HashCode.Combine(Stage, Heat, Elapsed, Manual.Count, Values.Count);
+}
+
+/// A change on its way to the lights (amadeus/show/live.py, replan_status): "planning" (the tracks planned again),
+/// or "waiting" (the playing track's new plan takes over as the next phrase starts, `In` seconds from now; null: in
+/// its last phrase, the next track brings it).
+public sealed record Replan
+{
+    public string State { get; init; } = "planning";
+    public double? In { get; init; }
+
+    public static Replan From(JsonElement c) => new() { State = J.Req(c, "state", J.String), In = J.Val(c, "in", J.Double) };
+}
+
+/// One of the operator's show preferences (amadeus/show/prefs.py): its steps (the first: the show's own way) and where
+/// it stands, for the whole night.
+public sealed record ShowPref
+{
+    public string Name { get; init; } = "";
+    public IReadOnlyList<string> Steps { get; init; } = [];
+    public string Value { get; init; } = "auto";
+    /// The show's own way: its first step.
+    public string Default => Steps.Count > 0 ? Steps[0] : "auto";
+    public bool IsDefault => Value == Default;
+
+    public static ShowPref From(JsonElement c) => new()
+    {
+        Name = J.Req(c, "name", J.String), Steps = J.Req(c, "steps", J.ArrayOf(J.String)), Value = J.Req(c, "value", J.String),
+    };
+
+    public bool Equals(ShowPref? o) => o is not null && Name == o.Name && Value == o.Value && Steps.SequenceEqual(o.Steps);
+    public override int GetHashCode() => HashCode.Combine(Name, Value);
 }
 
 /// A named show (amadeus/director/style.py, NAMED): a style of its own within a genre, for a DJ's whole set.
@@ -773,7 +820,10 @@ public sealed class Frame
     {
         if (e.ValueKind == JsonValueKind.Null) return null;
         var g = J.Array(e, J.Float);
-        return g.Length >= 6 ? new GoboState((int)g[0], (int)g[1], g[2], g[3], g[4], g[5] > 0.5f) : null;
+        if (g.Length < 6) return null;
+        var more = g.Length >= 10;   // (an engine before the second wheel and the animation wheel sends six)
+        return new GoboState((int)g[0], (int)g[1], g[2], g[3], g[4], g[5] > 0.5f, more ? (int)g[6] : -1, more ? g[7] : 0,
+                             more && g[8] > 0.5f, more ? g[9] : 0);
     }
 
     static Vector3? RingOf(JsonElement e) => Direction(e);   // [r, g, b]: three numbers, read like a direction

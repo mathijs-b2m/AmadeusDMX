@@ -25,6 +25,7 @@ class TrackShows:
         self.real_output = real_output
         self.shows: dict[str, tuple] = {}  # file → (analysis, plan, engine, director used)
         self.pending: set[str] = set()
+        self.reshaping: set[str] = set()  # tracks being planned again for a new shape (the night card says so)
         self.failed: dict[str, float] = {}  # file → when preparing it last failed
         self.stood_in: dict[str, float] = {}  # file → when the rules last stood in for the model (asked again later)
         self.status: dict[str, dict] = {}  # file → progress per step, for the visualiser
@@ -99,12 +100,20 @@ class TrackShows:
             return
         ambient = ", warm-up ambience" if len(shape) > 3 and shape[3] else ""
         level = f", intensity level {shape[4]}" if len(shape) > 4 else ""
+        level += "".join(f", {k} {v}" for k, v in (shape[5] if len(shape) > 5 else ()) if v != "auto")
         print(f"  ⇄ plans: heads {MOVES[shape[0]]}, a look held {shape[1]} phrase(s){ambient}{level}", flush=True)
         self.shape = level = shape
         with self.lock:
             files = [f for f in self.shows if f in self.directed]
         for f in files:
+            with self.lock:
+                self.reshaping.add(f)
             self.pool.submit(self._recalm, f, level)
+
+    def replanning(self) -> bool:
+        """Is a track being planned again for the arc's new shape (a level, a knob, a preference)?"""
+        with self.lock:
+            return bool(self.reshaping)
 
     def _recalm(self, file: str, level: tuple):
         from amadeus.show.arc import shape_plan
@@ -124,6 +133,10 @@ class TrackShows:
                     )
         except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
             print(f"  ⚠ could not calm {Path(file).name}: {e}")
+        finally:
+            with self.lock:
+                if level == self.shape:  # (a newer shape's plans are still on their way)
+                    self.reshaping.discard(file)
 
     def get(self, file: str):
         with self.lock:

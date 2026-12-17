@@ -10,12 +10,14 @@ crossfades).
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from pathlib import Path
 
 import numpy as np
 
 from amadeus.audio.model import Analysis, Phrase
+from amadeus.show import prefs
 
 NAME = "tempo"  # the "director" the deck status reports while the stand-in plays
 FPS = 46.875
@@ -135,7 +137,8 @@ def groove_analysis(bpm: float, duration: float, kind: str = "groove") -> Analys
 def build(
     rig: dict, bpm: float, duration: float, style_genre: str = "", real_output: bool = False, kind: str = "groove"
 ) -> tuple:
-    """(analysis, plan, engine, NAME): the stand-in show, in the same form as TrackShows' shows."""
+    """(analysis, plan, engine, NAME): the stand-in show, in the same form as TrackShows' shows. `kind` AMBIENCE: the
+    operator's slow light (engine/ambience.py), in one mood: the loop goes round without a seam."""
     from amadeus.director import RuleDirector, direct
     from amadeus.director.style import style_for
     from amadeus.engine import Engine
@@ -154,6 +157,8 @@ def build(
         bool(rig.get("stage", {}).get("outdoor")),
     )
     plan = direct(a, d, verbose=False)
+    if kind == prefs.AMBIENCE:
+        plan = [dataclasses.replace(p, palette=plan[0].palette) for p in prefs.ambience(plan, "on")]
     engine = Engine(a, plan, rig, real_output=real_output, fog_carry=True)
     engine.wheel_gaps = False  # never dark: its wheels wait for a gap of the groove's own
     return a, plan, engine, NAME
@@ -167,8 +172,8 @@ class StandIns:
     track's length. When the DJ software says which part of the track plays (djay: Buildup, Drop, Breakdown …), the
     groove plays as that part (KINDS); the part it says comes next is built ahead."""
 
-    def __init__(self, rig: dict, real_output: bool = False, style_genre=lambda: ""):
-        self.rig, self.real_output, self.style_genre = rig, real_output, style_genre
+    def __init__(self, rig: dict, real_output: bool = False, style_genre=lambda: "", ambient=lambda: False):
+        self.rig, self.real_output, self.style_genre, self.ambient = rig, real_output, style_genre, ambient
         self.shows: dict[tuple, tuple] = {}  # (deck, bpm, style, kind) → show (an engine per deck: it keeps state)
         self.playing: dict[int, tuple] = {}  # deck → (kind, show) it last got: kept while the next kind builds
         self.wanted: dict[int, list] = {}  # deck → the stand-ins it asked for last, most needed first
@@ -182,8 +187,12 @@ class StandIns:
         unprepared track is on a deck, so it is there when the DJ presses play."""
         bpm, style = round(track_bpm(deck, self.last_bpm), 1), self.style_genre()
         kind, after = kind_of(getattr(deck, "section", "")), kind_of(getattr(deck, "upcoming", ""))
+        slow = self.ambient()  # the operator's Ambience: the same slow light whatever part plays
+        plain = prefs.AMBIENCE if slow else "groove"
+        if slow:
+            kind = after = plain
         with self.lock:  # its part; a plain groove first-aid; the next part
-            wanted = [(deck.deck, bpm, style, k) for k in dict.fromkeys((kind, "groove", after))]
+            wanted = [(deck.deck, bpm, style, k) for k in dict.fromkeys((kind, plain, after))]
             self.wanted[deck.deck] = wanted
             if deck.deck not in self.builders and any(k not in self.shows for k in wanted):
                 self.builders.add(deck.deck)
@@ -193,9 +202,9 @@ class StandIns:
             if show is None and was and was[1][0].bpm == bpm:
                 show = was[1]  # the part before plays on while this one builds
             elif show is None:
-                show = self.shows.get((deck.deck, bpm, style, "groove"))
+                show = self.shows.get((deck.deck, bpm, style, plain))
             if show is not None:
-                if was and was[1] is not show and kind != "groove" and deck.play:
+                if was and was[1] is not show and kind != plain and deck.play:
                     print(f"  ♩ deck {deck.deck}: {deck.section} by the DJ software: the groove plays a {kind}")
                 self.playing[deck.deck] = (kind, show)
         if show is not None and deck.play and (deck.deck, deck.file, bpm) not in self.said:

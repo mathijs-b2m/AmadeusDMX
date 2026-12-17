@@ -219,6 +219,7 @@ def library() -> dict[str, dict]:
             _wheels_from_catalogue(d)
             _holds_from_catalogue(d)
             _turning_from_catalogue(d)
+            _textures_from_catalogue(d)
             _beam_fx_from_ranges(d)
             if _parts_from_catalogue(d):
                 _keep_parts(path, d)
@@ -343,6 +344,36 @@ def _turning_from_catalogue(d: dict):
     same = same and all(sorted(spin.get(k, [])) == sorted(mine.get(k, [])) for k in set(spin) | set(mine))
     if same and spin != mine:  # the same ranges, a turn read the wrong way round before
         own["prism_spin"] = {"prism": spin}
+
+
+TEXTURE_CHANNELS = ("anim", "anim_rot")  # channels QLC+ converter 15 plays that it held before
+
+
+def _textures_from_catalogue(d: dict):
+    """A QLC+ fixture added before converter 15 gets its animation wheel (anim, anim_rot: "animation") and its second
+    gobo wheel scrolling (gobo2_scroll) from the catalogue. Held channels only: modes mapped by hand or read from a
+    manual keep theirs; its own beam effects stay its own."""
+    if "qlc" not in d or d["qlc"].get("converter", 0) >= 15:
+        return
+    fresh = shadow.get(f"qlc:{d['qlc'].get('key', '')}") or {}
+    table = fresh.get("beam_fx", {})
+    if not ("animation" in table or "gobo2_scroll" in table):
+        return
+    own_modes = set(d.get("mapped", {}).get("modes", [])) | set(d.get("manual", {}).get("channels", {}))
+    took = set()
+    for mode, chans in d.get("modes", {}).items():
+        new = fresh.get("modes", {}).get(mode, [])
+        if len(new) != len(chans) or mode in own_modes:
+            continue
+        for k, (c, n) in enumerate(zip(chans, new, strict=False)):
+            if n["attr"] in TEXTURE_CHANNELS and "default" in c and all(x["attr"] != n["attr"] for x in chans):
+                chans[k] = dict(n)
+                took.add(n["attr"])
+    own = d.setdefault("beam_fx", {"open": {}})
+    if "animation" in table and "animation" not in own and took:
+        own["animation"] = {k: v for k, v in table["animation"].items() if k in took}
+    if "gobo2_scroll" in table and "gobo2_scroll" not in own and "gobo2" in own:
+        own["gobo2_scroll"] = table["gobo2_scroll"]
 
 
 PARTS_FROM = {"qlc": 14, "ofl": 7}  # the converters that read a fixture's lights from its channel names
@@ -891,6 +922,39 @@ def beam_effect(defn: dict, chans: list[dict], fx: str) -> str:
     return "open"
 
 
+def _turning(val: dict, speed: float, back: bool) -> int:
+    """A rotation channel's value for a speed (0..1), the one way or the other (where the fixture has both; one
+    that turns only one way, that way)."""
+    lo, hi = val["reverse"] if (back or "range" not in val) and "reverse" in val else val["range"]
+    return round(lo + (hi - lo) * min(max(speed, 0.0), 1.0))
+
+
+def _layers(defn: dict, chans: list[dict], shown: str, layer: str) -> list[tuple]:
+    """The (channel, value) pairs that lay `layer` (State.layer) over the effect `shown`: only what this mode has, on
+    channels the effect doesn't use itself (a prism on the gobo wheel's channel can't join a gobo)."""
+    table = defn.get("beam_fx", {})
+    used, out = set(table.get(shown, {})), []
+    for name in layer.split("+"):
+        entry = table.get(beam_effect(defn, chans, name), {})
+        if entry and not used & set(entry):
+            used |= set(entry)
+            out += entry.items()
+    return out
+
+
+TEXTURES = ("gobo2", "gobo2_scroll", "animation", "prism", "prism_spin")  # what can lie over a gobo (State.layer)
+
+
+def textures(defn: dict, chans: list[dict]) -> set[str]:
+    """The textures this fixture, in this mode, can lay over its gobo: a second wheel's gobo (still or scrolling), an
+    animation wheel turning in front of it, a prism. Each on channels of its own."""
+    shown = next((fx for fx in ("gobo_rotate", "gobo") if beam_effect(defn, chans, fx) == fx), "")
+    if not shown:
+        return set()
+    table = defn.get("beam_fx", {})
+    return {t for t in TEXTURES if t in table and beam_effect(defn, chans, t) == t and _layers(defn, chans, shown, t)}
+
+
 def zoom_of(s) -> float:
     """How wide the zoom opens for a state: 0 tightest .. 1 widest (a frost wash always wide)."""
     return 1.0 if getattr(s, "fx", "open") == "frost" else min(max(getattr(s, "zoom", 0.0), 0.0), 1.0)
@@ -1094,16 +1158,21 @@ def patch(buf: bytearray, fx: dict, states: dict, limit: float | None = None) ->
         if isinstance(val, list):  # one value per gobo
             overrides[attr] = val[getattr(first, "gobo", 0) % len(val)]
         elif isinstance(val, dict):  # rotation: [slow, fast] range, optionally the other direction
-            lo, hi = val["reverse"] if getattr(first, "fx_reverse", False) and "reverse" in val else val["range"]
-            overrides[attr] = round(lo + (hi - lo) * min(max(getattr(first, "fx_speed", 0.5), 0.0), 1.0))
+            overrides[attr] = _turning(val, getattr(first, "fx_speed", 0.5), getattr(first, "fx_reverse", False))
         else:
             overrides[attr] = val
-    layer = getattr(first, "layer", "")  # a texture from another wheel over the effect (State.layer)
+    layer = getattr(first, "layer", "")  # over the effect, from wheels of their own (State.layer)
     if layer and shown != "open":
-        entry = defn.get("beam_fx", {}).get(layer, {})
-        if isinstance(entry, dict) and set(entry) <= {c["attr"] for c in chans}:
-            for attr, val in entry.items():
-                overrides[attr] = val[getattr(first, "gobo", 0) % len(val)] if isinstance(val, list) else val
+        second = getattr(first, "layer_gobo", -1)
+        speed = getattr(first, "layer_speed", -1.0)
+        speed = speed if speed >= 0 else getattr(first, "fx_speed", 0.5)
+        for attr, val in _layers(defn, chans, shown, layer):
+            if isinstance(val, list):
+                overrides[attr] = val[(second if second >= 0 else getattr(first, "gobo", 0)) % len(val)]
+            elif isinstance(val, dict):  # turning, against the gobo under it
+                overrides[attr] = _turning(val, speed, not getattr(first, "fx_reverse", False))
+            else:
+                overrides[attr] = val
 
     for off, op, c, a, head, lens in ops:
         addr = base + off

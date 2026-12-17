@@ -60,18 +60,19 @@ extension StageRenderer {
 
         // the light over the width, as headBeam: in the haze where it is halfway, on the surface where it lands
         func goboBeam(_ p: SIMD3<Float>, _ d: SIMD3<Float>, spreadDeg: Float, color: SIMD3<Float>, intensity: Float,
-                      wheel: SIMD4<Float>, axis: SIMD4<Float>) {
+                      wheel: SIMD4<Float>, axis: SIMD4<Float>, layer: SIMD4<Float>) {
             let (len, surf) = room.hit(p, d, maxLen: 30)
             let r0 = wheel.w, R = max(r0 + 0.01, len * tan(spreadDeg * .pi / 360))
             let haze = BeamLight.gain(radius: (r0 + R) / 2), spot = BeamLight.gain(radius: R)
             goboBeams.append(GoboBeamInstance(apexLen: SIMD4(p, len), dirRadius: SIMD4(d, R), color: SIMD4(color, intensity * haze),
-                                              wheel: wheel, axis: axis))
+                                              wheel: wheel, axis: axis, layer: layer))
             if lands(surf) {
                 let n = Room.normal(surf)
                 let squash = max(1, min(3, 1 / max(0.25, abs(simd_dot(d, n)))))
                 goboDecals.append(GoboDecalInstance(centerRadius: SIMD4(p + d * len, max(0.12, R * 1.15)), normal: SIMD4(n, squash),
                                                     color: SIMD4(color, intensity * 0.75 * spot), apexLen: SIMD4(p, len),
-                                                    dirK: SIMD4(d, (R - r0) / max(len, 1e-3)), wheel: wheel, axis: axis))
+                                                    dirK: SIMD4(d, (R - r0) / max(len, 1e-3)), wheel: wheel, axis: axis,
+                                                    layer: layer))
             }
         }
 
@@ -205,10 +206,18 @@ extension StageRenderer {
                     func slot(_ k: Int) -> Float { k >= 0 && k < goboSlices ? Float(k) : -1 }
                     let wheel = SIMD4<Float>(slot(g.picture), slot(g.next), min(1, max(0, g.slide + wobble * 0.06)), 0.05)
                     let rot = (prism ? 0 : turn) + wobble * 0.25
+                    // over it: a second wheel's gobo (its wheel scrolling), an animation wheel turning; on our clock
+                    let scroll = (layerScroll[fx.id] ?? 0) + g.layerScroll * gdt
+                    let spin = ((animationTurn[fx.id] ?? 0) + g.animationTurn * 2 * .pi * gdt).truncatingRemainder(dividingBy: 2 * .pi)
+                    layerScroll[fx.id] = scroll.truncatingRemainder(dividingBy: 64)
+                    animationTurn[fx.id] = spin
+                    let second: Float = g.layerPicture >= 0 ? slot(g.layerPicture) : g.layerPicture == -2 ? -2 : -1
+                    let layer = SIMD4<Float>(second, scroll, g.animation ? 1 : 0, spin)
                     // a gobo is projected with the lens as it is (the haze cone's extra width would blur the pattern); its
                     // shafts a little brighter than a plain beam's haze, as the metal between them takes most of the light
                     for r in rays {
-                        goboBeam(p, r, spreadDeg: max(lens, 1), color: col, intensity: a * 1.1, wheel: wheel, axis: SIMD4(across, rot))
+                        goboBeam(p, r, spreadDeg: max(lens, 1), color: col, intensity: a * 1.1, wheel: wheel, axis: SIMD4(across, rot),
+                                 layer: layer)
                     }
                 } else {
                     for r in rays {

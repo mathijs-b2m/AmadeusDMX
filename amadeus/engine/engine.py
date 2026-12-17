@@ -23,6 +23,8 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director import Decision
 from amadeus.director.style import style_for
 from amadeus.engine import zones
+from amadeus.engine.ambience import NAME as AMBIENCE
+from amadeus.engine.ambience import AmbienceMixin
 from amadeus.engine.barrow import BarRowMixin
 from amadeus.engine.blinders import BlindersMixin
 from amadeus.engine.cinematic import CinematicMixin
@@ -36,6 +38,7 @@ from amadeus.engine.motion import DMX_LEAD_S, MOTION_FPS, MotionMixin, camera_he
 from amadeus.engine.party_lasers import PartyLasersMixin
 from amadeus.engine.rings import RingsMixin
 from amadeus.engine.rolls import RollsMixin
+from amadeus.engine.sequence import SequenceMixin
 from amadeus.engine.state import State
 from amadeus.engine.strobing import StrobingMixin
 from amadeus.engine.timecode import TimecodeMixin
@@ -55,7 +58,9 @@ PICKUP_LEAD = 0.65  # a section that leads in early: how far its look has come i
 def program_of(analysis: Analysis, plan: list[Decision]) -> str:
     """The program a track plays, if one of its own: "timecode" for a show written for the song ahead of time,
     "lightshow" for a plan the lightshow director made (both switched on by hand), "cinematic" for a film score;
-    "" for the show of looks."""
+    "ambience" for the operator's slow light (show/prefs.py); "" for the show of looks."""
+    if plan and plan[0].ambience:
+        return AMBIENCE
     if getattr(analysis, "hits", None) is None:
         return ""
     if plan and plan[0].source.startswith("timecode"):
@@ -86,6 +91,8 @@ class Engine(
     TubesMixin,
     BarRowMixin,
     LeadMixin,
+    SequenceMixin,
+    AmbienceMixin,
     CapsMixin,
 ):
     def __init__(
@@ -230,6 +237,8 @@ class Engine(
         self.gobo_groups = [gobos.groups(defn) for _, defn in self.head_fx]  # hand-made, else from the pictures
         self.gobo_needles = [gobos.needles(defn) for _, defn in self.head_fx]  # the ones that look like lasers
         self.gobo_all = [gobos.usable(defn) for _, defn in self.head_fx]  # a style the fixture hasn't: any of these
+        # what each head can lay over its gobo: a second wheel (still, scrolling), an animation wheel, a prism
+        self.head_textures = [fxlib.textures(defn, fxlib.channels(defn, f["mode"])) for f, defn in self.head_fx]
         n_gobos = [fxlib.gobo_count(defn) for _, defn in self.head_fx]
         self.gobo_favs = [  # the user's favourite gobos of each head's model (fxlib.favorites): preferred
             [g for g in fxlib.favorites(defn, "gobo") if 1 <= g <= n] for (_, defn), n in zip(self.head_fx, n_gobos)
@@ -255,12 +264,17 @@ class Engine(
         self._init_uplights(rig, fixtures)
         self._init_tubes(rig, fixtures)
         self._init_lead(rig)  # the rig's main character: the plan told around its heads (lead.py)
+        self._init_sequence(rig)  # lines of neighbours for the phrases' sequences (sequence.py)
         self._init_caps(rig)  # each group's ceiling, set by eye (rig/group_settings.py)
         self.program = program_of(analysis, plan)
-        if self.program:
+        if self.program == AMBIENCE:
+            self._init_ambience(rig)
+        elif self.program:
             self._init_cinematic(rig)
         self.traj = self._cached_trajectories()
         self._share_motors()
+        if self.program == AMBIENCE:
+            self._amb_hide()
         self.traj_n = len(next(iter(self.traj.values()))[0]) if self.traj else 2
 
     def _init_groups(self, rig: dict):
@@ -311,6 +325,10 @@ class Engine(
     def _look(self, t: float, peek: bool = False) -> tuple[int, dict[str, State]]:
         """The look at time t, as the show wants it. `peek`: only to see what's coming (wheels.py), not played."""
         i, d = self.decision_at(t)
+        if self.program == AMBIENCE:
+            states = self._ambience_scene(t)
+            self._caps(states)
+            return i, self._finish(states, t, peek)
         if self.program:
             states = self._cinematic_scene(t)
             self._blinders(t, states)
@@ -446,6 +464,8 @@ class Engine(
             s.r, s.g, s.b = fxlib.nearest_slot(like, (s.r, s.g, s.b))["rgb"]
         for eid, defn in self.wheels.items():  # show only colours the wheel can actually make
             s = states[eid]
+            if self.program == AMBIENCE and eid in self.amb_mixers:  # (CMY next to its wheel: the colour as it melts)
+                continue
             # A mechanical wheel can't follow 70 ms white flashes: those become a dimmer bump instead.
             slot = fxlib.nearest_slot(defn, (s.r, s.g, s.b))
             s.r, s.g, s.b = slot["rgb"]

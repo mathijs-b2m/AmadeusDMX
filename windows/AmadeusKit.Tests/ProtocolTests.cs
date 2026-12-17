@@ -49,6 +49,45 @@ public class ProtocolTests
         Assert.True(started.Running == true && !started.StandingBy && started.Remaining == 14340);
     }
 
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void TheShowPreferencesDecode()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Null(Arc(head + "}").Prefs);  // an older engine
+        var got = Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "high"}]}""");
+        Assert.Equal(new ShowPref { Name = "sequencing", Steps = ["low", "auto", "high"], Value = "high" }, Assert.Single(got.Prefs!));
+        Assert.Equal(got, Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "high"}]}"""));
+        Assert.NotEqual(got, Arc(head + """, "prefs": [{"name": "sequencing", "steps": ["low", "auto", "high"], "value": "low"}]}"""));
+    }
+
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void AmbienceIsRead()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        static string Prefs(string v) => head + """, "prefs": [{"name": "sequencing", "steps": ["auto", "boost"], "value": "boost"}, {"name": "ambience", "steps": ["off", "on"], "value": """ + $"\"{v}\"}}]}}";
+        Assert.True(Arc(Prefs("on")).Ambience);
+        Assert.False(Arc(Prefs("off")).Ambience);
+        Assert.Equal([false, true], Arc(Prefs("off")).Prefs!.Select(p => p.IsDefault));
+        Assert.False(Arc(head + "}").Ambience);
+        Assert.True(Arc(Prefs("off")).SequencingBoost);
+        Assert.False(Arc(Prefs("on")).SequencingBoost);   // (Ambience rests the sequencing)
+    }
+
+    // ported from mac/Tests/AmadeusKitTests/ArcStatusTests.swift
+    [Fact]
+    public void AReplanDecodes()
+    {
+        const string head = """{"on": true, "length": 14400, "stage": "peak", "stages": [], "event": "club", "events": [], "locked": false, "heat": 0.5, "trend": 0, "values": {}, "manual": [], "groups": 2, "playing": 2""";
+        static ArcStatus Arc(string json) => ArcStatus.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Null(Arc(head + "}").Replan);
+        Assert.Equal(new Replan { State = "waiting", In = 12 }, Arc(head + """, "replan": {"state": "waiting", "in": 12.0}}""").Replan);
+        Assert.Equal(new Replan { State = "waiting", In = null }, Arc(head + """, "replan": {"state": "waiting", "in": null}}""").Replan);
+    }
+
     [Fact]
     public void OutdoorStageRoundTrips()
     {
@@ -307,6 +346,10 @@ public class ProtocolTests
         var open = DecodeFrame("""{"type": "frame", "gobo": [[-1, 2, 0.5, 0, 0, 0]]}""");
         Assert.Equal(new GoboState(-1, 2, 0.5f), open.Gobo[0]);
         Assert.False(open.Gobo[0]!.Value.Prism);
+        // what lies over it: the second wheel's picture and scroll, the animation wheel and its turn
+        var layered = DecodeFrame("""{"type": "frame", "gobo": [[3, 4, 0, 0, 0, 0, -2, -0.14, 1, 0.12]]}""");
+        Assert.Equal(new GoboState(3, 4, LayerPicture: -2, LayerScroll: -0.14f, Animation: true, AnimationTurn: 0.12f), layered.Gobo[0]);
+        Assert.Equal(-1, open.Gobo[0]!.Value.LayerPicture);   // an engine sending six: nothing over it
         // too short is null; not sent is empty; the wrong type drops the field, not the frame
         Assert.Null(DecodeFrame("""{"type": "frame", "gobo": [[1, 2, 0.5]]}""").Gobo[0]);
         var none = DecodeFrame("""{"type": "frame"}""");
