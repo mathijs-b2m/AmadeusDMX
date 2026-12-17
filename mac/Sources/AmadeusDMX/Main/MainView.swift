@@ -37,6 +37,7 @@ struct MainView: View {
             .toolbar { toolbar }
             .toolbar(model.cleanStage ? .hidden : .visible, for: .windowToolbar)
         }
+        .onAppear { model.reopenMain = { [openWindow] in openWindow(id: "main") } }
         .onChange(of: model.cleanStage) { _, clean in   // a recording: Show Cam films, the pointer hides
             if clean { stage.showCam = true; NSCursor.setHiddenUntilMouseMoves(true) }
             // full screen on the display the window is on (a 16:9 screen gives a 16:9 picture), and out again

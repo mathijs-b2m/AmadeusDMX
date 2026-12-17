@@ -44,6 +44,7 @@ public sealed partial class App : Application
         var updater = Updater.Create();  // NetSparkle, for a release with a feed (Settings/Updater.cs); nil in a development build
         _model = new AppModel(updater);
         _window = new MainWindow(_model);
+        _window.AppWindow.Closing += AskBeforeClosing;  // during a show: ask first, the lights go dark
         _window.Closed += (_, _) => _model.Shutdown();  // the last window: the app quits, the lights black out
         _model.WallOutput.Attach(_window);  // the LED wall output never covers the monitor this window is on
         updater?.Attach(_model, _window);  // after Shutdown: a background download installs once the engine is stopped
@@ -57,6 +58,28 @@ public sealed partial class App : Application
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         AppInstance.GetCurrent().Activated += (_, _) => queue.TryEnqueue(() => _window.Activate());
         _window.Activate();
+    }
+
+    bool _asking;
+
+    /// Closing the window (its ✕, Alt+F4, the taskbar) while a show runs asks first: the lights go dark the moment the
+    /// engine stops. Only a person's close comes here; the updater's own Close() to install does not.
+    async void AskBeforeClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs e)
+    {
+        if (_model is null || _window is null || !_model.EngineRunning) return;
+        e.Cancel = true;
+        if (_asking) return;  // a second Alt+F4 while the question is up
+        _asking = true;
+        try
+        {
+            var playing = _model.PlayingFile is not null;
+            var quit = await Dialogs.Confirm(_window.Root,
+                playing ? L("Quit Amadeus DMX while a track plays?") : L("Quit Amadeus DMX during the live show?"),
+                playing ? L("The track stops and the lights go dark.") : L("The show stops and the lights go dark until you start it again."),
+                L("Quit Anyway"), destructive: true);
+            if (quit) _window.Close();
+        }
+        finally { _asking = false; }
     }
 }
 
