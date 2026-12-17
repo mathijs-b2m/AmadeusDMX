@@ -49,6 +49,9 @@ function Write-Settings($App, $Dir) {
         $settings.UpdateFeedUrl = $App.Feed
         $settings.UpdatePublicEdKey = (Get-Content -Raw $PublicKey).Trim()
     }
+    # Send Feedback's relay (feedback-relay/): from the build ($env:FEEDBACK_RELAY, a GitHub secret in releases), never
+    # from the source; without it the window opens the mail app
+    if ($env:FEEDBACK_RELAY -and $App.Name -eq 'AmadeusDMX') { $settings.FeedbackRelay = $env:FEEDBACK_RELAY }
     $settings | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $Dir 'appsettings.json')
 }
 

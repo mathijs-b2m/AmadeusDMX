@@ -50,6 +50,11 @@ updates_plist() {
 FEED_URL="${FEED_URL:-}"
 LINK_FEED_URL="${LINK_FEED_URL:-${FEED_URL:+${FEED_URL%/*}/appcast-link.xml}}"
 UPDATES="$(updates_plist "$FEED_URL")"
+# Send Feedback goes through the feedback relay (feedback-relay/): its address comes from the build
+# (FEEDBACK_RELAY, a GitHub secret in releases), never from the source. Without it the window opens the mail app.
+FEEDBACK_RELAY="${FEEDBACK_RELAY:-}"
+FEEDBACK_PLIST=""
+if [ -n "$FEEDBACK_RELAY" ]; then FEEDBACK_PLIST="  <key>AmadeusFeedbackRelay</key><string>${FEEDBACK_RELAY}</string>"; fi
 LINK_UPDATES="$(updates_plist "$LINK_FEED_URL")"
 
 # signing, the best there is on this Mac: the Developer ID certificate (Gatekeeper opens the app without asking,
@@ -154,6 +159,7 @@ cp "$BIN" "$APP/Contents/MacOS/AmadeusDMX"
 embed_sparkle "$APP" AmadeusDMX
 
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/release-notes/whats-new.md" "$APP/Contents/Resources/whats-new.md"  # the What's New window (WhatsNew.swift)
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -175,6 +181,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSLocalNetworkUsageDescription</key>
   <string>Amadeus DMX sends DMX to your lights over Art-Net and listens to VirtualDJ on this Mac.</string>
 ${ENGINE_ROOT}
+${FEEDBACK_PLIST}
 ${UPDATES}
 </dict>
 </plist>

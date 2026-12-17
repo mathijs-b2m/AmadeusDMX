@@ -1,0 +1,125 @@
+// Feedback: a problem, a compliment or an idea, written in the app and sent by the app itself through our relay
+// (feedback-relay/: a Cloudflare Worker that holds the Mailgun key; the app is open source, so no key in it).
+// Without the relay, or when it can't be reached, the person's own mail app (mailto:) or a copy.
+// Port of mac/Sources/AmadeusKit/Feedback.swift: the same message.
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using static AmadeusKit.Strings;
+
+namespace AmadeusKit;
+
+public static class Feedback
+{
+    public enum Kind { Problem, Compliment, Idea }
+
+    public static readonly Kind[] Kinds = [Kind.Problem, Kind.Compliment, Kind.Idea];
+
+    /// Where it goes. Empty: the window says so and sends nothing.
+    public static string Address => HelpLinks.FeedbackAddress;
+
+    /// The relay the app sends through (nil: none, the mail app instead): https only, from the build (appsettings.json
+    /// FeedbackRelay, build.ps1's $env:FEEDBACK_RELAY: a GitHub secret, not in the source). `-feedbackRelay
+    /// http://…:8787` tries another one for one run (a relay run locally with `npx wrangler dev`), plain http too.
+    public static Uri? Relay
+    {
+        get
+        {
+            if (Defaults.Standard.String("feedbackRelay") is { } arg) return Uri.TryCreate(arg, UriKind.Absolute, out var a) ? a : null;
+            return Uri.TryCreate(AppSettings.FeedbackRelay, UriKind.Absolute, out var u) && u.Scheme == "https" ? u : null;
+        }
+    }
+
+    /// What the relay takes (feedback-relay/src/index.js `validate`).
+    public sealed record Submission(Kind Kind, string Message, IReadOnlyList<string> Details, string Version, string Platform, string ReplyTo)
+    {
+        public string Json() => JsonSerializer.Serialize(new
+        {
+            app = "Amadeus DMX",
+            kind = Kind.ToString().ToLowerInvariant(),
+            message = Message.Replace("\r\n", "\n").Trim(),
+            details = Details,
+            version = Version,
+            platform = Platform,
+            replyTo = ReplyTo.Trim(),
+        });
+    }
+
+    /// Why a send failed, in words for the window; `Offline`: the relay could not be reached.
+    public sealed record SendError(string Message, bool Offline);
+
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// Sends it through the relay; null when sent.
+    public static async Task<SendError?> Send(Submission s, Uri? relay = null, HttpMessageHandler? handler = null)
+    {
+        relay ??= Relay;
+        if (relay is null) return new SendError(L("There is no feedback relay in this version."), false);
+        var http = handler is null ? Http : new HttpClient(handler);
+        try
+        {
+            using var content = new StringContent(s.Json(), Encoding.UTF8, "application/json");
+            using var res = await http.PostAsync(new Uri(relay, "send"), content);
+            if ((int)res.StatusCode == 200) return null;
+            string? reason = null;
+            try { reason = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetString(); }
+            catch (Exception) { }
+            return new SendError(reason ?? L("The feedback service answered {0}.", (int)res.StatusCode), false);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return new SendError(L("Amadeus DMX could not reach the feedback service. Are you online?"), true);
+        }
+    }
+
+    /// A reply address worth sending: empty, or something@somewhere.tld (the relay checks the same).
+    public static bool IsReplyAddress(string s)
+    {
+        var t = s.Trim();
+        return t.Length == 0 || Regex.IsMatch(t, "^[^\\s@<>,;\"]+@[^\\s@<>,;\"]+\\.[^\\s@<>,;\"]+$");
+    }
+
+    /// The English name, in the subject (the mail is read in English, whatever the app's language).
+    public static string Title(this Kind k) => k switch
+    {
+        Kind.Problem => "Problem",
+        Kind.Compliment => "Compliment",
+        _ => "Idea",
+    };
+
+    public static string Symbol(this Kind k) => k switch
+    {
+        Kind.Problem => "exclamationmark.triangle",
+        Kind.Compliment => "heart",
+        _ => "lightbulb",
+    };
+
+    /// "Amadeus DMX 1.12.0 (Windows) · Problem: the wall flickers at the drop"
+    public static string Subject(Kind kind, string version, string platform, string message)
+    {
+        var first = message.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+        var words = first.Length > 60 ? first[..57].Trim() + "…" : first;
+        return $"Amadeus DMX {version} ({platform}) · {kind.Title()}" + (words.Length == 0 ? "" : $": {words}");
+    }
+
+    /// The message, then the details (when the person keeps them in) under a line.
+    public static string Body(string message, IReadOnlyList<string> details)
+    {
+        var out_ = message.Replace("\r\n", "\n").Trim();
+        if (details.Count > 0) out_ += "\n\n--\n" + string.Join("\n", details);
+        return out_ + "\n";
+    }
+
+    /// The whole email as text, for when there is no mail app: copy it into any mail.
+    public static string PlainText(string subject, string body) => $"To: {Address}\nSubject: {subject}\n\n{body}";
+
+    public static string? Mailto(string subject, string body)
+    {
+        if (Address.Length == 0) return null;
+        // only letters, digits and -._~ unescaped: mail apps differ in how they read + & = and line ends
+        static string Enc(string s) => Uri.EscapeDataString(s.Replace("\r\n", "\n").Replace("\n", "\r\n"))
+            .Replace("!", "%21").Replace("'", "%27").Replace("(", "%28").Replace(")", "%29").Replace("*", "%2A");
+        return $"mailto:{Address}?subject={Enc(subject)}&body={Enc(body)}";
+    }
+}

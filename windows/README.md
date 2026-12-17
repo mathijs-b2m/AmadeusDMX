@@ -61,6 +61,10 @@ The installer puts the app in `C:\Program Files\Amadeus DMX` for everyone (asks 
 first dialog, in `%LOCALAPPDATA%\Programs\Amadeus DMX` for you alone. It adds a Start menu entry and, if you
 like, a desktop icon, closes a running app before an upgrade, and replaces `engine\` and `runtime\` whole.
 
+**Release notes first:** what changed goes in `release-notes/whats-new.md`, which the apps show in their What's
+New window after the update and the release puts on GitHub. Before tagging, rename its `## Unreleased` part to
+the version and commit that ([AGENTS.md](../AGENTS.md) has the steps).
+
 **On GitHub:** push a tag (`git tag v0.3.0 && git push origin v0.3.0`). `.github/workflows/release.yml` builds
 the Mac and the Windows apps side by side; once both are done, one **draft** release carries the disk images,
 the installers, every update feed and one `SHA256SUMS.txt`; you publish it on GitHub. Actions › Release ›

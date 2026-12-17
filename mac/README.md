@@ -54,6 +54,10 @@ Your data stays out of the app, in `~/Library/Application Support/Amadeus DMX` (
 fixtures you added or calibrated, the cache), so replacing the app never touches it. The engine finds both
 through `AMADEUS_ROOT` and `AMADEUS_DATA` (`amadeus/paths.py`).
 
+**Release notes first:** what changed goes in `release-notes/whats-new.md`, which the apps show in their What's
+New window after the update and the release puts on GitHub. Before tagging, rename its `## Unreleased` part to
+the version and commit that ([AGENTS.md](../AGENTS.md) has the steps).
+
 **On GitHub:** push a tag (`git tag v0.2.0 && git push origin v0.2.0`). `.github/workflows/release.yml` runs
 the checks, builds both apps and makes a **draft** release with the disk images and their SHA-256 sums; you
 publish it on GitHub. Actions › Release › *Run workflow* makes the same build as a workflow artifact only.

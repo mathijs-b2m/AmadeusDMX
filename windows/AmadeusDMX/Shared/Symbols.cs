@@ -59,7 +59,7 @@ public static class Symbols
         ["tv"] = "\uE7F4", ["paintpalette"] = "\uE790", ["bolt"] = "\uE945", ["cloud"] = "\uE753", ["guitars"] = "\uE8D6",
         ["airplane"] = "\uE709", ["headphones"] = "\uE7F6", ["gamecontroller"] = "\uE7FC", ["circle"] = "\uEA3A",
         // the Set page, the wizard
-        ["rays"] = "\uE945", ["lightbulb"] = "\uEA80",
+        ["rays"] = "\uE945", ["lightbulb"] = "\uEA80", ["heart"] = "\uEB51",
         // the rig editor
         ["lamp.floor"] = "\uEA80", ["capsule.portrait"] = "", ["square"] = "\uE739", ["star.circle"] = "\uE734", ["star.circle.fill"] = "\uE735",
         // the groups panel

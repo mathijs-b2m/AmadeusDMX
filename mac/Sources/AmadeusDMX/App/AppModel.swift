@@ -239,6 +239,17 @@ final class AppModel {
     /// Opens the main window again (set by the window): closing it during a show asks to quit, and Cancel keeps
     /// the show and brings its window back.
     @ObservationIgnored var reopenMain: (() -> Void)?
+
+    // MARK: What's New (Main/WhatsNewView.swift)
+
+    /// release-notes/whats-new.md as this version ships it (nil in a build without it).
+    @ObservationIgnored let releaseNotes = ReleaseNotes.bundled()
+    /// What the What's New window shows: the news at launch, or everything up to this version from the Help menu.
+    var whatsNewShown: [ReleaseNotes.Release] = []
+    /// The window comes up by itself at launch (MainView): the first start after an update with notes for the Mac.
+    @ObservationIgnored private(set) var whatsNewAtLaunch = false
+
+    func showWhatsNew() { whatsNewShown = releaseNotes?.upTo(updates.version) ?? [] }
     var playingFile: URL?
     /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
     /// ahead of time; a live show switches it in the night card).
@@ -277,7 +288,14 @@ final class AppModel {
     }
 
     init() {
+        // nothing saved yet (here or under the old name): a first start, nothing is "new" to this person
+        let isNewUser = (UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty ?? true)
+            && UserDefaults.standard.persistentDomain(forName: "io.github.decisivelightning.app") == nil
         Self.adoptOldSettings()
+        if let notes = releaseNotes {
+            whatsNewShown = WhatsNewLaunch.releasesToShow(notes, version: updates.version, isNewUser: isNewUser)
+            whatsNewAtLaunch = !whatsNewShown.isEmpty
+        }
         updates.isBusy = { [weak self] in self?.engineRunning ?? false }
         engine.onLine = { [weak self] line in
             if line.contains("timecode show") { self?.timecodeLine = line.trimmingCharacters(in: .whitespaces) }

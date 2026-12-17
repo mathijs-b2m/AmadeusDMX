@@ -8,4 +8,6 @@ public static class HelpLinks
     public const string SystemRequirements = Repository + "/blob/main/docs/system-requirements.md";
     public const string Assistants = Repository + "/blob/main/docs/ai-assistants.md";
     public const string ReleaseNotes = Repository + "/releases";
+    /// Where Help › Send Feedback… mails to (Feedback.cs). Empty: the window says there is no address.
+    public const string FeedbackAddress = "dmxamadeus@gmail.com";
 }
