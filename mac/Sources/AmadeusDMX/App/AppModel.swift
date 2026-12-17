@@ -236,6 +236,9 @@ final class AppModel {
         section = .rig
     }
     var showZones = UserDefaults.standard.bool(forKey: "showZones")   // -showZones YES
+    /// Opens the main window again (set by the window): closing it during a show asks to quit, and Cancel keeps
+    /// the show and brings its window back.
+    @ObservationIgnored var reopenMain: (() -> Void)?
     var playingFile: URL?
     /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
     /// ahead of time; a live show switches it in the night card).

@@ -70,6 +70,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
+    /// Quitting (⌘Q, the Dock, logging out, closing the last window) while a show runs asks first: the lights go
+    /// dark the moment the engine stops.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            guard let model, model.engineRunning, !model.updates.quitsToInstall else { return .terminateNow }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            if model.playingFile != nil {
+                alert.messageText = "Quit Amadeus DMX while a track plays?"
+                alert.informativeText = "The track stops and the lights go dark."
+            } else {
+                alert.messageText = "Quit Amadeus DMX during the live show?"
+                alert.informativeText = "The show stops and the lights go dark until you start it again."
+            }
+            let quit = alert.addButton(withTitle: "Quit Anyway")
+            quit.hasDestructiveAction = true
+            quit.keyEquivalent = ""
+            let cancel = alert.addButton(withTitle: "Cancel")
+            cancel.keyEquivalent = "\r"  // Return (or a stray ⌘Q, Esc) keeps the show going
+            NSApp.activate()
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateNow }
+            // the last window was closed: the show keeps running, so bring its window back
+            if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { model.reopenMain?() }
+            return .terminateCancel
+        }
+    }
+
     func applicationWillTerminate(_ n: Notification) {
         // stop the engine cleanly: it blacks out the lights before it exits
         MainActor.assumeIsolated { model?.shutdown() }
