@@ -35,7 +35,8 @@ public static class ProgramBanner
         _ => null,
     };
 
-    public static FrameworkElement? Build(string program)
+    /// `off`: switches the program off, for one switched on by hand (null: none, e.g. a film score's own).
+    public static FrameworkElement? Build(string program, Action? off = null)
     {
         if (Look(program) is not { } look) return null;
         var white = Tint.Brush(Tint.White);
@@ -55,7 +56,24 @@ public static class ProgramBanner
                 UI.VStack(1,
                     title.Leading(),
                     UI.Text(look.Line, Font.Caption).Foreground(white).Opacity(0.85).Leading()),
-                UI.Spacer()),
+                UI.Spacer(),
+                off is null ? null : OffButton(look.Title, off, white)),
         }.Tooltip(look.Help);
+    }
+
+    static Button OffButton(string title, Action off, Brush white)
+    {
+        var name = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(title.ToLower());
+        var b = new Button
+        {
+            Content = UI.HStack(5, UI.Icon("xmark", 11).Foreground(white), UI.Text(L("Turn Off"), Font.Caption).Foreground(white)),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(51, 255, 255, 255)),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(9, 4, 9, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+        }.Tooltip(L("Switch {0} off: back to the show on the beat", name));
+        b.Click += (_, _) => off();
+        return b;
     }
 }

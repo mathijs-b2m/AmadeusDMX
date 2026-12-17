@@ -1791,6 +1791,8 @@
   "Pink": "Rosa",
   "Ambience": "Ambiente",
   "AMBIENCE": "AMBIENTE",
+  "Turn Off": "Apagar",
+  "Switch {0} off: back to the show on the beat": "Apagar {0}: vuelve el show al ritmo",
   "Slow light: gobos, prisms and colours melt into each other": "Luz lenta: gobos, prismas y colores se funden entre sí",
   "The show plays the music's beat": "El show sigue el ritmo de la música",
   "Rests while Ambience is on": "En pausa mientras Ambiente está encendido",

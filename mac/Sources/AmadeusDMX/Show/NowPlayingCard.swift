@@ -5,6 +5,19 @@ import SwiftUI
 struct NowPlayingCard: View {
     @Environment(AppModel.self) private var model
 
+    /// The banner's off button: the program switched on by hand, switched off where it was switched on
+    private func programOff(_ program: String, playing: Bool) -> (() -> Void)? {
+        switch program {
+        case "ambience":
+            return { model.feed.send(["type": "arc", "prefs": ["ambience": "off"]]) }
+        case "timecode", "lightshow":
+            if playing { return { model.setPlayProgram(.looks) } }   // a track on its own
+            return { model.feed.send(["type": "arc", "lightshow": false]) }   // the night card's Timecode Show
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         let state = model.showState
         Group {
@@ -13,7 +26,7 @@ struct NowPlayingCard: View {
                 let d = h.plan.indices.contains(i) ? h.plan[i] : nil
                 let next = h.plan.indices.contains(i + 1) ? h.plan[i + 1] : nil
                 VStack(alignment: .leading, spacing: 8) {
-                    ProgramBanner(program: h.program)
+                    ProgramBanner(program: h.program, off: programOff(h.program, playing: state == .playing))
                     HStack(spacing: 8) {
                         Image(systemName: state == .playing ? "music.note" : "dot.radiowaves.left.and.right")
                             .foregroundStyle(.secondary)

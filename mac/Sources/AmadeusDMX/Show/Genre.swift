@@ -58,6 +58,8 @@ struct GenreChip: View {
 /// A program of its own: said loudly.
 struct ProgramBanner: View {
     let program: String
+    /// Switches the program off, for one switched on by hand (nil: none, e.g. a film score's own)
+    var off: (() -> Void)? = nil
 
     private var look: (symbol: String, title: String, line: String, help: String)? {
         switch program {
@@ -86,6 +88,16 @@ struct ProgramBanner: View {
                     Text(look.line).font(.caption).opacity(0.85)
                 }
                 Spacer(minLength: 0)
+                if let off {
+                    Button(action: off) {
+                        Label("Turn Off", systemImage: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(.white.opacity(0.2), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Switch \(look.title.capitalized) off: back to the show on the beat")
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.vertical, 9)
