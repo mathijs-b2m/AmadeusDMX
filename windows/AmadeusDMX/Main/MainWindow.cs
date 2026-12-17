@@ -74,7 +74,7 @@ public sealed partial class MainWindow : Window
         detail.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         detail.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var toolbar = Toolbar();
-        var banner = new LimiterBanner(_model).Build();  // a row of its own above the page: it pushes the page down, never covers it
+        var banner = new LimiterBanner(_model).Build();  // a row of its own above the page: it pushes the page down, never covers it; it hides itself in Clean Stage
         Grid.SetRow(toolbar, 0);
         Grid.SetRow(banner, 1);
         Grid.SetRow(_page, 2);
@@ -112,7 +112,6 @@ public sealed partial class MainWindow : Window
             var clean = _model.CleanStage;
             titleBar.Visible(!clean);
             toolbar.Visible(!clean);
-            banner.Visible(!clean);
             _nav.IsPaneVisible = !clean;
             CleanStageScreen(clean);
         });
