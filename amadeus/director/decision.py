@@ -81,6 +81,10 @@ class Decision:
     # The operator's intensity level speeds the heads up (show/arc.py push_plan): their paths this many times as
     # fast as the intensity's own tempo (1: as designed). Beat-landed moves keep landing on a beat.
     pace: float = 1.0
+    # The heads' clock (engine/motion.py flows): "flow" runs a smooth path at a steady pace of its own, in seconds,
+    # whatever the tempo (the lights carry the rhythm); "beat" lands it on the beat; "auto" the show's own choice
+    # (on the beat only in peak drops). Set by the operator's Movement preference (show/prefs.py).
+    move_clock: str = "auto"
     # Sequencing (engine/sequence.py): neighbouring lights taking turns, "<steps>x<size> <mode> <clock> <lines>",
     # e.g. "4x2 onoff 1/8 pars"; empty: none. Set by the show's sequencing preference (show/prefs.py).
     sequence: str = ""

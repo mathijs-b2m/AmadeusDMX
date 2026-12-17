@@ -14,6 +14,10 @@ preference from the feed (`snapshot`), in this order.
   section (each section's next in turn, so the drops don't all look alike): more steps, smaller groups, faster
   clocks, on more lines. (No "less": 2026-12-10 the user found a Low step made no sense; the show's own amount is
   the least.)
+- **Movement** (engine/motion.py `flows`): the heads' clock. Auto: smooth paths at a steady pace of their own, in
+  seconds whatever the tempo, the lights carrying the rhythm; only the peak drops land the heads on the beat (and moves
+  that are steps by nature: swing, bounce, sway, …). Flowing: never on the beat, the steps turned into their smooth
+  path (a swing into a sweep). On the beat: every path landing on the beat, the show as it was before 2026-12-17.
 - **Ambience** (engine/ambience.py), off or on: in place of the show of looks, slow light. The heads glide, gobos,
   prisms and colours mix gently, nothing plays a beat or a drop: the music only sets the atmosphere. The intensity
   level, the sequencing and the arc's knobs have nothing to do in it (show/arc.py, `plan_shape` and `apply`).
@@ -84,6 +88,22 @@ def sequencing(plan: list, step: str, level: int | None = None) -> list:
     return out
 
 
+MOVEMENT = "movement"
+# Flowing: a step that lands by nature turns into the smooth path closest to it.
+SMOOTH_OF = {"swing": "sweep", "bounce": "nod", "step_on_beat": "circle", "sway": "figure8", "zigzag": "sweep",
+             "pour": "nod", "interleave": "scissor"}  # fmt: skip
+
+
+def movement(plan: list, step: str, level: int | None = None) -> list:
+    """The plan at a Movement step (see the module's doc). Auto leaves the clock to the engine."""
+    if step == "flowing":
+        return [replace(d, move_clock="flow", movement=SMOOTH_OF.get(d.movement, d.movement),
+                        movement2=SMOOTH_OF.get(d.movement2, d.movement2)) for d in plan]  # fmt: skip
+    if step == "beat":
+        return [replace(d, move_clock="beat") for d in plan]
+    return plan
+
+
 AMBIENCE = "ambience"
 
 
@@ -113,7 +133,11 @@ class Pref:
     plan: Callable[[list, str, int | None], list]
 
 
-PREFS = (Pref("sequencing", (AUTO, "boost"), sequencing), Pref(AMBIENCE, ("off", "on"), ambience))
+PREFS = (
+    Pref(MOVEMENT, (AUTO, "flowing", "beat"), movement),
+    Pref("sequencing", (AUTO, "boost"), sequencing),
+    Pref(AMBIENCE, ("off", "on"), ambience),
+)
 RENAMED = {"sequencing": {"high": "boost"}}  # (steps saved under an earlier name)
 BY_NAME = {p.name: p for p in PREFS}
 DEFAULT = {p.name: p.steps[0] for p in PREFS}

@@ -79,7 +79,7 @@ def _az(d):
 
 def test_fan_is_a_crown_of_beams_out_of_the_circle(show):
     _, plan, k, e = show
-    d = replace(plan[k], movement="sweep", formation="fan", aim="sky", grouping="unison")
+    d = replace(plan[k], movement="sweep", formation="fan", aim="sky", grouping="unison", move_clock="beat")
     ts = np.array([d.start + 1.0])
     az = {j: float(_az(e._head_dir_v(d, ts, j))[0]) for j in range(len(e.heads))}
     ring = e.rings[0]
@@ -117,8 +117,8 @@ def test_focus_is_a_cone_and_cross_a_twister(show):
 
 def test_a_wave_runs_round_the_ring(show):
     _, plan, k, e = show
-    d = replace(plan[k], movement="nod", formation="wave", aim="crowd", grouping="unison")
-    ts = np.linspace(d.start + 1, d.start + 9, 400)
+    d = replace(plan[k], movement="nod", formation="wave", aim="crowd", grouping="unison", move_clock="beat")
+    ts = np.linspace(d.start + 1, d.start + 9, 400)  # (half a beat a head: the beat's clock)
     order = sorted(range(len(e.heads)), key=lambda j: e.rings[j]["frac"])
     el = [np.degrees(np.arcsin(e._head_dir_v(d, ts, j)[:, 2])) for j in order]
     lags = [int(np.argmax(np.correlate(x - x.mean(), el[0] - el[0].mean(), "full"))) for x in el]

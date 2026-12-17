@@ -333,7 +333,7 @@ public sealed class NightCard(AppModel model)
         foreach (var pref in prefs)
         {
             var name = pref.Name;
-            var icon = UI.Icon(name switch { "sequencing" => "square.grid.3x3", "ambience" => "moon.haze", _ => "slider.horizontal.3" }).Frame(width: 18);
+            var icon = UI.Icon(name switch { "movement" => "wind", "sequencing" => "square.grid.3x3", "ambience" => "moon.haze", _ => "slider.horizontal.3" }).Frame(width: 18);
             var status = UI.Text("", Font.Caption).Secondary();
             var picker = UI.Segmented(pref.Steps, pref.Value, Night.PrefStep,
                 v => Send(ArcMessage.Prefs(new Dictionary<string, string> { [name] = v })));

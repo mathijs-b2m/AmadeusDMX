@@ -62,7 +62,7 @@ def test_every_rig_plays_the_bed_gently_and_never_stands_still(path):
 
 
 def test_the_beams_lie_in_one_fan_and_a_wave_rolls_through_it():
-    e, d = _bed("tests/sets/concert60.json")
+    e, d = _bed("tests/sets/concert60.json", move_clock="beat")  # (its waves in one phrase: the beat's clock)
     ts = np.linspace(d.start + 1, d.end - 1, 600)
     row = _row(e)
     dirs = [e._head_dir_v(d, ts, j) for j in row]
@@ -78,7 +78,7 @@ def test_the_beams_lie_in_one_fan_and_a_wave_rolls_through_it():
 
 
 def test_the_bed_stays_over_the_crowd():
-    e, d = _bed("tests/sets/concert60.json")
+    e, d = _bed("tests/sets/concert60.json", move_clock="beat")  # (a whole swell in one phrase: the beat's clock)
     ts = np.linspace(d.start + 1, d.end - 1, 300)
     for j in range(len(e.heads)):
         pos = e.head_pos[j]

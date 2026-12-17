@@ -368,9 +368,15 @@ private struct PrefsRows: View {
     var lightshow: Bool
     var send: ([String: Any]) -> Void
 
-    private static let titles = ["sequencing": "Sequencing", "ambience": "Ambience"]
-    private static let icons = ["sequencing": "square.grid.3x3", "ambience": "moon.haze"]
+    private static let titles = ["movement": "Movement", "sequencing": "Sequencing", "ambience": "Ambience"]
+    private static let icons = ["movement": "wind", "sequencing": "square.grid.3x3", "ambience": "moon.haze"]
+    private static let stepLabels = ["beat": "On the beat"]
     private static let notes = [
+        "movement": [
+            "auto": "Heads glide at their own pace, on the beat in big drops",
+            "flowing": "Heads always glide, the lights play the rhythm",
+            "beat": "Heads move on the beat, the faster the music the faster",
+        ],
         "sequencing": [
             "auto": "Now and then neighbouring lights take turns",
             "boost": "Lots of lights taking turns, in smaller groups, faster",
@@ -381,6 +387,7 @@ private struct PrefsRows: View {
         ],
     ]
     private static let help = [
+        "movement": "How the moving heads move with the music. Auto: smooth paths at a steady pace of their own, the same at any tempo, while the lights play the rhythm; only in the big drops do the heads land on the beat (and moves that are steps by nature, like a swing or a bounce). Flowing: the heads always glide, never on the beat. On the beat: every path lands on the beat and follows the tempo. Re-plans the tracks in a few seconds",
         "sequencing": "How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds",
         "ambience": "Slow, gentle light in place of the show on the beat: the heads glide, gobos, prisms and colours mix softly, and groups of lights take turns fading in and out. The music only sets the atmosphere, how full the light is and its colours: no hits, no drops, no strobes. The intensity level and the sequencing rest meanwhile. Best with a little haze. Re-plans the tracks in a few seconds",
     ]
@@ -415,7 +422,7 @@ private struct PrefsRows: View {
                         Picker(Self.titles[p.name] ?? p.name, selection: Binding(
                             get: { p.value }, set: { send(["prefs": [p.name: $0]]) }
                         )) {
-                            ForEach(p.steps, id: \.self) { Text($0.capitalized).tag($0) }
+                            ForEach(p.steps, id: \.self) { Text(Self.stepLabels[$0] ?? $0.capitalized).tag($0) }
                         }
                         .pickerStyle(.segmented).labelsHidden()
                     }
