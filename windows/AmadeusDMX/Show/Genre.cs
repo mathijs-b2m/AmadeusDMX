@@ -38,7 +38,8 @@ public static class ProgramBanner
     };
 
     /// `off`: switches the program off, for one switched on by hand (null: none, e.g. a film score's own).
-    public static FrameworkElement? Build(string program, Action? off = null)
+    /// `turningOff`: Turn Off was pressed and the program still plays (the tracks are planned again): what to say.
+    public static FrameworkElement? Build(string program, Action? off = null, string? turningOff = null)
     {
         if (Look(program) is not { } look) return null;
         var white = Tint.Brush(Tint.White);
@@ -59,7 +60,7 @@ public static class ProgramBanner
                     title.Leading(),
                     UI.Text(look.Line, Font.Caption).Foreground(white).Opacity(0.85).Leading()),
                 UI.Spacer(),
-                off is null ? null : OffButton(look.Title, off, white)),
+                turningOff is not null ? TurningOff(look.Title, turningOff, white) : off is null ? null : OffButton(look.Title, off, white)),
         }.Tooltip(look.Help);
     }
 
@@ -75,7 +76,28 @@ public static class ProgramBanner
             Padding = new Thickness(9, 4, 9, 4),
             VerticalAlignment = VerticalAlignment.Center,
         }.Tooltip(L("Switch {0} off: back to the show on the beat", name));
-        b.Click += (_, _) => off();
+        b.Click += (_, _) =>
+        {
+            // at once, before the engine answers: it says so (the card's rebuild keeps saying it)
+            b.IsEnabled = false;
+            b.Content = UI.HStack(5, new ProgressRing { IsActive = true, Width = 11, Height = 11, Foreground = white },
+                                  UI.Text(L("Turning off…"), Font.Caption).Foreground(white));
+            off();
+        };
         return b;
+    }
+
+    static FrameworkElement TurningOff(string title, string note, Brush white)
+    {
+        var name = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(title.ToLower());
+        return new Border
+        {
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(31, 255, 255, 255)),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(9, 4, 9, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = UI.HStack(5, new ProgressRing { IsActive = true, Width = 11, Height = 11, Foreground = white },
+                              UI.Text(note, Font.Caption).Foreground(white)),
+        }.Tooltip(L("Switching {0} off: the tracks are planned again, the new plan takes over as the next phrase starts", name));
     }
 }

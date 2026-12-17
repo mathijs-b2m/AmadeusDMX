@@ -4,6 +4,17 @@ import SwiftUI
 
 struct NowPlayingCard: View {
     @Environment(AppModel.self) private var model
+    /// Turn Off pressed: on which program, when (it says so until the program has gone, or for a while)
+    @State private var turningOff: (program: String, at: Date)?
+
+    /// What the banner says after Turn Off while the program still plays: the new plan waiting for the next phrase,
+    /// or being made (nil: not pressed, or long ago: the button again)
+    private func offNote(_ program: String) -> String? {
+        guard let t = turningOff, t.program == program, Date().timeIntervalSince(t.at) < 60 else { return nil }
+        if let r = model.feed.arc?.replan, r.state == "waiting", let s = r.inSeconds { return "Off in \(Int(s.rounded(.up))) s" }
+        if model.feed.arc?.replan?.state == "waiting" { return "Off with the next track" }
+        return "Turning off…"
+    }
 
     /// The banner's off button: the program switched on by hand, switched off where it was switched on
     private func programOff(_ program: String, playing: Bool) -> (() -> Void)? {
@@ -29,7 +40,10 @@ struct NowPlayingCard: View {
                 let next = h.plan.indices.contains(i + 1) ? h.plan[i + 1] : nil
                 VStack(alignment: .leading, spacing: 8) {
                     let program = h.program.isEmpty && model.feed.arc?.sequencingBoost == true ? "sequencing" : h.program
-                    ProgramBanner(program: program, off: programOff(program, playing: state == .playing))
+                    ProgramBanner(program: program, off: programOff(program, playing: state == .playing).map { off in
+                        { turningOff = (program, Date()); off() }
+                    }, turningOff: offNote(program))
+                    .onChange(of: program) { turningOff = nil }   // gone (or another one now): switched on again, the button
                     HStack(spacing: 8) {
                         Image(systemName: state == .playing ? "music.note" : "dot.radiowaves.left.and.right")
                             .foregroundStyle(.secondary)
