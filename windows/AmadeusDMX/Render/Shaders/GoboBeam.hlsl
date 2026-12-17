@@ -14,7 +14,7 @@ GoboBeamOut gobo_beam_vertex(ConeIn i, GoboBeamInstance b)
     GoboBeamOut o;
     o.world = b.apexLen.xyz + d * (i.local.z * b.apexLen.w) + (bu * i.local.x + bv * i.local.y) * r;
     o.pos = project(o.world);
-    o.apexLen = b.apexLen; o.dirRadius = b.dirRadius; o.colorIntensity = b.colorIntensity; o.wheel = b.wheel; o.axis = b.axis;
+    o.apexLen = b.apexLen; o.dirRadius = b.dirRadius; o.colorIntensity = b.colorIntensity; o.wheel = b.wheel; o.axis = b.axis; o.layer = b.layer;
     return o;
 }
 
@@ -94,7 +94,7 @@ float4 gobo_beam_fragment(GoboBeamOut b) : SV_Target
         float nearK = smoothstep(0.4, 2.5, s);
         // the picture as fine as a pixel there can show: near the lens it shrinks to a few pixels, blurred, not noise
         float lod = clamp(log2(64.0 * pixel * s / rr) + 1.0, 1.0, 6.0);
-        acc += gobo_at(goboPictures, q, b.wheel, b.axis.w, lod) * (fade * nearK / rr);
+        acc += gobo_at(goboPictures, q, b.wheel, b.axis.w, lod) * gobo_layers(goboPictures, q, b.layer, lod) * (fade * nearK / rr);
     }
     // an open beam: as bright through its middle as the plain beams (their two faces), the pattern cuts it up
     float3 c = b.colorIntensity.rgb * acc * ds * b.colorIntensity.a * params.y;

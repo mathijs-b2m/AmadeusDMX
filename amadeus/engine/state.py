@@ -31,9 +31,11 @@ class State:
     dmx_pan: float | None = None  # pan/tilt sent as DMX (the target, slightly ahead); pan/tilt above is the
     dmx_tilt: float | None = None  # predicted real position, used by the visualiser
     laser: float = 0.0  # a party laser in an effect light (the mapper's "Laser" role): on (1) or off (0)
-    layer: str = ""  # over the beam effect, from wheels of their own: "gobo2" (the second gobo wheel's gobo, a
-    # texture), "prism" or "prism_spin" over a gobo, or several ("gobo2+prism_spin")
-    layer_gobo: int = -1  # which gobo of the second wheel (-1: the one with `gobo`'s number)
+    layer: str = ""  # over the beam effect, from wheels of their own (fixtures.TEXTURES): "gobo2" (the second gobo
+    # wheel's gobo, a texture), "gobo2_scroll" (that wheel turning), "animation" (an animation wheel turning in front),
+    # "prism" or "prism_spin" over a gobo, or several ("animation+gobo2")
+    layer_gobo: int = -1  # which gobo of the second wheel, which place of an animation wheel (-1: `gobo`'s number)
+    layer_speed: float = -1.0  # how fast what is laid over turns (animation wheel, scroll, prism), 0..1 (-1: fx_speed)
     iris: float = 0.0  # moving heads with an iris: 0 = open .. 1 = as tight as the show closes it
 
     @property
@@ -47,7 +49,7 @@ class State:
         out.fx, out.gobo, out.fx_speed, out.fx_reverse = src.fx, src.gobo, src.fx_speed, src.fx_reverse
         out.size, out.spin, out.lcolor, out.phase = src.size, src.spin, src.lcolor, src.phase
         out.dmx_pan, out.dmx_tilt, out.strobe_hz, out.gate = src.dmx_pan, src.dmx_tilt, src.strobe_hz, src.gate
-        out.laser, out.layer, out.layer_gobo = src.laser, src.layer, src.layer_gobo
+        out.laser, out.layer, out.layer_gobo, out.layer_speed = src.laser, src.layer, src.layer_gobo, src.layer_speed
         out.iris = self.iris * (1 - k) + o.iris * k
         # two shows' motors: the head travels from one target to the other, but only when both aim on the same turn.
         # The same aim can sit a whole pan turn away, or with the tilt flipped over; sliding the DMX between those

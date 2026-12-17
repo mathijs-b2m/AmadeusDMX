@@ -371,9 +371,19 @@ public struct GoboState: Sendable, Equatable {
     public var shake: Float
     /// A prism splits the gobo beam into three.
     public var prism: Bool
+    /// Over it, a second wheel's gobo: its picture (-1: none, -2: one without a picture) and its wheel scrolling
+    /// (gobos per second, minus the other way).
+    public var layerPicture: Int
+    public var layerScroll: Float
+    /// An animation wheel turning in front of the gobo (flames, water), and its turn per second.
+    public var animation: Bool
+    public var animationTurn: Float
 
-    public init(picture: Int, next: Int = -1, slide: Float = 0, turn: Float = 0, shake: Float = 0, prism: Bool = false) {
+    public init(picture: Int, next: Int = -1, slide: Float = 0, turn: Float = 0, shake: Float = 0, prism: Bool = false,
+                layerPicture: Int = -1, layerScroll: Float = 0, animation: Bool = false, animationTurn: Float = 0) {
         self.picture = picture; self.next = next; self.slide = slide; self.turn = turn; self.shake = shake; self.prism = prism
+        self.layerPicture = layerPicture; self.layerScroll = layerScroll; self.animation = animation
+        self.animationTurn = animationTurn
     }
 }
 
@@ -565,8 +575,13 @@ public struct Frame: Decodable, Sendable {
             }
         }
         gobo = ((try? c.decodeIfPresent([[Float]?].self, forKey: .gobo)) ?? nil ?? []).map { g in
-            g.flatMap { $0.count >= 6 ? GoboState(picture: Int($0[0]), next: Int($0[1]), slide: $0[2], turn: $0[3], shake: $0[4],
-                                                  prism: $0[5] > 0.5) : nil }
+            g.flatMap { v in
+                guard v.count >= 6 else { return nil }
+                let more = v.count >= 10   // (an engine before the second wheel and the animation wheel sends six)
+                return GoboState(picture: Int(v[0]), next: Int(v[1]), slide: v[2], turn: v[3], shake: v[4], prism: v[5] > 0.5,
+                                 layerPicture: more ? Int(v[6]) : -1, layerScroll: more ? v[7] : 0,
+                                 animation: more && v[8] > 0.5, animationTurn: more ? v[9] : 0)
+            }
         }
         zoom = (try? c.decodeIfPresent([Float?].self, forKey: .zoom)) ?? nil ?? []
         ring = ((try? c.decodeIfPresent([[Float]?].self, forKey: .ring)) ?? nil ?? []).map { r in

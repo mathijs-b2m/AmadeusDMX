@@ -74,6 +74,19 @@ def test_wheels_only_change_in_the_dark(played):
                 assert max(a.dimmer, b.dimmer) < 0.03
 
 
+def test_heads_lay_their_wheels_over_the_gobo(played):
+    """Heads with an animation wheel or a scrolling second wheel (fixtures.textures) play them in a song, slowly."""
+    eng, _, frames = played
+    wheels = {"animation", "gobo2_scroll"}
+    rich = [j for j, t in enumerate(eng.head_textures) if t & wheels]
+    if not rich:
+        pytest.skip("no animation wheel or scrolling second wheel")
+    lit = [(f[eng.heads[j]["id"]], eng.head_textures[j]) for f in frames for j in rich]
+    playing = [s for s, has in lit if s.dimmer > 0.05 and set(s.layer.split("+")) & has & wheels]
+    assert playing
+    assert max(s.layer_speed for s in playing) <= max(ambience.SCROLL[1], ambience.ANIM_TURN[1])
+
+
 def test_lit_heads_glide(played):
     eng, _, frames = played
     for j, h in enumerate(eng.heads):

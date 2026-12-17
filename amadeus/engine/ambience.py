@@ -78,8 +78,12 @@ UP_DEG = 55.0  # standing heads no higher
 # gobos, prism, zoom
 TURN = (0.0, 0.08)  # how fast a gobo or a prism turns (State.fx_speed), quiet .. full: the slow end of the fixture's
 ZOOM, ZOOM_WAVE, ZOOM_S = (0.6, 0.4), 0.2, 41.0  # a gobo's zoom quiet .. full, and its breathing
-QUIET_LAYERS = ("", "gobo2", "", "prism_spin")  # over the turning gobo, per turn of a group
-FULL_LAYERS = ("prism_spin", "gobo2", "", "gobo2+prism_spin")
+# over the turning gobo, a turn of a group each, of what the head has (fixtures.textures): the second gobo wheel
+# (still or scrolling slowly, its gobos sliding through each other), an animation wheel turning in front, a prism
+QUIET_LAYERS = ("", "animation", "gobo2", "gobo2_scroll", "animation+gobo2", "prism_spin")
+FULL_LAYERS = ("prism_spin", "animation+gobo2", "gobo2_scroll+prism_spin", "animation", "gobo2+prism_spin")
+ANIM_TURN = (0.04, 0.18)  # how fast an animation wheel turns (State.layer_speed), quiet .. full
+SCROLL = (0.0, 0.05)  # how fast the second wheel scrolls
 FULL_FROM = 0.45
 
 # the rest of the rig
@@ -309,14 +313,23 @@ class AmbienceMixin:
             order = self._amb_gobo_order(j)
             st.fx = "gobo_rotate"
             st.gobo = order[(self.amb_first + n + unit * 2) % len(order)] - 1
-            layers = FULL_LAYERS if then >= FULL_FROM else QUIET_LAYERS
-            st.layer = layers[(self.amb_first + n + unit) % len(layers)]
+            st.layer = self._amb_layer(j, n, unit, then)
             st.layer_gobo = n * 2 + unit
+            if "animation" in st.layer:
+                st.layer_speed = lerp(*ANIM_TURN, then)
+            elif "gobo2_scroll" in st.layer:
+                st.layer_speed = lerp(*SCROLL, then)
             st.zoom = lerp(*ZOOM, full) + ZOOM_WAVE * float(self._amb_wave(t, ZOOM_S, 2.2 * unit))
         else:  # no gobos: a prism now and then, else its beam as it is, a wash wide
             st.fx = "prism_spin" if (n + unit) % 2 else "open"
             st.zoom = self.zoom_wide.get(eid, 0.5) * (0.85 + 0.15 * float(self._amb_wave(t, ZOOM_S, 2.2 * unit)))
         return st
+
+    def _amb_layer(self, j: int, n: int, unit: int, then: float) -> str:
+        """What lies over head j's gobo in its turn n: of the layers for how full the music is, those it has."""
+        has = self.head_textures[j]
+        layers = [x for x in (FULL_LAYERS if then >= FULL_FROM else QUIET_LAYERS) if set(x.split("+")) <= has | {""}]
+        return layers[(self.amb_first + n + unit) % len(layers)] if layers else ""
 
     def _amb_gobo_order(self, j: int) -> list[int]:
         """Every gobo of head j's wheel (no pictures or words), the user's favourites more often."""

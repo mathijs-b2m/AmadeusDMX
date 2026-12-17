@@ -43,11 +43,12 @@ struct DecalInstance { float4 centerRadius : INSTANCE0; float4 normal : INSTANCE
 struct LineInstance { float4 p0Width : INSTANCE0; float4 p1 : INSTANCE1; float4 colorIntensity : INSTANCE2; };
 // gobos (GoboBeam.hlsl, GoboDecal.hlsl). wheel: x the picture (texture slice; -1: the open hole), y the next one on the
 // wheel, z how far the wheel has turned towards it (0..1), w the lens radius; axis: xyz the picture's x direction
-// across the beam, w its rotation
+// across the beam, w its rotation; layer: what lies over the gobo: x a second wheel's picture (-1: none, -2: one
+// without a picture), y how far that wheel has scrolled (in gobos), z an animation wheel in front 0/1, w its angle
 struct GoboBeamInstance { float4 apexLen : INSTANCE0; float4 dirRadius : INSTANCE1; float4 colorIntensity : INSTANCE2; float4 wheel : INSTANCE3;
-                          float4 axis : INSTANCE4; };
+                          float4 axis : INSTANCE4; float4 layer : INSTANCE5; };
 struct GoboDecalInstance { float4 centerRadius : INSTANCE0; float4 normal : INSTANCE1; float4 colorIntensity : INSTANCE2; float4 apexLen : INSTANCE3;
-                           float4 dirK : INSTANCE4; float4 wheel : INSTANCE5; float4 axis : INSTANCE6; };
+                           float4 dirK : INSTANCE4; float4 wheel : INSTANCE5; float4 axis : INSTANCE6; float4 layer : INSTANCE7; };
 
 SamplerState smp : register(s0);
 
@@ -106,6 +107,37 @@ float3 gobo_at(Texture2DArray<float4> pics, float2 q, float4 wheel, float rot, f
     return gobo_light(pics, pa, wheel.x, lod) + next;
 }
 
+// a second wheel's gobo without a picture: an even breakup, holes of light between soft leaves
+float breakup(float2 p)
+{
+    float v = sin(p.x * 7.1 + sin(p.y * 4.3) * 1.7) * cos(p.y * 6.3 + sin(p.x * 3.7) * 1.4);
+    return smoothstep(-0.15, 0.35, v);
+}
+
+// an animation wheel: a big disc of radial slits turning below the gate, its slits running across the beam (rising
+// flames, water): the light it lets through at q
+float animation_at(float2 q, float angle)
+{
+    float2 c = q + float2(0.0, 2.4);   // (the disc's middle, well off the beam)
+    float a = atan2(c.y, c.x) + angle, r = length(c);
+    float s = sin(a * 34.0 + sin(r * 5.0 + a * 3.0) * 2.2);
+    return lerp(0.18, 1.0, smoothstep(-0.25, 0.45, s));
+}
+
+// what lies over the gobo (layer): a second wheel's gobo (scrolling), an animation wheel; 1 where nothing is
+float3 gobo_layers(Texture2DArray<float4> pics, float2 q, float4 layer, float lod)
+{
+    float3 m = float3(1, 1, 1);
+    if (layer.x > -1.5)   // the second wheel: its picture slides by as the wheel scrolls
+    {
+        float2 p = q + float2((frac(layer.y + 0.5) - 0.5) * WHEEL_PITCH, 0.0);
+        float edge = 1.0 - smoothstep(0.94, 1.0, length(p));
+        m *= layer.x >= 0.0 ? max(gobo_light(pics, p, layer.x, lod), (1.0 - edge).xxx) : lerp(1.0, breakup(p), edge).xxx;
+    }
+    if (layer.z > 0.5) m *= animation_at(q, layer.w);
+    return m;
+}
+
 float3 beam_axis(float3 axis, float3 d) { return normalize(axis - d * dot(axis, d) + float3(1e-6, 0, 0)); }
 
 // the instance, unchanged for every pixel (the pixel shader marches through the beam with it)
@@ -118,6 +150,7 @@ struct GoboBeamOut
     nointerpolation float4 colorIntensity : TEXCOORD3;
     nointerpolation float4 wheel : TEXCOORD4;
     nointerpolation float4 axis : TEXCOORD5;
+    nointerpolation float4 layer : TEXCOORD6;
 };
 
 struct GoboDecalOut
@@ -129,4 +162,5 @@ struct GoboDecalOut
     nointerpolation float4 dirK : TEXCOORD3;
     nointerpolation float4 wheel : TEXCOORD4;
     nointerpolation float4 axis : TEXCOORD5;
+    nointerpolation float4 layer : TEXCOORD6;
 };

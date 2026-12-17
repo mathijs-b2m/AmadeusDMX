@@ -563,8 +563,11 @@ public sealed record GoboPicture
 /// hole). Slide: how far the wheel has turned towards the next picture, 0..1. Turn: the gobo turning in its slot,
 /// turns per second, minus the other way. Shake: wobbles per second (0: still). Prism: a prism splits the gobo beam
 /// into three.
+/// Over it: a second wheel's gobo (LayerPicture -1 none, -2 one without a picture; LayerScroll gobos per second, ±)
+/// and an animation wheel turning in front (AnimationTurn turns per second, ±).
 public readonly record struct GoboState(int Picture, int Next = -1, float Slide = 0, float Turn = 0, float Shake = 0,
-                                        bool Prism = false);
+                                        bool Prism = false, int LayerPicture = -1, float LayerScroll = 0, bool Animation = false,
+                                        float AnimationTurn = 0);
 
 /// One laser beam: direction from the laser, colour and brightness.
 public readonly record struct LaserBeam(Vector3 Dir, Vector3 Color, float Bright);
@@ -815,7 +818,10 @@ public sealed class Frame
     {
         if (e.ValueKind == JsonValueKind.Null) return null;
         var g = J.Array(e, J.Float);
-        return g.Length >= 6 ? new GoboState((int)g[0], (int)g[1], g[2], g[3], g[4], g[5] > 0.5f) : null;
+        if (g.Length < 6) return null;
+        var more = g.Length >= 10;   // (an engine before the second wheel and the animation wheel sends six)
+        return new GoboState((int)g[0], (int)g[1], g[2], g[3], g[4], g[5] > 0.5f, more ? (int)g[6] : -1, more ? g[7] : 0,
+                             more && g[8] > 0.5f, more ? g[9] : 0);
     }
 
     static Vector3? RingOf(JsonElement e) => Direction(e);   // [r, g, b]: three numbers, read like a direction

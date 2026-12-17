@@ -65,6 +65,8 @@ final class StageRenderer: NSObject, MTKViewDelegate {
     var goboKeys: [String] = []
     var goboSlices = 0
     var goboTurn: [String: Float] = [:]
+    var layerScroll: [String: Float] = [:]   // how far a head's second wheel has scrolled (gobos)
+    var animationTurn: [String: Float] = [:]   // a head's animation wheel's angle
     var goboAxis: [String: SIMD3<Float>] = [:]
     var goboT: Float = 0
     var beeRoll: [String: Float] = [:]   // each bee eye's front, turned this far (radians)

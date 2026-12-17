@@ -94,7 +94,9 @@ class Realism:
             if fxlib.beam_effect(defn, chans, fx) == fx:
                 wheels[fx] = [self._gobo(k) for k in gobos.wheel(defn, fx)]
         entry = defn.get("beam_fx", {})
+        has_pics = "gobo2" in defn.get("gobo_images", {})  # (else gobos.wheel would show the first wheel's)
         return {
+            "gobo2": [self._gobo(k) for k in gobos.wheel(defn, "gobo2")] if has_pics else [],
             "defn": defn,
             "chans": chans,
             "wheels": wheels,
@@ -142,7 +144,8 @@ class Realism:
 
     def beams(self, states: dict, dt: float) -> dict[str, tuple[str, list | None, float | None]]:
         """Per moving head: the beam effect it really shows; its gobo as [picture, next picture, how far the wheel
-        has turned towards it 0..1, rotation (turns per second, ± direction), shake (per second), prism 0/1]
+        has turned towards it 0..1, rotation (turns per second, ± direction), shake (per second), prism 0/1, and what
+        lies over it: the second wheel's picture, its scroll, an animation wheel 0/1, its turn (_textures)]
         (pictures index gobo_pictures(), -1 = the open hole), None without one; the zoom 0..1, None without one.
         A fixed light with a zoom (a wash par) is in it too, with only its zoom: (None, None, zoom)."""
         out = {}
@@ -195,7 +198,25 @@ class Realism:
             round(-turn if s.fx_reverse else turn, 3),
             round(shake, 2),
             1 if fx in h["prism"] or self._prism_over(h, fx, s.layer) else 0,
+            *self._textures(h, fx, s),
         ]
+
+    @staticmethod
+    def _textures(h: dict, fx: str, s) -> list:
+        """What lies over the gobo besides a prism (State.layer): [the second wheel's picture (-1 none, -2 one without
+        a picture), its scroll (gobos per second, ±), an animation wheel in the beam 0/1, its turn (per second, ±)]."""
+        laid = dict(fxlib._layers(h["defn"], h["chans"], fx, s.layer)) if s.layer and fx != "open" else {}
+        speed = s.layer_speed if s.layer_speed >= 0 else s.fx_speed
+        way = 1 if s.fx_reverse else -1  # (a layer turns against the gobo under it: fixtures.patch)
+        pic, scroll = -1, 0.0
+        if "gobo2" in laid:
+            pics, second = h["gobo2"], s.layer_gobo if s.layer_gobo >= 0 else s.gobo
+            pic = pics[second % len(pics)] if pics else -2
+            if isinstance(laid["gobo2"], dict):
+                scroll = way * (0.1 + 1.5 * speed)
+        anim = "anim" in laid or "anim_rot" in laid
+        turn = way * (0.04 + 0.6 * speed) if "anim_rot" in laid else 0.0
+        return [pic, round(scroll, 3), 1 if anim else 0, round(turn, 3)]
 
     @staticmethod
     def _prism_over(h: dict, fx: str, layer: str) -> bool:

@@ -237,6 +237,8 @@ class Engine(
         self.gobo_groups = [gobos.groups(defn) for _, defn in self.head_fx]  # hand-made, else from the pictures
         self.gobo_needles = [gobos.needles(defn) for _, defn in self.head_fx]  # the ones that look like lasers
         self.gobo_all = [gobos.usable(defn) for _, defn in self.head_fx]  # a style the fixture hasn't: any of these
+        # what each head can lay over its gobo: a second wheel (still, scrolling), an animation wheel, a prism
+        self.head_textures = [fxlib.textures(defn, fxlib.channels(defn, f["mode"])) for f, defn in self.head_fx]
         n_gobos = [fxlib.gobo_count(defn) for _, defn in self.head_fx]
         self.gobo_favs = [  # the user's favourite gobos of each head's model (fxlib.favorites): preferred
             [g for g in fxlib.favorites(defn, "gobo") if 1 <= g <= n] for (_, defn), n in zip(self.head_fx, n_gobos)

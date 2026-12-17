@@ -344,6 +344,10 @@ public class ProtocolTests
         var open = DecodeFrame("""{"type": "frame", "gobo": [[-1, 2, 0.5, 0, 0, 0]]}""");
         Assert.Equal(new GoboState(-1, 2, 0.5f), open.Gobo[0]);
         Assert.False(open.Gobo[0]!.Value.Prism);
+        // what lies over it: the second wheel's picture and scroll, the animation wheel and its turn
+        var layered = DecodeFrame("""{"type": "frame", "gobo": [[3, 4, 0, 0, 0, 0, -2, -0.14, 1, 0.12]]}""");
+        Assert.Equal(new GoboState(3, 4, LayerPicture: -2, LayerScroll: -0.14f, Animation: true, AnimationTurn: 0.12f), layered.Gobo[0]);
+        Assert.Equal(-1, open.Gobo[0]!.Value.LayerPicture);   // an engine sending six: nothing over it
         // too short is null; not sent is empty; the wrong type drops the field, not the frame
         Assert.Null(DecodeFrame("""{"type": "frame", "gobo": [[1, 2, 0.5]]}""").Gobo[0]);
         var none = DecodeFrame("""{"type": "frame"}""");
