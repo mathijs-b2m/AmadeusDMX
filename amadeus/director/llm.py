@@ -35,7 +35,8 @@ HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged secti
 
 
 PROMPT_VERSION = (
-    31  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire)
+    32  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire);
+    # 32: the heads' clock (move_clock: glide or land on the beat)
 )
 
 
@@ -128,8 +129,9 @@ class OpenAIDirector:
             d.dynamics, guarded = "impact", True
         if d.section == "drop":  # a drop is where everything energizes
             d.intensity = max(d.intensity, 2)
-            if d.movement in ("still", "nod", "sweep"):
-                d.movement, guarded = ("bounce" if d.head_light in ("flick", "beat") else "step_on_beat"), True
+            if d.movement in ("still", "nod", "sweep"):  # (gliding: a lively loop, not a step)
+                lively = "bounce" if d.head_light in ("flick", "beat") else "step_on_beat"
+                d.movement, guarded = ("circle" if d.move_clock.startswith("flow") else lively), True
             if d.head_light == "off":
                 d.head_light, guarded = "steady", True
             if d.par_accent == "none":
@@ -158,7 +160,8 @@ class OpenAIDirector:
         # High energy keeps moving: loud with a running kick (e.g. the phrases right after a drop).
         ph = a.phrases[i]
         if ph.loudness_pct >= 65 and ph.kick_ratio >= 0.8 and d.movement in ("still", "nod"):
-            d.movement, guarded = ("step_on_beat" if d.formation in ("sync", "fan", "wave") else "circle"), True
+            step = d.formation in ("sync", "fan", "wave") and not d.move_clock.startswith("flow")
+            d.movement, guarded = ("step_on_beat" if step else "circle"), True
 
         # A synth trigger without a riff has nothing to follow.
         if d.trigger == "synth" and synth_riff(a, ph) < 0.4:

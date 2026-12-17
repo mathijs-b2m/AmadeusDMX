@@ -82,9 +82,28 @@ def test_movement_preference():
     plan = [replace(d, movement="swing", movement2="bounce") if i % 2 else d for i, d in enumerate(plan)]
     assert prefs.movement(plan, "auto") == plan
     flowing = prefs.movement(plan, "flowing")
-    assert all(d.move_clock == "flow" and d.movement not in prefs.SMOOTH_OF for d in flowing)
+    assert all(d.move_clock in ("flow", "flow_fast") and d.movement not in prefs.SMOOTH_OF for d in flowing)
     assert all(M.flows(d, d.movement) for d in flowing if d.movement in M.FLOW_MOVES)
     assert {d.movement2 for d in flowing[1::2]} == {"nod"}
     beat = prefs.movement(plan, "beat")
     assert not any(M.flows(d, d.movement) for d in beat)
     assert prefs.clean({"movement": "beat"})["movement"] == "beat"
+
+
+def test_flow_fast_glides_twice_as_fast():
+    plain = _engine(128, lambda p: [replace(d, move_clock="flow") for d in _calm(p)])
+    fast = _engine(128, lambda p: [replace(d, move_clock="flow_fast") for d in _calm(p)])
+    ts = np.array([10.0, 20.0])
+    assert np.isclose(np.diff(fast._flow_pos_v(ts))[0], 2 * np.diff(plain._flow_pos_v(ts))[0], rtol=1e-6)
+    assert M.flows(replace(fast.plan[0], move_clock="flow_fast"), "circle")
+
+
+def test_the_director_chooses_the_clock():
+    from amadeus.director.vocabulary import LAYERS
+
+    options = dict((name, [v for v, _ in opts]) for name, opts, _ in LAYERS)
+    assert options["move_clock"] == ["flow", "flow_fast", "beat"]  # (a question to the AI)
+    plan = direct(synthetic_analysis(), RuleDirector(), verbose=False)
+    clocks = [d.move_clock for d in plan]
+    assert set(clocks) <= {"flow", "flow_fast", "beat"} and "flow" in clocks  # (the rules choose too)
+    assert all(c == "beat" for d, c in zip(plan, clocks, strict=True) if d.section == "drop" and d.intensity >= 3)

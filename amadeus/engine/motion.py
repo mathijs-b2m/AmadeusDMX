@@ -13,6 +13,7 @@ import numpy as np
 
 from amadeus import paths, system
 from amadeus.director import Decision
+from amadeus.director.decision import clock_of
 from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.looks import PREDROP_BEATS, XFADE
 from amadeus.engine.rings import RING_FORMATIONS
@@ -161,6 +162,7 @@ FIXED_SIZE = {"bounce", "swing", "sway", "step_on_beat", "zigzag", "follow_lead"
 FLOW_BEAT_S = 0.5  # the paths' "beat" when flowing: their shapes keep their lengths in these
 FLOW_TEMPO = (0.45, 0.6, 0.75, 0.9)  # …at this pace per intensity level: a circle in ~9 s calm, ~4.5 s at the peak
 FLOW_EASE_S = 4.0  # a new phrase's pace eases in over this long
+FLOW_FAST = 2.0  # "flow_fast": the same glide at this many times the pace
 FLOW_MOVES = SMOOTH_PATHS | {"still", "pendulum", "ballyhoo", "tilt_wave", "bed", "twister"}
 FLOW_BED_BEATS = 8.0  # the bed's wave, flowing (the pace per level makes it slower when calm)
 FLOW_TWIST_BEATS = 8.0  # a twister's turn, flowing
@@ -169,16 +171,15 @@ FLOW_TILT_WAVE_BEATS = 4.0  # a tilt wave, flowing
 
 def flow_rate(d: Decision) -> float:
     """A flowing path's pace in its phrase: its beats per second."""
-    return FLOW_TEMPO[max(0, min(3, d.intensity))] * math.sqrt(max(d.pace, 1.0)) / FLOW_BEAT_S
+    fast = FLOW_FAST if clock_of(d) == "flow_fast" else 1.0
+    return fast * FLOW_TEMPO[max(0, min(3, d.intensity))] * math.sqrt(max(d.pace, 1.0)) / FLOW_BEAT_S
 
 
 def flows(d: Decision, movement: str) -> bool:
     """Does `movement` (the phrase's, or its other groups') flow in this phrase, or land on the beat?"""
     if movement not in FLOW_MOVES:
         return False
-    if d.move_clock in ("flow", "beat"):
-        return d.move_clock == "flow"
-    return not (d.section == "drop" and d.intensity >= 3)
+    return clock_of(d) != "beat"
 
 
 LOOK_OWN = {  # a decision's fields that are not its look (show/arc.py OWN_FIELDS): a held phrase differs only in these
@@ -404,14 +405,14 @@ class MotionMixin:
     def _pace_now(self) -> float:
         return max(getattr(self, "_pace", 1.0), 1.0)
 
-    def _twist_beats(self, intensity: int, pace: float = 1.0, flow: bool = False) -> float:
+    def _twist_beats(self, intensity: int, pace: float = 1.0, rate: float = 0.0) -> float:
         """Beats per turn of the twister: the level's (faster at a pace), doubled until the slowest head can make
-        the circle. Flowing: in the flowing clock's beats."""
+        the circle. Flowing (`rate`: the flowing clock's beats per second): in the flowing clock's beats."""
         beats = float(TWIST_BEATS[max(0, min(3, intensity))]) / max(pace, 1.0)
         beat_s = self._beat_s()
-        if flow:
+        if rate:
             beats = FLOW_TWIST_BEATS
-            beat_s = 1.0 / (FLOW_TEMPO[max(0, min(3, intensity))] * math.sqrt(max(pace, 1.0)) / FLOW_BEAT_S)
+            beat_s = 1.0 / rate
         motions = [plan_motion(fx, defn) for fx, defn in self.head_fx]
         speed = min((min(m["pan_speed_dps"], m["tilt_speed_dps"]) for m in motions), default=1e9)
         accel = min(
@@ -453,7 +454,8 @@ class MotionMixin:
         else:
             place = 2 * math.pi * role["idx"] / max(role["count"], 1)
         way = -1.0 if self._path_var(d, "twister") % 2 else 1.0  # every other time it turns the other way
-        turn = place + way * 2 * math.pi * (pos + role["phase"]) / self._twist_beats(d.intensity, d.pace, flow)
+        per_turn = self._twist_beats(d.intensity, d.pace, flow_rate(d) if flow else 0.0)
+        turn = place + way * 2 * math.pi * (pos + role["phase"]) / per_turn
         flip = -1.0 if f == "mirror" and side > 0 and not ring else 1.0
         point = middle + radius * (flip * np.cos(turn)[:, None] * e1 + np.sin(turn)[:, None] * e2)
         vec = point - head_pos

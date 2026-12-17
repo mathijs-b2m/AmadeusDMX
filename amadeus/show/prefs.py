@@ -28,6 +28,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from amadeus.director.decision import clock_of
+
 AUTO = "auto"
 VOICED = ("dembow", "drums", "cumbia", "dubstep")  # (engine/looks.py TWO_VOICES: their own parts, no sequence)
 
@@ -96,8 +98,9 @@ SMOOTH_OF = {"swing": "sweep", "bounce": "nod", "step_on_beat": "circle", "sway"
 
 def movement(plan: list, step: str, level: int | None = None) -> list:
     """The plan at a Movement step (see the module's doc). Auto leaves the clock to the engine."""
-    if step == "flowing":
-        return [replace(d, move_clock="flow", movement=SMOOTH_OF.get(d.movement, d.movement),
+    if step == "flowing":  # (the director's faster glides stay fast; its beats glide twice as fast)
+        return [replace(d, move_clock="flow" if clock_of(d) == "flow" else "flow_fast",
+                        movement=SMOOTH_OF.get(d.movement, d.movement),
                         movement2=SMOOTH_OF.get(d.movement2, d.movement2)) for d in plan]  # fmt: skip
     if step == "beat":
         return [replace(d, move_clock="beat") for d in plan]
