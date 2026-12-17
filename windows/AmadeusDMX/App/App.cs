@@ -21,6 +21,9 @@ public sealed partial class App : Application
             _model?.Shutdown();
             e.Handled = false;
         };
+        // a view's `_ = Load()` that threw: nothing shows it, the view just stops (the mapper's endless spinner);
+        // at least the crash log says what (written when the task is collected)
+        TaskScheduler.UnobservedTaskException += (_, e) => CrashLog.Write("Amadeus DMX", e.Exception, "unobserved task");
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

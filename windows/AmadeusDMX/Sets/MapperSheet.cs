@@ -176,6 +176,9 @@ public sealed class MapperSheet
                 : UI.Text(L("Give each channel what the show plays on it, or hold it at a value (programs off, a shutter open, a macro on a colour). Every {0} in your sets plays by it.", m?.Name ?? L("fixture of this model")),
                           Font.Caption).Secondary().Wrap();
         Attention();
+        // _attention outlives the header: take it out of the one before, or WinUI refuses it a second parent (it threw
+        // on the first rebuild, after the mapping loaded, and the sheet stayed on its spinner: Jorge, issue #2)
+        if (_header.Content is Panel before) before.Children.Remove(_attention);
         _header.Content = UI.VStack(8, title, line, buttons, _attention, note).Margin(0, 0, 0, 10);
     }
 
