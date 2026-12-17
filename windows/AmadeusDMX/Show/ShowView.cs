@@ -105,6 +105,22 @@ public sealed class ShowView(AppModel model)
             var shown = model.ShowInspector && !model.CleanStage;
             column.Width = new GridLength(shown ? 320 : 0);
             inspector.Visible(shown);
-        }).Bind(model, nameof(AppModel.CleanStage), _ => { if (model.CleanStage) Stage.ShowCam = true; });   // a recording: Show Cam films
+        }).Bind(model, nameof(AppModel.CleanStage), _ => CleanStageCam(model.CleanStage));
     }
+
+    /// A recording: Show Cam films on a Clean Stage; leaving it, Show Cam is back as it was before.
+    void CleanStageCam(bool clean)
+    {
+        if (clean)
+        {
+            _camBeforeClean ??= Stage.ShowCam;
+            Stage.ShowCam = true;
+        }
+        else if (_camBeforeClean is { } was)
+        {
+            Stage.ShowCam = was;
+            _camBeforeClean = null;
+        }
+    }
+    bool? _camBeforeClean;
 }

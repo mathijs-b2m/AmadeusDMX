@@ -6,6 +6,7 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @StateObject private var stage = StageController()
+    @State private var camBeforeClean: Bool?   // Show Cam before Clean Stage switched it on
     @State private var sidebarShown = NavigationSplitViewVisibility.automatic
 
     var body: some View {
@@ -39,7 +40,14 @@ struct MainView: View {
         }
         .onAppear { model.reopenMain = { [openWindow] in openWindow(id: "main") } }
         .onChange(of: model.cleanStage) { _, clean in   // a recording: Show Cam films, the pointer hides
-            if clean { stage.showCam = true; NSCursor.setHiddenUntilMouseMoves(true) }
+            if clean {
+                if camBeforeClean == nil { camBeforeClean = stage.showCam }
+                stage.showCam = true
+                NSCursor.setHiddenUntilMouseMoves(true)
+            } else if let was = camBeforeClean {   // leaving it, Show Cam is back as it was before
+                stage.showCam = was
+                camBeforeClean = nil
+            }
             // full screen on the display the window is on (a 16:9 screen gives a 16:9 picture), and out again
             if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) ?? NSApp.mainWindow {
                 let full = w.styleMask.contains(.fullScreen)
