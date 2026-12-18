@@ -42,7 +42,7 @@ public sealed class DecksCard(AppModel model)
 
     void Update()
     {
-        if (_bannerBar is { } bar && GenreArt.Shown(model.Feed.Decks, _last) is { } playing) bar.Width = Width * Math.Clamp(playing.Vol, 0, 1);
+        if (_bannerBar is { } line && GenreArt.Shown(model.Feed.Decks, _last) is { } playing) line.Width = Width * Math.Clamp(playing.Vol, 0, 1);
         foreach (var (deck, bar) in _volumes)
             if (model.Feed.Decks.FirstOrDefault(d => d.Deck == deck) is { } d) bar.Value = Math.Min(1, d.Vol);
         if (_linkLine is not null && model.Feed.Link is { } link) _linkLine.Text = Decks.LinkLine(link);
