@@ -29,6 +29,13 @@ final class GenreArtTests: XCTestCase {
         XCTAssertEqual(GenreArt.titleParts("Untitled").artist, "")
     }
 
+    func testTheBannerWritesTheGenreProperly() {
+        XCTAssertEqual(GenreArt.title("amapiano"), "Amapiano")
+        XCTAssertEqual(GenreArt.title("hiphop"), "Hip-Hop")
+        XCTAssertEqual(GenreArt.title("dnb"), "Drum & Bass")
+        XCTAssertEqual(GenreArt.title("edm"), "EDM")
+    }
+
     func testTheChipsFoldOnlyWhenEveryStepIsDone() {
         XCTAssertTrue(GenreArt.ready(["done", "done", "n/a", "done"]))
         XCTAssertFalse(GenreArt.ready(["done", "running", "done"]))

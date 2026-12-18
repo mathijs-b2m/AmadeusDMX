@@ -53,6 +53,21 @@ public static class GenreArt
         return all.Count > 0 && all.All(s => s is "done" or "n/a");
     }
 
+    /// The genre as the banner writes it, large: "Hip-Hop", "R&B", "Drum & Bass"; the rest with a capital (in the
+    /// app's language where a genre has a name of its own there: Latina, Clásica).
+    public static string Title(string genre) => genre switch
+    {
+        "hiphop" => "Hip-Hop",
+        "rnb" => "R&B",
+        "dnb" => "Drum & Bass",
+        "edm" => "EDM",
+        "latin" => Strings.L("Latin"),
+        "classical" => Strings.L("Classical"),
+        "cinematic" => Strings.L("Cinematic"),
+        "" => "",
+        _ => char.ToUpperInvariant(genre[0]) + genre[1..],
+    };
+
     /// FNV-1a over the title's UTF-8: the same number as on the Mac.
     public static uint Fnv1a(string text)
     {

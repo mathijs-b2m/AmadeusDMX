@@ -50,6 +50,12 @@ public enum GenreArt {
         !states.isEmpty && states.allSatisfy { $0 == "done" || $0 == "n/a" }
     }
 
+    /// The genre as the banner writes it, large: "Hip-Hop", "R&B", "Drum & Bass"; the rest with a capital.
+    public static func title(_ genre: String) -> String {
+        let special = ["hiphop": "Hip-Hop", "rnb": "R&B", "dnb": "Drum & Bass", "edm": "EDM"]
+        return special[genre] ?? genre.prefix(1).uppercased() + genre.dropFirst()
+    }
+
     /// FNV-1a over the title's UTF-8: the same number on the Mac and on Windows (GenreArt.cs).
     public static func fnv1a(_ text: String) -> UInt32 {
         var h: UInt32 = 2_166_136_261

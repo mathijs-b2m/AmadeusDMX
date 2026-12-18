@@ -23,8 +23,8 @@ amapiano, latin, disco, funk, jazz.
 - The playing track sits on a banner across the top of the card: 330 × 124 points (about 2.7 : 1), and 480 × 210
   (about 2.3 : 1) in *Perform Only*. A 16:9 picture fills its width and is cropped top and bottom: the middle 67% of
   its height shows, 78% in Perform Only.
-- The artist and title sit along the bottom left in large white type over a dark fade (the bottom quarter); the
-  genre chip sits in the top-right corner.
+- The genre is written large in the top left, the artist and title along the bottom left, both in white over a
+  dark fade: the left third of the picture is for text.
 - The picture takes on the colours the lights play and glows with them: keep it natural in colour, the show tints it.
 
 So a good picture:
@@ -32,7 +32,7 @@ So a good picture:
 - **16:9 landscape**, at least 1920 × 1080.
 - **The subject in the middle band:** between about 15% and 85% of the height, best right of centre. Nothing
   that matters at the top or bottom edges.
-- **A calm, darker bottom left** for the title, and a quiet top-right corner for the genre chip.
+- **A calm, darker left third** for the genre name and the title.
 - **No text, titles or logos** in the picture. The chip already names the genre; words get cut off and fight with
   the track titles.
 - **Low-key, rich light:** night, dusk, stage light, glowing colour against dark. Bright white skies or white walls

@@ -32,6 +32,15 @@ public class GenreArtTests
     }
 
     [Fact]
+    public void TheBannerWritesTheGenreProperly()
+    {
+        Assert.Equal("Amapiano", GenreArt.Title("amapiano"));
+        Assert.Equal("Hip-Hop", GenreArt.Title("hiphop"));
+        Assert.Equal("Drum & Bass", GenreArt.Title("dnb"));
+        Assert.Equal("EDM", GenreArt.Title("edm"));
+    }
+
+    [Fact]
     public void TheChipsFoldOnlyWhenEveryStepIsDone()
     {
         Assert.True(GenreArt.Ready(["done", "done", "n/a", "done"]));

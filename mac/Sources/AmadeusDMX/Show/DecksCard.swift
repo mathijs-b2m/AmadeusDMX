@@ -64,7 +64,8 @@ private struct GenreBanner: View {
                     .frame(width: width, height: height).clipped()
             }
             RigGlow()  // the picture in the colours the lights play, swelling and fading with them
-            LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.85), location: 1)],
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.38),
+                                   .init(color: .clear, location: 0.45), .init(color: .black.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 1) {
                 if !name.artist.isEmpty {
@@ -77,13 +78,28 @@ private struct GenreBanner: View {
             .padding(.horizontal, big ? 18 : 14).padding(.bottom, big ? 14 : 10)
         }
         .frame(width: width, height: height)
-        .overlay(alignment: .topTrailing) {
-            GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
-                .environment(\.colorScheme, .dark)
-                .background(.black.opacity(0.35), in: .capsule)
-                .padding(10)
-        }
+        .overlay(alignment: .topLeading) { genreName }
         .help(deck.track)
+    }
+
+    /// The genre, large, top left: the card says at a glance what plays (and in which style, when the set lights it
+    /// in another genre's).
+    private var genreName: some View {
+        let genre = deck.genre ?? "", style = deck.style ?? ""
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(GenreArt.title(genre))
+                .font(.system(size: big ? 44 : 28, weight: .black).italic())
+                .tracking(-0.5)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            if !style.isEmpty, style != genre {
+                Text("in the \(GenreArt.title(style)) style").font((big ? Font.callout : .caption2).weight(.semibold)).opacity(0.85)
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+        .padding(.horizontal, big ? 18 : 14).padding(.top, big ? 12 : 8)
+        .frame(maxWidth: width * 0.75, alignment: .leading)
+        .help("Genre: \(genre)." + (!style.isEmpty && style != genre ? " Lit in the set's \(style) style, so the set looks like one show." : ""))
     }
 
     @MainActor private static func image(_ url: URL) -> NSImage? {

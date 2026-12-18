@@ -16,9 +16,9 @@ genre name and a moving colour glow itself: you deliver plain photos.
    captions. The app writes the genre and the track over the photo.
 4. **No real or famous people**, no recognisable artists, events, festival branding or venue names.
 5. **Composition for a wide crop:** the app shows a band from about 15% to 85% of the height (the top and bottom are
-   cut off) and writes the title in the **bottom-left**, the genre in the **top-right corner**. So: the main subject
-   **in the middle band, right of centre**; the **bottom-left calm and darker** (shadow, a dark crowd, floor);
-   the top-right corner quiet (sky, dark ceiling, haze).
+   cut off) and writes over the **left side**: the genre in large letters top-left, the track's title bottom-left.
+   So: the main subject **in the middle band, right of centre**; the **left third calm and darker** (shadow, a dark
+   crowd, a wall, sky at dusk), with nothing important there.
 6. **Low-key, natural light:** night, dusk, a club or a party, warm or cool light against dark. Not one strong
    colour cast over everything, not bright daylight or white walls: the app tints the photo with the colours of the
    live lights.

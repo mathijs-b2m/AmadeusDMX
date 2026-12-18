@@ -88,7 +88,9 @@ public sealed class DecksCard(AppModel model)
                 StartPoint = new(0, 0), EndPoint = new(0, 1),
                 GradientStops =
                 {
-                    new GradientStop { Color = Color.FromArgb(0, 0, 0, 0), Offset = 0.3 },
+                    new GradientStop { Color = Color.FromArgb(128, 0, 0, 0), Offset = 0 },  // (the big name on top)
+                    new GradientStop { Color = Color.FromArgb(0, 0, 0, 0), Offset = 0.38 },
+                    new GradientStop { Color = Color.FromArgb(0, 0, 0, 0), Offset = 0.45 },
                     new GradientStop { Color = Color.FromArgb(217, 0, 0, 0), Offset = 1 },
                 },
             },
@@ -99,14 +101,22 @@ public sealed class DecksCard(AppModel model)
         names.VerticalAlignment = VerticalAlignment.Bottom;
         names.Margin = Big ? new Thickness(18, 0, 18, 14) : new Thickness(14, 0, 14, 10);
         grid.Children.Add(names);
-        var chip = GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? "");
-        if (chip is FrameworkElement c)
+        // the genre, large, top left: the card says at a glance what plays (and in which style, when the set lights
+        // it in another genre's)
+        string genre = deck.Genre ?? "", style = deck.Style ?? "";
+        var name = new TextBlock
         {
-            c.HorizontalAlignment = HorizontalAlignment.Right;
-            c.VerticalAlignment = VerticalAlignment.Top;
-            c.Margin = new Thickness(10);
-            grid.Children.Add(c);
-        }
+            Text = GenreArt.Title(genre), FontSize = Big ? 44 : 28, FontWeight = Microsoft.UI.Text.FontWeights.Black,
+            FontStyle = Windows.UI.Text.FontStyle.Italic, Foreground = Tint.Brush(Tint.White), TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var head = UI.VStack(0, name,
+            style.Length > 0 && style != genre ? UI.Text(L("in the {0} style", GenreArt.Title(style)), Big ? Font.Callout : Font.Caption2).Bold().Foreground(Tint.White) : null);
+        head.HorizontalAlignment = HorizontalAlignment.Left;
+        head.VerticalAlignment = VerticalAlignment.Top;
+        head.MaxWidth = Width * 0.75;
+        head.Margin = Big ? new Thickness(18, 12, 18, 0) : new Thickness(14, 8, 14, 0);
+        ToolTipService.SetToolTip(head, Genre.Chip(genre, style));
+        grid.Children.Add(head);
         ToolTipService.SetToolTip(grid, deck.Track);
         return grid;
     }
