@@ -37,9 +37,11 @@ public enum GenreArt {
         return pick(pictures(genre, in: folder), track: track)
     }
 
-    /// "Artist - Title" as its two lines for the banner (no " - ": the whole name is the title).
+    /// "Artist - Title" as its two lines for the banner (a hyphen, en or em dash between spaces; none: the whole
+    /// name is the title).
     public static func titleParts(_ track: String) -> (artist: String, title: String) {
-        guard let r = track.range(of: " - ") else { return ("", track) }
+        let found = [" - ", " – ", " — "].compactMap { track.range(of: $0) }.min { $0.lowerBound < $1.lowerBound }
+        guard let r = found else { return ("", track) }
         return (String(track[..<r.lowerBound]), String(track[r.upperBound...]))
     }
 

@@ -38,10 +38,11 @@ public static class GenreArt
     public static string? Picture(string? genre, string track, string? folder) =>
         string.IsNullOrEmpty(genre) || folder is null ? null : Pick(Pictures(genre, folder), track);
 
-    /// "Artist - Title" as its two lines for the banner (no " - ": the whole name is the title).
+    /// "Artist - Title" as its two lines for the banner (a hyphen, en or em dash between spaces; none: the whole
+    /// name is the title).
     public static (string Artist, string Title) TitleParts(string track)
     {
-        var i = track.IndexOf(" - ", StringComparison.Ordinal);
+        var i = new[] { " - ", " – ", " — " }.Select(d => track.IndexOf(d, StringComparison.Ordinal)).Where(x => x >= 0).DefaultIfEmpty(-1).Min();
         return i < 0 ? ("", track) : (track[..i], track[(i + 3)..]);
     }
 

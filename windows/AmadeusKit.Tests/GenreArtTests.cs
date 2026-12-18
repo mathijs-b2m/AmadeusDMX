@@ -27,6 +27,7 @@ public class GenreArtTests
     public void TheBannerSplitsArtistAndTitle()
     {
         Assert.Equal(("Kabza De Small, Zawadi", "Imithandazo - Remix"), GenreArt.TitleParts("Kabza De Small, Zawadi - Imithandazo - Remix"));
+        Assert.Equal(("Nektunez", "Ameno Amapiano"), GenreArt.TitleParts("Nektunez – Ameno Amapiano"));
         Assert.Equal(("", "Untitled"), GenreArt.TitleParts("Untitled"));
     }
 

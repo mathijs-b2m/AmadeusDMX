@@ -24,6 +24,7 @@ final class GenreArtTests: XCTestCase {
     func testTheBannerSplitsArtistAndTitle() {
         XCTAssertEqual(GenreArt.titleParts("Kabza De Small, Zawadi - Imithandazo - Remix").artist, "Kabza De Small, Zawadi")
         XCTAssertEqual(GenreArt.titleParts("Kabza De Small, Zawadi - Imithandazo - Remix").title, "Imithandazo - Remix")
+        XCTAssertEqual(GenreArt.titleParts("Nektunez – Ameno Amapiano").artist, "Nektunez")
         XCTAssertEqual(GenreArt.titleParts("Untitled").title, "Untitled")
         XCTAssertEqual(GenreArt.titleParts("Untitled").artist, "")
     }
