@@ -67,6 +67,8 @@ class Style:
     no_arc: bool = False  # its show keeps its size all through: every climax hits, the first as hard as the last
     short_hits: bool = False  # its hits are short shots, not notes held until the next kick (engine: the hits)
     calm_drops: bool = False  # its misfits are swapped in every section: calm music stays calm where it drops
+    signature: str = ""  # the genre's own palette (amapiano: jozi): the body of every track (SIGNATURE_SECTIONS) wears
+    # it, intros, build-ups, breakdowns and bridges take the others; the night's colour turns leave it alone
     on_grid: bool = False  # simple four-on-the-floor music (disco, pop): every light keeps to the beat, boom-tak,
     # the accent lights hitting the snare now and then instead of following the guitar's or the synth's notes
 
@@ -111,6 +113,14 @@ class Style:
                 changed = True
         return changed
 
+    def own_colours(self, d) -> bool:
+        """The genre's signature palette in the body of the track (grooves, verses, choruses, drops). True if
+        changed."""
+        if not self.signature or d.section not in SIGNATURE_SECTIONS or d.palette == self.signature:
+            return False
+        d.palette = self.signature
+        return True
+
     def allows(self, layer: str, value: str) -> bool:
         return value not in self.avoid.get(layer, ())
 
@@ -120,6 +130,7 @@ class Style:
         changed = self.keep_beat(d)
         if d.palette not in self.palettes:
             d.palette, changed = self.palettes[k % len(self.palettes)], True
+        changed = self.own_colours(d) or changed
         changed = self.own_look(d, history) or changed
         if d.section not in ("groove", "verse", "chorus") and not self.calm_drops:
             return changed  # intros, breakdowns, bridges, buildups and drops: their own music decides
@@ -134,6 +145,7 @@ class Style:
 
 OWN_LOOK_RUN = 2  # a genre's own look for this many phrases in a row at most
 BEAT_SECTIONS = ("groove", "verse", "chorus", "drop")
+SIGNATURE_SECTIONS = BEAT_SECTIONS  # where a genre's signature palette plays (elsewhere: its other palettes)
 # the triggers that play a beat (accents, bars, lead and roll don't: they stay)
 BEAT_TRIGGERS = ("kick", "backbeat", "hats", "eighths", "sixteenths", "synth")
 KIT_ALSO = ("bars",)  # a band: where its drums play, the kit plays them, also where a calm look would only count bars
@@ -630,6 +642,7 @@ STYLES: dict[str, Style] = {
                 "beam_fx": ("open", "prism"),
             },
             beat="afro",
+            signature="lagos",
         ),  # fmt: skip
         _style(
             "amapiano",
@@ -657,6 +670,9 @@ STYLES: dict[str, Style] = {
                 "beam_fx": ("open", "prism", "gobo_rotate"),
             },
             beat="log",
+            signature="jozi",
+            break_kick=0.0,  # the log drum carries the low end and the kick skips: Sfarzo Rtee's loudest phrases
+            # have a kick on 0-12% of their beats. A break is the low end dropping out (low < 25%, quiet), not the kick
         ),  # fmt: skip
         _style(
             "latin",

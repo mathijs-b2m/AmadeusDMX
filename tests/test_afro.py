@@ -10,11 +10,12 @@ import pytest
 
 from amadeus.audio import afro, genre
 from amadeus.director import RuleDirector, direct
-from amadeus.director.style import STYLES, SetGenre, style_for
+from amadeus.director.style import SIGNATURE_SECTIONS, STYLES, SetGenre, style_for
 from amadeus.director.vocabulary import PALETTES, VOICED
 from amadeus.engine import Engine
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
+from amadeus.show import repertoire
 from amadeus.show.repertoire import TASTE
 from tests.synthetic import synthetic_analysis
 from tests.test_flicker import FPS, fast_cycles
@@ -192,3 +193,23 @@ def test_colours_swap_on_a_hit_never_while_a_note_holds(track):
     first = min(x[np.searchsorted(x, half)] for x in (bt, tt) if np.searchsorted(x, half) < len(x))
     assert not e._colour_swap(d, (half + first) / 2, 0.5 + 1e-6) or first - half < 1e-3
     assert e._colour_swap(d, first + 0.01, 0.51)
+
+
+@pytest.mark.parametrize("genre,signature", [("afrobeats", "lagos"), ("amapiano", "jozi")])
+def test_the_body_of_the_track_wears_the_genres_own_colours(track, genre, signature):
+    """Its own palette in grooves, verses, choruses and drops; the others in the intro, build-ups and breaks."""
+    a, _ = track
+    assert STYLES[genre].signature == signature
+    plan = _plan(a, load_rig(SETS[0]), genre)
+    body = [d for d in plan if d.section in SIGNATURE_SECTIONS]
+    assert body and all(d.palette == signature for d in body)
+    assert repertoire.palette_forced(genre, "drop") and not repertoire.palette_forced(genre, "breakdown")
+
+
+def test_a_loud_log_drum_phrase_with_a_skipping_kick_is_no_break(track):
+    a, _ = track
+    p = a.phrases[len(a.phrases) // 2]
+    p.kick_ratio, p.low_pct, p.loudness_pct, p.drop_score = 0.05, 85.0, 85.0, 0.0  # (Sfarzo Rtee's loudest)
+    plan = _plan(a, load_rig(SETS[0]), "amapiano")
+    assert plan[len(a.phrases) // 2].section != "breakdown"
+    assert plan[len(a.phrases) // 2].trigger == "log"

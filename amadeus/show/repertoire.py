@@ -126,6 +126,10 @@ def palette_forced(genre: str, section: str) -> bool:
     style = _style(genre)
     if not style:
         return False
+    from amadeus.director.style import SIGNATURE_SECTIONS
+
+    if style.signature and section in SIGNATURE_SECTIONS:  # its signature palette (amapiano: jozi)
+        return True
     return any("palette" in style.always.get(s, {}) for s in ("*", section)) or "palette" in style.looks.get(
         section, {}
     )

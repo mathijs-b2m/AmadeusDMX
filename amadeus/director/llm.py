@@ -174,6 +174,8 @@ class OpenAIDirector:
             guarded = True
         if self.style and self.style.own_look(d, history):  # the genre's own look (disco: the mirror ball)
             guarded = True
+        if self.style and self.style.own_colours(d):  # the genre's own palette in its body (amapiano: jozi)
+            guarded = True
         # The heads' strobe is for energy: a drop, a peak, the top of a build; elsewhere they play the kick.
         strobing = d.head_light in ("strobe", "hammer")
         if strobing and (d.section not in ("drop", "buildup", "groove", "chorus") or d.intensity < 2):
