@@ -14,7 +14,8 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 ## Unreleased
 
 - **What's New and Feedback:** after an update a small window tells you what changed. Tell us what went wrong, or what you liked, with *Help › Send Feedback…*.
-- **Movement:** moving heads glide at a steady pace of their own while the lights play the rhythm, and go on the beat where the music asks for it, like the peak of a drop. Pick *Flowing* or *Beat* in the night card to keep one.
+- **Night panel:** the night's controls have their own column beside the stage: stage, intensity, haze, your preferences and the show style always in view, the rest folded away. *Why* on the track card shows what the director decided for this part, every choice of it. With the show arc off, *Turn On* is right at the top.
+- **Movement:** moving heads glide at a steady pace of their own while the lights play the rhythm, and go on the beat where the music asks for it, like the peak of a drop. Pick *Flowing* or *Beat* in the Night panel to keep one.
 - **Ambience mode:** slow gobos, prisms and colour melts with no beat, for dinners, entrances and the room before the doors open. Its banner has a *Turn Off*.
 - **Show Cam:** the visualiser cuts and dissolves between camera angles by itself, and *Clean Stage* hides everything but the stage for recording.
 - **Test Bench:** try several lights side by side by hand, a hazer too; a light can follow another as its clone or its mirror.
@@ -31,7 +32,8 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 ### Español
 
 - **Novedades y comentarios:** después de una actualización, una ventanita te cuenta qué cambió. Cuéntanos qué falló, o qué te gustó, con *Ayuda › Enviar comentarios…*.
-- **Movimiento:** los cabezales se deslizan a un ritmo propio y constante mientras las luces marcan el ritmo, y van al compás donde la música lo pide, como el pico de un drop. Elige *Fluido* o *Al ritmo* en la tarjeta de la noche para quedarte con uno.
+- **Panel de la noche:** los controles de la noche tienen su propia columna junto al escenario: etapa, intensidad, haze, tus preferencias y el estilo del show siempre a la vista, el resto plegado. *Por qué* en la tarjeta del tema muestra qué decidió el director para esta parte, cada una de sus decisiones. Con el arco del show apagado, *Activar* está arriba del todo.
+- **Movimiento:** los cabezales se deslizan a un ritmo propio y constante mientras las luces marcan el ritmo, y van al compás donde la música lo pide, como el pico de un drop. Elige *Fluido* o *Al ritmo* en el panel de la noche para quedarte con uno.
 - **Modo Ambiente:** gobos lentos, prismas y colores que se funden sin ritmo, para cenas, entradas y la sala antes de abrir. Su aviso tiene *Apagar*.
 - **Show Cam:** el visualizador corta y funde entre ángulos de cámara por sí solo, y *Escenario limpio* oculta todo menos el escenario para grabar.
 - **Banco de pruebas:** prueba varias luces lado a lado a mano, también una máquina de haze; una luz puede seguir a otra como su clon o su espejo.
