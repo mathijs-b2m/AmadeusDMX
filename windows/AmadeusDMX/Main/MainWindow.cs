@@ -141,7 +141,6 @@ public sealed partial class MainWindow : Window
         var titles = UI.VStack(0, title, subtitle);
         titles.MinWidth = 120;
         var pill = new StatusPill(_model).Build();
-        pill.HorizontalAlignment = HorizontalAlignment.Center;
         var tools = UI.HStack(8,
             new LimiterButton(_model).Build(),
             new GroupsButton(_model).Build(),
@@ -149,13 +148,15 @@ public sealed partial class MainWindow : Window
             new EngineButton(_model, this).Build(),
             inspector);
         var bar = new Grid { ColumnSpacing = 8, Padding = new Thickness(16, 8, 16, 8) };
-        foreach (var width in new[] { new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+        // the title and two gaps round the status share what is left (the status sits about in the middle); the
+        // status keeps its own width (it shortens the track's name itself)
+        GridLength Star(double w) => new(w, GridUnitType.Star);
+        foreach (var width in new[] { Star(4), GridLength.Auto, Star(1), GridLength.Auto, Star(1), GridLength.Auto })
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        UIElement[] cells = [titles, showOnly, pill, tools];
-        for (var i = 0; i < cells.Length; i++)
+        foreach (var (cell, column) in new (FrameworkElement, int)[] { (titles, 0), (showOnly, 1), (pill, 3), (tools, 5) })
         {
-            Grid.SetColumn((FrameworkElement)cells[i], i);
-            bar.Children.Add(cells[i]);
+            Grid.SetColumn(cell, column);
+            bar.Children.Add(cell);
         }
         bar.BindAll(_model, Titles);
         bar.Bind(_model.Feed, nameof(LiveFeed.Hello), Titles);
