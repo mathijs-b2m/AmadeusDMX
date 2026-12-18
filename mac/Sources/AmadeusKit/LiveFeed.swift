@@ -39,6 +39,9 @@ public final class LiveFeed {
     public nonisolated var latestFrameArrival: Date { box.withLock { $0.1 } }
 
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// Which connection loop is the current one. A loop that was stopped (the lite switch reconnects) can still be
+    /// waiting on its last message after the new one has connected: what it says then must not count.
+    @ObservationIgnored private var generation = 0
     /// The open connection, to talk back to the engine (the show arc's controls).
     @ObservationIgnored private let socket = OSAllocatedUnfairLock<URLSessionWebSocketTask?>(initialState: nil)
     public let url: URL
@@ -58,10 +61,11 @@ public final class LiveFeed {
 
     public func start() {
         guard loop == nil else { return }
-        let url = lite ? self.url.appending(path: "lite") : self.url, box = self.box, socket = self.socket
+        generation += 1
+        let url = lite ? self.url.appending(path: "lite") : self.url, box = self.box, socket = self.socket, gen = generation
         loop = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                await Self.receive(url: url, box: box, socket: socket, feed: self)
+                await Self.receive(url: url, box: box, socket: socket, feed: self, gen: gen)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -69,6 +73,7 @@ public final class LiveFeed {
 
     public func stop() {
         loop?.cancel(); loop = nil
+        generation += 1
         state = .idle
     }
 
@@ -89,8 +94,8 @@ public final class LiveFeed {
 
     /// One connection: receive until it drops. Runs off the main thread.
     private nonisolated static func receive(url: URL, box: OSAllocatedUnfairLock<(Frame?, Date)>,
-                                            socket: OSAllocatedUnfairLock<URLSessionWebSocketTask?>, feed: LiveFeed?) async {
-        await feed?.set(state: .connecting)
+                                            socket: OSAllocatedUnfairLock<URLSessionWebSocketTask?>, feed: LiveFeed?, gen: Int) async {
+        await feed?.set(state: .connecting, gen: gen)
         let task = URLSession.shared.webSocketTask(with: url)
         task.maximumMessageSize = 16 << 20
         task.resume()
@@ -102,7 +107,7 @@ public final class LiveFeed {
             while !Task.isCancelled {
                 let msg = try await task.receive()
                 let first = !connected
-                if !connected { connected = true; await feed?.set(state: .connected) }
+                if !connected { connected = true; await feed?.set(state: .connected, gen: gen) }
                 let data: Data
                 switch msg {
                 case .string(let s): data = Data(s.utf8)
@@ -112,10 +117,11 @@ public final class LiveFeed {
                 guard let m = FeedMessage.decode(data) else { continue }
                 switch m {
                 case .hello(let h):
-                    await feed?.set(hello: h)
+                    await feed?.set(hello: h, gen: gen)
                 case .frame(let f):
-                    if first { await feed?.set(hello: nil) }  // the engine greets with its track: it has none, this is the last one's
+                    if first { await feed?.set(hello: nil, gen: gen) }  // the engine greets with its track: it has none, this is the last one's
                     let now = Date()
+                    if Task.isCancelled { break }  // stopped: the current loop owns the newest frame
                     box.withLock { $0 = (f, now) }
                     count += 1
                     var fps: Double?
@@ -133,7 +139,7 @@ public final class LiveFeed {
                         lastUI = now; lastPhrase = f.phrase
                         let t = f.t, p = f.phrase, d = f.decks, g = f.laserGuard ?? [:], l = f.link, a = f.arc, k = f.aiKey, pd = f.pads
                         // hand the UI its update without waiting: a busy main thread must never hold up the frames
-                        Task { @MainActor in feed?.update(time: t, phrase: p, decks: d, guard: g, link: l, arc: a, aiKey: k, pads: pd, fps: fps) }
+                        Task { @MainActor in feed?.update(gen: gen, time: t, phrase: p, decks: d, guard: g, link: l, arc: a, aiKey: k, pads: pd, fps: fps) }
                     }
                 }
             }
@@ -141,14 +147,15 @@ public final class LiveFeed {
             // engine not running (yet) or it went away: try again
         }
         task.cancel(with: .goingAway, reason: nil)
-        await feed?.set(state: .connecting)
+        await feed?.set(state: .connecting, gen: gen)
     }
 
-    private func set(state s: State) { if state != s { state = s } }
-    private func set(hello h: Hello?) { hello = h }
+    private func set(state s: State, gen: Int) { if gen == generation, state != s { state = s } }
+    private func set(hello h: Hello?, gen: Int) { if gen == generation { hello = h } }
 
-    private func update(time t: Double, phrase p: Int, decks d: [DeckInfo]?, guard g: [String: String], link l: LinkStatus?,
+    private func update(gen: Int, time t: Double, phrase p: Int, decks d: [DeckInfo]?, guard g: [String: String], link l: LinkStatus?,
                         arc a: ArcStatus?, aiKey k: String?, pads pd: PadStatus?, fps f: Double?) {
+        guard gen == generation else { return }
         if l != link { link = l }
         if pd != pads { pads = pd }
         if k != aiKey { aiKey = k }

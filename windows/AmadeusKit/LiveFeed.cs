@@ -99,7 +99,7 @@ public sealed class LiveFeed : Observable, IDisposable
         {
             while (!cts.IsCancellationRequested)
             {
-                await Receive(url, cts.Token);
+                await Receive(url, cts);
                 try { await Task.Delay(TimeSpan.FromSeconds(1), cts.Token); }
                 catch (OperationCanceledException) { }
             }
@@ -132,9 +132,12 @@ public sealed class LiveFeed : Observable, IDisposable
     }
 
     /// One connection: receive until it drops. Runs off the UI thread.
-    async Task Receive(Uri url, CancellationToken ct)
+    /// `loop`: this loop's token. A stopped loop (the lite switch reconnects) may finish after the new one has
+    /// connected: only the current one may say how the feed is.
+    async Task Receive(Uri url, CancellationTokenSource loop)
     {
-        _ui.Post(() => { if (_loop is not null) State = FeedState.Connecting; });
+        var ct = loop.Token;
+        _ui.Post(() => { if (_loop == loop) State = FeedState.Connecting; });
         using var socket = new ClientWebSocket();
         var buffer = ArrayPool<byte>.Shared.Rent(1 << 16);
         var message = new MemoryStream();
@@ -160,15 +163,16 @@ public sealed class LiveFeed : Observable, IDisposable
                 if (!connected)
                 {
                     connected = true;
-                    _ui.Post(() => { if (_loop is not null) State = FeedState.Connected; });
+                    _ui.Post(() => { if (_loop == loop) State = FeedState.Connected; });
                 }
                 switch (FeedMessage.Decode(message.GetBuffer().AsSpan(0, (int)message.Length)))
                 {
                     case HelloMessage { Hello: var h }:
-                        _ui.Post(() => Hello = h);
+                        _ui.Post(() => { if (_loop == loop) Hello = h; });
                         break;
                     case FrameMessage { Frame: var f }:
-                        if (first) _ui.Post(() => Hello = null);  // the engine greets with its track: it has none, this is the last one's
+                        if (first) _ui.Post(() => { if (_loop == loop) Hello = null; });  // the engine greets with its track: it has none, this is the last one's
+                        if (ct.IsCancellationRequested) return;  // stopped: the current loop owns the newest frame
                         var now = DateTime.UtcNow;
                         lock (_box) { _latest = f; _arrival = now; }
                         count++;
@@ -186,7 +190,7 @@ public sealed class LiveFeed : Observable, IDisposable
                         {
                             lastUI = now; lastPhrase = f.Phrase;
                             // hand the UI its update without waiting: a busy UI thread must never hold up the frames
-                            _ui.Post(() => Update(f, fps));
+                            _ui.Post(() => { if (_loop == loop) Update(f, fps); });
                         }
                         break;
                 }
@@ -203,7 +207,7 @@ public sealed class LiveFeed : Observable, IDisposable
             if (socket.State == WebSocketState.Open)
                 try { await socket.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, null, CancellationToken.None); }
                 catch (Exception e) when (e is WebSocketException or ObjectDisposedException) { }
-            _ui.Post(() => { if (_loop is not null) State = FeedState.Connecting; });
+            _ui.Post(() => { if (_loop == loop) State = FeedState.Connecting; });
         }
     }
 
