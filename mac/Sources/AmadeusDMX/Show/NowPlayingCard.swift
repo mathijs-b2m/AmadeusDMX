@@ -155,12 +155,13 @@ struct MomentLine: View {
 
 struct IntensityPips: View {
     var level: Int
+    var caption: String? = "intensity"
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<4) { k in
                 Capsule().fill(k <= level ? Color.orange : Color.secondary.opacity(0.25)).frame(width: 18, height: 4)
             }
-            Text("intensity").font(.caption2).foregroundStyle(.secondary).padding(.leading, 4)
+            if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary).padding(.leading, 4) }
         }
     }
 }

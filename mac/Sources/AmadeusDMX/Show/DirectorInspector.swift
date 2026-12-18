@@ -46,7 +46,7 @@ struct DirectorInspector: View {
                             Confidence(d.confidence["section"])
                         }
                     }
-                    LabeledContent("Intensity") { IntensityPips(level: d.intensity).labelsHidden() }
+                    LabeledContent("Intensity") { IntensityPips(level: d.intensity, caption: nil) }
                     LabeledContent("Palette") {
                         HStack(spacing: 4) {
                             Text(d.palette.capitalized)
@@ -56,7 +56,7 @@ struct DirectorInspector: View {
                         }
                     }
                     if let b = d.fields["brightness"]?.number, b >= 0 {
-                        LabeledContent("Brightness") { IntensityPips(level: Int(b)).labelsHidden() }
+                        LabeledContent("Brightness") { IntensityPips(level: Int(b), caption: nil) }
                     }
                     if d.dropScore > 0.05 {
                         LabeledContent("Drop", value: "\(Int((d.dropScore * 100).rounded()))%")
