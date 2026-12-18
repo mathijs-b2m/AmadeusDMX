@@ -1894,5 +1894,9 @@
   "Others' path": "Recorrido de los demás",
   "Others' formation": "Formación de los demás",
   "Wall cells": "Celdas de pared",
-  "Special": "Especial"
+  "Special": "Especial",
+  "Turn On": "Activar",
+  "Switch the show arc on: the night gets its stages, from warm-up to finale, and Start Night appears": "Activa el arco del show: la noche tiene sus etapas, del warm-up al final, y aparece Empezar noche",
+  "Show arc is off": "El arco del show está apagado",
+  "Every track plays as the director made it, no night": "Cada tema suena como lo hizo el director, sin noche"
 }

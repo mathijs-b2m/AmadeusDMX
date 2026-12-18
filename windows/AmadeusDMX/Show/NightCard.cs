@@ -172,7 +172,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
         _body.Children.Clear();
         _updates.Clear();
         // what is reached for most, there without opening the card: the stage and the intensity
-        if (arc.On) _body.Children.Add(StageRow(arc));
+        _body.Children.Add(arc.On ? StageRow(arc) : ArcOffRow());
         if (arc.Level is not null) _body.Children.Add(LevelRow(arc));
         _body.Children.Add(ReplanLine());
         _body.Visible(_body.Children.Count > 0);
@@ -559,6 +559,18 @@ public sealed class NightCard(AppModel model, bool docked = false)
         });
         var title = UI.Text(L("Stage"), Font.Callout).Bold().Frame(width: 62);
         return UI.VStack(4, UI.HStack(8, icon, title, picker.Grow(), start, hold), held.Leading().Margin(26, 0, 0, 0));
+    }
+
+    // MARK: the show arc switched off: said where the stage would be, with the way back on (then Start Night is there)
+
+    UIElement ArcOffRow()
+    {
+        var turnOn = UI.Button(L("Turn On"), () => Send(ArcMessage.Enabled(true))).Small().Prominent()
+            .Tooltip(L("Switch the show arc on: the night gets its stages, from warm-up to finale, and Start Night appears"));
+        var text = UI.VStack(1,
+            UI.Text(L("Show arc is off"), Font.Callout).Bold(),
+            UI.Text(L("Every track plays as the director made it, no night"), Font.Caption).Secondary().Wrap());
+        return UI.HStack(8, UI.Icon("moon.zzz").Secondary().Frame(width: 18), text.Grow(), turnOn);
     }
 
     // MARK: the knobs the show arc turns, folded away until asked for: they are set once, not played
