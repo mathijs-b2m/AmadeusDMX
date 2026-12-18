@@ -134,18 +134,29 @@ public sealed partial class MainWindow : Window
                 () => _model.ShowInspector = !_model.ShowInspector)
             .Bind(_model, nameof(AppModel.Section), b => b.Visible(_model.Section == Section.Show));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inspector, L("Night Panel"));  // the Mac's label: an icon alone here
-        var bar = UI.HStack(8,
-            UI.VStack(0, title, subtitle).MinWidth(120),
-            showOnly,
-            UI.Spacer(),
-            new StatusPill(_model).Build(),
-            UI.Spacer(),
+        // a grid, not a row: the title and the status share what is left and cut their text short ("…"), the tools on
+        // the right always keep their room (a long track name pushed them out of a narrow window)
+        title.Lines(1);
+        subtitle.Lines(1);
+        var titles = UI.VStack(0, title, subtitle);
+        titles.MinWidth = 120;
+        var pill = new StatusPill(_model).Build();
+        pill.HorizontalAlignment = HorizontalAlignment.Center;
+        var tools = UI.HStack(8,
             new LimiterButton(_model).Build(),
             new GroupsButton(_model).Build(),
             new ModeMenu(_model).Build(),
             new EngineButton(_model, this).Build(),
-            inspector
-        ).Padding(16, 8);
+            inspector);
+        var bar = new Grid { ColumnSpacing = 8, Padding = new Thickness(16, 8, 16, 8) };
+        foreach (var width in new[] { new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        UIElement[] cells = [titles, showOnly, pill, tools];
+        for (var i = 0; i < cells.Length; i++)
+        {
+            Grid.SetColumn((FrameworkElement)cells[i], i);
+            bar.Children.Add(cells[i]);
+        }
         bar.BindAll(_model, Titles);
         bar.Bind(_model.Feed, nameof(LiveFeed.Hello), Titles);
         return bar;
