@@ -15,33 +15,27 @@ from __future__ import annotations
 
 import numpy as np
 
+from amadeus.audio import rhythm
 from amadeus.audio.model import Analysis
 
 
 def _snare_slots(a: Analysis, first: int):
     """The snare hits in two-beat cells (counted from beat `first`): their times, strengths, 16th slot (0..7),
     and each slot's share of the snare."""
-    t, s = a.onsets.get("snare", (np.zeros(0), np.zeros(0)))
-    cells = a.beats[first::2]
-    if len(cells) < 9 or len(t) < 16:
-        return np.zeros(0), np.zeros(0), np.zeros(0, int), np.zeros(8)
-    i = np.searchsorted(cells, t, side="right") - 1
-    ok = (i >= 0) & (i < len(cells) - 1)
-    i, t, s = i[ok], t[ok], s[ok]
-    slot = np.round((t - cells[i]) / (cells[i + 1] - cells[i]) * 8).astype(int) % 8
-    return t, s, slot, np.bincount(slot, weights=s, minlength=8) / max(float(s.sum()), 1e-9)
+    return rhythm.slots(a, ("snare",), 2, 8, first)
 
 
 def _dembow_of(h: np.ndarray) -> float:
-    return float(min(h[3], h[6]) - h[2] - (h[1] + h[5] + h[7]) / 2)
+    return rhythm.TEMPLATES["dembow"].score(h)
 
 
 def dembow(a: Analysis) -> float:
     """How clearly the snare plays the dembow: per two beats, eight 16ths, the snare's share on the two dembow
     16ths (the 4th, just before the second beat, and the 7th, its "and"; the weaker of the two counts) minus its
     share on the 8th between them (a backbeat pattern) and half its share on the other off-16ths (busy
-    playing that hits every slot). -1..1; > DEMBOW: reggaeton. Both alignments of the two-beat cell are tried."""
-    return max(0.0, *(_dembow_of(_snare_slots(a, first)[3]) for first in (0, 1)))
+    playing that hits every slot). -1..1; > DEMBOW: reggaeton. Both alignments of the two-beat cell are tried
+    (amadeus/audio/rhythm.py, its "dembow" template)."""
+    return rhythm.pattern(a, "dembow")
 
 
 TAC_SHARE = 0.12  # a 16th of the two-beat cell where the snare plays at least this share of its hits: the pattern

@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from amadeus.director import Decision
-from amadeus.director.vocabulary import PALETTES
+from amadeus.director.vocabulary import PALETTES, VOICED
 from amadeus.engine import strobing
 from amadeus.engine.state import State
 from amadeus.engine.timing import (
@@ -68,7 +68,7 @@ KICK_RUN_LEAD_S = 0.03
 
 # The kit (the drums trigger, rock): the same two voices by whole groups, the kick and the snare, the snare's light
 # ringing out with its reverb; the guitar's strums on the accent lights.
-TWO_VOICES = ("dembow", "drums", "cumbia", "dubstep")  # (dubstep: and the growl, engine/growl.py)
+TWO_VOICES = VOICED  # (dubstep: and the growl, engine/growl.py)
 # Cumbia's swing (the cumbia trigger): boom-tac's two voices on the beat and its "and" (the cha), each section in its
 # own colour of the palette, every voice a step apart, all of them moving on to the next colour every bar (with little
 # colour variety, every DANCE_SLOW_BARS): a fiesta of colours that changes as the lights hit, never while they glow.
@@ -460,10 +460,23 @@ class LooksMixin:
         variety every eight bars, with little never."""
         v = getattr(self, "colour_variety", None)
         if v is not None and v >= COLOUR_BUSY:
-            return (self.bar_info(t) // 8) % 2 == 1
+            bar = self.bar_info(t)
+            on = (bar // 8) % 2 == 1
+            block = self.downbeat_times[bar - bar % 8] if len(self.downbeat_times) else t
+            return on if self._hit_since(d, float(block), t) else not on
         if v is not None and v < COLOUR_HOLD[-1][0]:
             return False
-        return progress >= 0.5 and (d.end - d.start) > 20
+        half = d.start + 0.5 * (d.end - d.start)
+        return progress >= 0.5 and (d.end - d.start) > 20 and self._hit_since(d, half, t)
+
+    def _hit_since(self, d: Decision, since: float, t: float) -> bool:
+        """For a phrase played as two voices: has either voice hit in [since, t]? A light holding its note keeps its
+        colour until the next hit (changed while it glows, a wheel's colour goes dark for a moment: a blink). For the
+        other triggers: always."""
+        if d.trigger not in VOICED or d.trigger in ("drums", "dubstep"):
+            return True
+        bt, _, tt, _ = self._voices_of(d.trigger)
+        return any(bisect.bisect_right(x, t) > bisect.bisect_left(x, since) for x in (bt, tt))
 
     def _trigger(self, name: str, d: Decision | None = None, t: float = 0.0):
         return {
@@ -577,10 +590,12 @@ class LooksMixin:
         return envelope_release(dt, 1.0, RUN_HOLD_S, RUN_RELEASE_S) if lit else 0.0
 
     def _voices_of(self, trigger: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The two voices' hits (boom times, strengths, tac times, strengths): reggaeton's boom-tac, or cumbia's
-        boom and cha."""
+        """The two voices' hits (boom times, strengths, tac times, strengths): reggaeton's boom-tac, cumbia's boom
+        and cha, Afrobeats' kick and percussion, or amapiano's log drum and claps."""
         if trigger == "cumbia":
             return (*self.dance_boom, *self.dance_cha)
+        if trigger in getattr(self, "afro_voices", {}):  # Afrobeats' groove, amapiano's log drum
+            return self.afro_voices[trigger]
         return self.boom_t, self.boom_s, self.tac_t, self.tac_s
 
     def _boom_tac(self, t: float, trigger: str = "dembow") -> tuple[float, float, float]:
@@ -593,10 +608,14 @@ class LooksMixin:
         tac, ti = note_env(tac_t, tac_s, t)
         last_boom = float(boom_t[bi]) if bi >= 0 else -1e9
         last_tac = float(tac_t[ti]) if ti >= 0 else -1e9
+        # the voice that hit last takes over: the other lets go from the first hit that took over (timed from the
+        # latest, every new kick would bring back for a moment a tac that had already let go: a blip)
         if last_tac > last_boom:
-            boom *= _release(t - last_tac, 1.0, 0.0, BOOM_TAC_HANDOVER_S)
+            took = tac_t[bisect.bisect_right(tac_t, last_boom)] if bi >= 0 else last_tac
+            boom *= _release(t - float(took), 1.0, 0.0, BOOM_TAC_HANDOVER_S)
         else:
-            tac *= _release(t - last_boom, 1.0, 0.0, BOOM_TAC_HANDOVER_S)
+            took = boom_t[bisect.bisect_right(boom_t, last_tac)] if ti >= 0 else last_boom
+            tac *= _release(t - float(took), 1.0, 0.0, BOOM_TAC_HANDOVER_S)
         k = bisect.bisect_right(self._breather_starts, t) - 1
         pause = 0.0
         if k >= 0 and t < self.breathers[k][1]:
@@ -844,11 +863,8 @@ class LooksMixin:
         sections or mirrored pairs, so a model plays as one and left and right stay alike; of two lights one),
         shifting per phrase. None in calm parts or where the synth has no stabs; a single light plays both (_scene
         layers the stabs over its rhythm)."""
-        if d.section not in ACCENT_SECTIONS or d.trigger in (
-            "dembow",
-            "cumbia",
-            "dubstep",
-        ):  # boom-tac: the tac is the accent
+        if d.section not in ACCENT_SECTIONS or (d.trigger in VOICED and d.trigger != "drums"):  # boom-tac: the tac
+            # is the accent
             return set()
         if d.par_accent == "run" or d.head_light == "run":  # the run plays the accents (two rhythms on a light:
             return set()  # flicker)

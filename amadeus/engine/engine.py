@@ -17,7 +17,7 @@ import dataclasses
 
 import numpy as np
 
-from amadeus.audio import cumbia, drums, hardstyle, kickruns
+from amadeus.audio import afro, cumbia, drums, hardstyle, kickruns
 from amadeus.audio.dembow import boom, breathers, tac
 from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director import Decision
@@ -177,6 +177,14 @@ class Engine(
             self.dance_boom, self.dance_cha = (bt, bs), (ct, cs)
         else:
             self.dance_boom = self.dance_cha = (np.zeros(0), np.zeros(0, np.float32))
+        # Afrobeats' groove (afro: the kick and the percussion's part) and amapiano's log drum (log: its notes and
+        # the claps' part), each two voices (amadeus/audio/afro.py)
+        used = {d.trigger for d in plan}
+        self.afro_voices = {
+            name: voices(analysis)
+            for name, voices in (("afro", afro.afro_voices), ("log", afro.log_voices))
+            if name in used
+        }
         # the drum kit (the drums trigger, rock): kick and snare from the separated drums when there are some
         self.kit = drums.kit(analysis) if any(d.trigger == "drums" for d in plan) else drums.Kit.empty()
         # dubstep (the dubstep trigger): the growl for the main group, the half-time kick and snare for the others

@@ -29,9 +29,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from amadeus.director.decision import clock_of
+from amadeus.director.vocabulary import VOICED  # (their own parts, no sequence)
 
 AUTO = "auto"
-VOICED = ("dembow", "drums", "cumbia", "dubstep")  # (engine/looks.py TWO_VOICES: their own parts, no sequence)
 
 # Sequencing. Auto: one groove in AUTO_GROOVE_EVERY and every other build-up into a drop; their menus.
 AUTO_GROOVE_EVERY = 3

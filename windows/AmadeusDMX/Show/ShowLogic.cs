@@ -536,7 +536,7 @@ public static class Genre
         "disco" => "sparkles",
         "hardstyle" => "bolt.fill",
         "hardcore" => "figure.run",
-        "cumbia" => "figure.dance",
+        "cumbia" or "afrobeats" or "amapiano" => "figure.dance",
         "dubstep" => "waveform.path",
         "pop" or "latin" or "reggaeton" => "music.note",
         _ => "waveform",

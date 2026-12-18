@@ -374,6 +374,7 @@ public class ShowLogicTests
         Assert.Equal("guitars", Genre.Symbol("metal"));
         Assert.Equal("waveform", Genre.Symbol("techno"));
         Assert.Equal("figure.dance", Genre.Symbol("cumbia"));
+        Assert.Equal("figure.dance", Genre.Symbol("amapiano"));
         Assert.Equal("waveform.path", Genre.Symbol("dubstep"));
     }
 

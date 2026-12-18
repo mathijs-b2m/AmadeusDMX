@@ -124,6 +124,15 @@ PALETTES = {  # value: (description, RGB colours 0..1). Colour 0 = base, colour 
         "Turquoise, coral, mango, lime and hot pink: a beach party on the Caribbean coast, cumbia and tropical.",
         [(0.0, 0.75, 0.8), (1.0, 0.3, 0.25), (1.0, 0.6, 0.0), (0.45, 1.0, 0.1), (1.0, 0.0, 0.5)],
     ),
+    "lagos": (
+        "Sunset orange, palm green, gold and magenta: a warm night out in Lagos, Afrobeats.",
+        [(1.0, 0.42, 0.0), (0.1, 0.75, 0.3), (1.0, 0.78, 0.15), (0.9, 0.0, 0.55)],
+    ),
+    "jozi": (
+        "Deep violet, warm amber, soft rose and midnight blue: an amapiano night in Johannesburg, the log drum in the "
+        "dark.",
+        [(0.45, 0.0, 0.9), (1.0, 0.55, 0.1), (1.0, 0.4, 0.6), (0.1, 0.25, 1.0)],
+    ),
     "toxic": (
         "Acid green, violet, cyan and hot magenta: a bass-music rave, dubstep's growls.",
         [(0.35, 1.0, 0.0), (0.55, 0.0, 1.0), (0.0, 0.9, 1.0), (1.0, 0.0, 0.6)],
@@ -156,8 +165,8 @@ FAMILY = {
     **dict.fromkeys(("warm", "fire", "gold", "sunset", "crimson", "citrus", "rose", "tungsten", "stage", "prydz"),
                     "warm"),
     **dict.fromkeys(("cool", "ice", "ocean", "ultraviolet", "emerald", "aurora", "prydz_blue", "prydz_green"), "cool"),
-    **dict.fromkeys(("neon", "disco", "rave", "fiesta", "tropical", "toxic", "candy", "miami", "royal", "contrast"),
-                    "mixed"),
+    **dict.fromkeys(("neon", "disco", "rave", "fiesta", "tropical", "toxic", "candy", "miami", "royal", "contrast",
+                     "lagos", "jozi"), "mixed"),
 }  # fmt: skip
 
 PAR_BASE = [
@@ -192,6 +201,11 @@ PAR_ACCENT = [
     ),
 ]
 
+# The triggers a genre plays as voices, whole groups each (reggaeton's boom-tac, the kit, cumbia's swing, the growl):
+# their own parts, colours and pars, no sequence or accent layer over them (engine/looks.py). A new voiced trigger is
+# added here, and everything that leaves them alone follows.
+VOICED = ("dembow", "drums", "cumbia", "dubstep", "afro", "log")
+
 TRIGGERS = [
     ("kick", "Every kick drum (four to the floor): the main pulse, and what leads the lights on and off."),
     ("backbeat", "Snares and claps, usually beats 2 and 4: a looser, bouncier feel."),
@@ -210,6 +224,19 @@ TRIGGERS = [
         "its 'and' (the cha). Each section in its own colour of the palette, all of them on to the next every "
         "bar, so the rig dances in all the fiesta's colours at once. Where the beat drops out for a moment the "
         "light pauses, and the beat's return hits on all.",
+    ),
+    (
+        "afro",
+        "The Afrobeats groove, for Afrobeats: the rig plays it as two voices, whole groups each, laid back: some on "
+        "the kick in the base colour, the others on the percussion's part (the clap, the rim and the snare on the "
+        "slots of the bar they keep coming back to) in the accent colour. Rolling, never hard; where the beat drops "
+        "out for a moment the light pauses, and the beat's return hits on all.",
+    ),
+    (
+        "log",
+        "The log drum, for amapiano: the rig plays it as two voices, whole groups each: some on the log drum's deep "
+        "plucked notes (on the beat and off it) in the base colour, the others on the claps and shakers' part in the "
+        "accent colour. Where the beat drops out the light pauses, and the log drum's return hits on all.",
     ),
     (
         "drums",

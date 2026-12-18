@@ -605,6 +605,60 @@ STYLES: dict[str, Style] = {
             break_kick=CUMBIA_BREAK_KICK,
         ),  # fmt: skip
         _style(
+            "afrobeats",
+            "Afrobeats: warm, sunny and laid back; the groove rolls, it never hammers. The lights play the kick and "
+            "the percussion's part (the clap, the rim and the snare on the slots of the bar they keep coming back to) "
+            "as two voices, whole groups each, all through the body of the track (the afro trigger). The heads sway, "
+            "swing and roll in rounded paths over the crowd, landing on the beat, never nervous. The colours of a "
+            "warm night out: sunset orange, gold, palm green, magenta. The voice leads; no strobing, no cold white "
+            "looks, no hard fades to black.",
+            ["lagos", "sunset", "gold", "warm", "tropical", "citrus", "miami"],
+            {
+                "par_base": {"off"},
+                "par_accent": {"run", "sparkle"},
+                "movement": {"nod", "ballyhoo", "twister", "zigzag", "interleave", "step_on_beat"},
+                "head_light": {"strobe", "hammer", "flick", "run", "random"},
+                "head_color": {"white"},
+                "beam_fx": {"gobo_shake"},
+            },
+            {
+                "par_base": ("dim", "full"),
+                "par_accent": ("pulse", "color_pop", "alternate"),
+                "movement": ("sway", "swing", "figure8", "pendulum", "circle", "rose"),
+                "head_light": ("pulse", "beat", "steady"),
+                "head_color": ("base", "accent", "cycle"),
+                "beam_fx": ("open", "prism"),
+            },
+            beat="afro",
+        ),  # fmt: skip
+        _style(
+            "amapiano",
+            "Amapiano: deep, warm and patient, a long night in Johannesburg. The log drum is the star: the rig plays "
+            "its deep plucked notes as one voice and the claps and shakers as the other, whole groups each (the log "
+            "trigger). Long builds and few hard drops: the light grows layer by layer and keeps its cool. The heads "
+            "glide in long sweeps, circles and slow sways, the beams soft, often through a prism or a slowly turning "
+            "gobo. Deep violet, amber, rose and midnight blue. Never a strobe or a nervous flick; when the log drum "
+            "comes back after a break, every light lands with it.",
+            ["jozi", "ultraviolet", "gold", "royal", "rose", "ocean", "sunset"],
+            {
+                "par_base": {"off"},
+                "par_accent": {"run", "sparkle", "chase"},
+                "movement": {"nod", "bounce", "ballyhoo", "twister", "zigzag", "step_on_beat", "scissor", "pour"},
+                "head_light": {"strobe", "hammer", "flick", "run", "random"},
+                "head_color": {"white"},
+                "beam_fx": {"gobo_shake", "gobo_spin", "prism_spin"},
+            },
+            {
+                "par_base": ("dim", "full"),
+                "par_accent": ("pulse", "color_pop"),
+                "movement": ("sweep", "circle", "sway", "bed", "pendulum", "figure8"),
+                "head_light": ("pulse", "steady", "breathe"),
+                "head_color": ("base", "accent", "wave"),
+                "beam_fx": ("open", "prism", "gobo_rotate"),
+            },
+            beat="log",
+        ),  # fmt: skip
+        _style(
             "latin",
             "Latin and afro: warm, colourful and swinging. Warm and gold colours, rounded swinging movement, "
             "colour pops on the rhythm.",

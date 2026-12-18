@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from amadeus.audio import families
 from amadeus.audio.dembow import BOOM_RISE, _low_end, _typical_kick
 from amadeus.audio.dembow import boom as dembow_boom
 from amadeus.audio.model import Analysis
@@ -50,9 +51,7 @@ def heard(f: dict, hint: bool = False) -> bool:
 
 def judge(styles: np.ndarray, names: list[str]) -> dict:
     """From the Discogs style probabilities per judgement ((n, 400)): {"cumbia", "cumbia_lead"}."""
-    mass = styles[:, [names.index(c) for c in FAMILY]].sum(1)
-    rivals = styles[:, [names.index(c) for c in RIVALS if c in names]].sum(1)
-    return {"cumbia": round(float(mass.mean()), 2), "cumbia_lead": round(float((mass > rivals).mean()), 2)}
+    return families.judge(styles, names, "cumbia", FAMILY, RIVALS)
 
 
 def _heard_on(grid: np.ndarray, t: np.ndarray, s: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
