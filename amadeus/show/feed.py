@@ -2,7 +2,9 @@
 
 Two kinds of client:
 - full (the 3D stage, the web visualiser): every fixture's colour, level and beam direction, every tick;
-- lite (the Mac app in Perform mode): a small status frame a few times a second (time, phrase, decks).
+- lite (the Mac app in Perform mode): a small status frame a few times a second (time, phrase, decks), and the
+  lights in short ("glow", GLOW_HZ a second: stage left's and stage right's colour and level), which the track
+  card's picture glows with.
 
 Full frames are only built while a full client is connected, so a show without a visualiser costs nothing.
 Clients may also talk back: each JSON message they send goes to `on_message` (the show arc's knobs).
@@ -28,6 +30,7 @@ from amadeus.rig import geometry
 from amadeus.rig.trusses import screen_pixels
 
 LITE_HZ = 5  # status frames per second for lite clients
+GLOW_HZ = 20  # the lights in short for lite clients: fast enough to follow a kick
 
 
 def is_lite(ws) -> bool:
@@ -162,6 +165,9 @@ class Feed:
             if fxlib.party_laser(defn) and (cols := party_lasers.colours(defn, f["mode"])):
                 self.party[e["id"]] = (party_lasers.aim(f, e["kind"]), cols, n)
         self.lite_every = max(1, round(1.0 / (period * LITE_HZ)))
+        self.glow_every = max(1, round(1.0 / (period * GLOW_HZ)))
+        lit = [e for e in self.ids if e not in self.dark]
+        self.halves = (lit[: max(1, len(lit) // 2)], lit[len(lit) // 2 :])  # stage left's elements, stage right's
         self.tick = 0
         self.on_message: Callable[[dict], None] | None = None  # what a client asks for (the operator's controls)
 
@@ -197,10 +203,27 @@ class Feed:
         self.hello = msg
         broadcast(self.full | self.lite, msg)
 
-    def send(self, status: dict, fixtures: Callable[[], dict]):
+    def glow(self, states: dict) -> list[list[float]]:
+        """The lights in short: per half of the rig [level, r, g, b], the colour the lit elements shine weighted by
+        how bright each is (at full colour), the level their mean brightness. The track card's glow (CardGlow)."""
+        out = []
+        for half in self.halves:
+            r = g = b = w = 0.0
+            for e in half:
+                s = states[e]
+                lit = s.lit * max(s.r, s.g, s.b)
+                if lit > 0.02:
+                    r, g, b, w = r + s.r * lit, g + s.g * lit, b + s.b * lit, w + lit
+            m = max(r, g, b) / w if w else 1.0
+            colour = [round(c / w / m, 3) for c in (r, g, b)] if w else [0, 0, 0]
+            out.append([round(w / max(1, len(half)), 3), *colour])
+        return out
+
+    def send(self, status: dict, fixtures: Callable[[], dict], states: dict | None = None):
         """`status`: t, phrase, bp and whatever else both kinds of client get (decks, link, guard; `limit` is added
         while the brightness limiter is on).
-        `fixtures()`: the full frame's extra fields, only called when a full client is connected."""
+        `fixtures()`: the full frame's extra fields, only called when a full client is connected.
+        `states`: the elements' states, for the lite clients' glow."""
         from websockets.asyncio.server import broadcast
 
         self.tick += 1
@@ -212,6 +235,8 @@ class Feed:
             return
         if self.lite and self.tick % self.lite_every == 0:
             broadcast(self.lite, json.dumps({"type": "frame", "lite": True, **status}))
+        if self.lite and states is not None and self.tick % self.glow_every == 0:
+            broadcast(self.lite, json.dumps({"type": "glow", "fx": self.glow(states)}))
         if self.full:
             broadcast(self.full, json.dumps({"type": "frame", **status, **fixtures()}))
 

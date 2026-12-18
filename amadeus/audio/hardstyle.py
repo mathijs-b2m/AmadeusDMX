@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from amadeus.audio import families
 from amadeus.audio.model import DROP_THRESHOLD, Analysis
 
 FAMILY = ("Electronic---Hardstyle", "Electronic---Jumpstyle", "Electronic---Gabber", "Electronic---Hardcore",
@@ -46,9 +47,7 @@ def heard(f: dict) -> bool:
 
 def judge(styles: np.ndarray, names: list[str]) -> dict:
     """From the Discogs style probabilities per judgement ((n, 400)): {"hardstyle", "hardstyle_lead"}."""
-    mass = styles[:, [names.index(c) for c in FAMILY]].sum(1)
-    rivals = styles[:, [names.index(c) for c in RIVALS]].sum(1)
-    return {"hardstyle": round(float(mass.mean()), 2), "hardstyle_lead": round(float((mass > rivals).mean()), 2)}
+    return families.judge(styles, names, "hardstyle", FAMILY, RIVALS)
 
 
 def climax(p) -> bool:

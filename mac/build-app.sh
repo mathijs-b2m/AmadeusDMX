@@ -162,6 +162,9 @@ embed_sparkle "$APP" AmadeusDMX
 
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/release-notes/whats-new.md" "$APP/Contents/Resources/whats-new.md"  # the What's New window (WhatsNew.swift)
+rm -rf "$APP/Contents/Resources/artwork"
+cp -R "$ROOT/artwork" "$APP/Contents/Resources/artwork"  # the genres' pictures behind the track card (GenreArt.swift)
+rm -f "$APP/Contents/Resources/artwork/"*.md  # (the brief and the guide stay in the repository)
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

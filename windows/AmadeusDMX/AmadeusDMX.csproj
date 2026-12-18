@@ -37,6 +37,8 @@
   <ItemGroup>
     <ProjectReference Include="..\AmadeusKit\AmadeusKit.csproj" />
     <Content Include="Assets\AmadeusDMX.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the genres' pictures behind the track card (AmadeusKit/GenreArt.cs) -->
+    <Content Include="..\..\artwork\genres\**\*.jpg" Link="artwork\genres\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- the 3D stage's shaders, compiled at startup (Render/ShaderLibrary.cs) -->
     <EmbeddedResource Include="Render\Shaders\*.hlsl*" LogicalName="AmadeusDMX.Render.Shaders.%(Filename)%(Extension)" />
   </ItemGroup>

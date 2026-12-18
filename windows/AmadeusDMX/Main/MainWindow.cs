@@ -134,18 +134,30 @@ public sealed partial class MainWindow : Window
                 () => _model.ShowInspector = !_model.ShowInspector)
             .Bind(_model, nameof(AppModel.Section), b => b.Visible(_model.Section == Section.Show));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inspector, L("Night Panel"));  // the Mac's label: an icon alone here
-        var bar = UI.HStack(8,
-            UI.VStack(0, title, subtitle).MinWidth(120),
-            showOnly,
-            UI.Spacer(),
-            new StatusPill(_model).Build(),
-            UI.Spacer(),
+        // a grid, not a row: the title and the status share what is left and cut their text short ("…"), the tools on
+        // the right always keep their room (a long track name pushed them out of a narrow window)
+        title.Lines(1);
+        subtitle.Lines(1);
+        var titles = UI.VStack(0, title, subtitle);
+        var pill = new StatusPill(_model).Build();
+        pill.HorizontalAlignment = HorizontalAlignment.Center;  // (as wide as it needs, up to its column: then it shortens the name)
+        var tools = UI.HStack(8,
             new LimiterButton(_model).Build(),
             new GroupsButton(_model).Build(),
             new ModeMenu(_model).Build(),
             new EngineButton(_model, this).Build(),
-            inspector
-        ).Padding(16, 8);
+            inspector);
+        var bar = new Grid { ColumnSpacing = 8, Padding = new Thickness(16, 8, 16, 8) };
+        // the title and the status share what is left; both cut their text short when the window is narrow
+        GridLength Star(double w) => new(w, GridUnitType.Star);
+        foreach (var width in new[] { Star(2), GridLength.Auto, Star(3), GridLength.Auto })
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        bar.ColumnDefinitions[0].MinWidth = 140;  // (a star column ignores its content's MinWidth)
+        foreach (var (cell, column) in new (FrameworkElement, int)[] { (titles, 0), (showOnly, 1), (pill, 2), (tools, 3) })
+        {
+            Grid.SetColumn(cell, column);
+            bar.Children.Add(cell);
+        }
         bar.BindAll(_model, Titles);
         bar.Bind(_model.Feed, nameof(LiveFeed.Hello), Titles);
         return bar;

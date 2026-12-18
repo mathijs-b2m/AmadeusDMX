@@ -7,7 +7,9 @@ From strong to weak:
    (more so with a title alone), and a beat-less genre only when the audio has no groove either;
 3. a genre tag in the file, when it maps onto a word we know;
 4. the audio, as the fallback. Cumbia first, by its sound (amadeus/audio/cumbia.py): its tempo is hip-hop's
-   and it is sung, so neither its beat nor its form tells it. Then reggaeton, by its rhythm whatever its form:
+   and it is sung, so neither its beat nor its form tells it. Then amapiano, by its sound at its tempo
+   (amadeus/audio/afro.py): deep house's sound at 110–116 BPM, where house never goes. Then reggaeton,
+   by its rhythm whatever its form:
    the dembow, a snare (or rim) on the 16th before the second beat and on the "and" of it, every two beats
    (3+3+2), where house and pop put theirs on the beat. Then disco, by its sound (amadeus/audio/disco.py): its
    beat is house's, but EffNet-Discogs hears the band, the strings and the bass guitar's octaves. Then hardcore,
@@ -43,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from amadeus import aikey, paths
-from amadeus.audio import cumbia, dubstep, hardcore, hardstyle, sound
+from amadeus.audio import afro, cumbia, dubstep, hardcore, hardstyle, rhythm, sound
 from amadeus.audio.dembow import dembow
 from amadeus.audio.model import Analysis
 
@@ -74,7 +76,12 @@ GENRES = {
     "reggaeton": "reggaeton, latin trap, perreo, dembow: Bad Bunny, Karol G, J Balvin; the 3+3+2 dembow beat",
     "cumbia": "cumbia, cumbia sonidera, cumbia villera, chicha, tropical: Los Ángeles Azules, Grupo Firme, La Sonora "
     "Dinamita, Celso Piña, Rodolfo Aicardi; the bass on the beat and the güiro on its 'and', accordion or organ",
-    "latin": "other latin and afro: salsa, bachata, merengue, vallenato, afrobeats, dancehall",
+    "afrobeats": "Afrobeats, Afropop, Afro-fusion, Naija pop, alté: Burna Boy, Wizkid, Davido, Rema, Tems, Ayra Starr, "
+    "CKay; a laid-back rolling groove around 95–115 BPM, syncopated percussion and shakers, sung",
+    "amapiano": "amapiano, private school piano: Kabza De Small, DJ Maphorisa, Uncle Waffles, Focalistic, Young "
+    "Stunna, Tyla; South African house around 112 BPM, the log drum's deep plucked bass notes, airy pads and piano, "
+    "long builds and few hard drops",
+    "latin": "other latin and caribbean: salsa, bachata, merengue, vallenato, dancehall, soca, kizomba",
     "disco": "disco, nu-disco, disco house, french house, italo disco, euro disco, and remixes in that style: Donna "
     "Summer, Chic, Bee Gees, Purple Disco Machine, Dimitri From Paris, Kungs, Daft Punk's disco; four to the floor "
     "with a funky bass line, strings, horns or filtered disco samples",
@@ -101,6 +108,10 @@ HARDSTYLE_BPM = hardstyle.BPM
 HARD_CLUB = ("edm", "techno", "trance", "psytrance")  # what a hardstyle track gets called by a tag or the model
 DUB_CLUB = ("edm", "house", "techno", "dnb", "hiphop", "pop")  # and a dubstep track (Bangarang: house, Kill
 # Everybody: edm, Make It Bun Dem: hip-hop or pop for its toasting)
+AMAPIANO_CALLS = ("house", "afrobeats", "latin", "hiphop", "rnb")  # what an amapiano track gets called (a model
+# can hear Asake's "Amapiano" as Afrobeats, a tag a South African house track as house; the model called Al Xapo,
+# Benzoo & EeQue's rapped "SNOKONOKO" hip-hop at 0.38, its sound 0.6 leading 0.95 at 113 BPM). Hip-hop never sounds
+# like deep house: no cached hip-hop track at that tempo came near the family
 DISCO_BPM = (95, 136)  # disco's tempo (boogie and Chemise ~100, Chic 110, Donna Summer 120–130, Italo ~130)
 CLEARLY_HARDCORE = 0.8  # this much, leading as much: a hard dance call is hardcore after all
 HARDCORE_KICK = 0.85  # no sound to go by: a kick on this share of the beats of the loud parts, at drum and bass's
@@ -109,6 +120,9 @@ SUNG_GROOVE_SHARE = 0.5  # (a sung track: under half of that)
 CINEMATIC_GROOVE = 0.35  # less of the track grooves than this: not music made for a pulse (cinematic
 # scores went to ~0.2, every club track tried ≥ 0.54)
 TAG_WORDS = {  # words in a file's genre tag → our word (first match wins: specific words first)
+    "amapiano": "amapiano", "afro house": "house", "afro-house": "house", "afro tech": "house",
+    "afrobeat": "afrobeats", "afropop": "afrobeats", "afro-pop": "afrobeats", "afro pop": "afrobeats",
+    "afrofusion": "afrobeats", "afro-fusion": "afrobeats", "naija": "afrobeats",  # (not "alté": "alternative" holds it)
     "reggaeton": "reggaeton", "reggaetón": "reggaeton", "perreo": "reggaeton", "dembow": "reggaeton",
     "urbano": "reggaeton", "latin trap": "reggaeton", "cumbia": "cumbia", "sonidera": "cumbia", "chicha": "cumbia",
     "dancehall": "latin",
@@ -124,7 +138,7 @@ TAG_WORDS = {  # words in a file's genre tag → our word (first match wins: spe
     "minimal": "techno", "big room": "edm", "electro house": "edm", "edm": "edm", "dance": "edm",
     "house": "house", "hip": "hiphop", "rap": "hiphop", "trap": "hiphop", "r&b": "rnb", "rnb": "rnb",
     "soul": "rnb", "metal": "metal", "rock": "rock", "indie": "rock", "punk": "rock",
-    "latin": "latin", "salsa": "latin", "afro": "latin", "funk": "funk",
+    "latin": "latin", "salsa": "latin", "afro": "afrobeats", "funk": "funk",
     "jazz": "jazz", "blues": "jazz", "pop": "pop",
 }  # fmt: skip
 
@@ -189,6 +203,7 @@ def facts(a: Analysis) -> dict:
         "dynamics_db": round(float(np.percentile(a.rms_db, 95) - np.percentile(a.rms_db, 10)), 1),
         "dembow": round(dembow(a), 2),
         "kick_share": round(float(np.mean([p.kick_ratio for p in loud_parts])) if loud_parts else 0.0, 2),
+        **rhythm.feel(a),  # swing and the beats a bar counts (amadeus/audio/rhythm.py)
         **sound.facts(a.path),
     }
 
@@ -224,9 +239,15 @@ def is_dubstep(f: dict) -> bool:
     return dubstep.heard(f)
 
 
+def is_amapiano(f: dict) -> bool:
+    return afro.heard(f)
+
+
 def from_audio(f: dict) -> str:
     if is_cumbia(f):  # the sound says cumbia, song or not (it is sung, at hip-hop's tempo)
         return "cumbia"
+    if is_amapiano(f):  # deep house's sound at amapiano's tempo, sung or not (its vocals made it pop)
+        return "amapiano"
     if is_dembow(f):  # the rhythm says reggaeton, song or not (it is sung, and slow: it would be hip-hop)
         return "reggaeton"
     if is_disco(f):  # the sound says disco, song or club track (Donna Summer sings, Italo is synth-led)
@@ -362,7 +383,7 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
         return GenreCall(you, "you", f)
     meta = tags(a.path)
     artist, title = artist_title(a, meta)
-    heard = is_hardcore(f) or is_hardstyle(f) or is_cumbia(f) or is_dubstep(f)  # the sound, not a guess
+    heard = is_hardcore(f) or is_hardstyle(f) or is_cumbia(f) or is_dubstep(f) or is_amapiano(f)  # the sound
     # (a title alone loses to it: "The Colors of Christmas", a hardstyle track without tags, was pop to the model)
     named = from_model(artist, title) if ask_model and (artist or not heard) else None
     if named:
@@ -386,7 +407,7 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
 def _kind_of(genre: str, f: dict) -> str:
     """Latin, and the audio hears a little cumbia: cumbia; a dembow: reggaeton. Funk or house that unmistakably
     sounds like disco: disco. A club genre that unmistakably sounds like hardcore: hardcore; one that sounds like
-    hardstyle: hardstyle."""
+    hardstyle: hardstyle. House, Afrobeats, Latin, hip-hop or R&B that sounds like amapiano: amapiano."""
     if genre == "latin" and is_cumbia(f, hint=True):  # (the sound first: a cumbia urbana can play a dembow)
         return "cumbia"
     if genre == "latin" and is_dembow(f):
@@ -399,4 +420,6 @@ def _kind_of(genre: str, f: dict) -> str:
         return "hardstyle"
     if genre in DUB_CLUB and is_dubstep(f):
         return "dubstep"
+    if genre in AMAPIANO_CALLS and is_amapiano(f):
+        return "amapiano"
     return genre

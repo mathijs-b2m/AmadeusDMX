@@ -222,6 +222,10 @@ def genre_command(args):
     }
     print(f"{a.genre}  (from {sources.get(a.genre_source, 'the audio')})")
     print(f"  measured: {a.genre_facts}")
+    from amadeus.audio import rhythm  # what a new genre's rhythm is measured from: each drum's share per 16th
+
+    for voice in ("kick", "snare", "hat"):
+        print(f"  {voice:5s} per 16th of the bar: " + " ".join(f"{x:.2f}" for x in rhythm.profile(a, voice)))
     if program:
         print(f"  program: {a.genre} — {program}")
 

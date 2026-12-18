@@ -89,7 +89,7 @@ async def play(
                         lasers = engine.laser_beams(states, t) if engine.lasers else None
                         return {"bands": [round(float(b[f]), 3) for b in bands], **feed.fixture_fields(states, lasers)}
 
-                    feed.send(status, fixtures)
+                    feed.send(status, fixtures, states)
                 await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
         finally:
             clock.stop()

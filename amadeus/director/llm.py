@@ -24,7 +24,7 @@ from amadeus.director.decision import (
 from amadeus.director.prompt import build_prompt, questions_for, shuffled_for_track, synth_riff
 from amadeus.director.rules import PART_SECTION, PER_BEAT, RuleDirector
 from amadeus.director.style import Style
-from amadeus.director.vocabulary import SONG_SECTIONS
+from amadeus.director.vocabulary import SONG_SECTIONS, VOICED
 
 CLUB_SECTION = {"verse": "groove", "chorus": "groove", "bridge": "breakdown"}  # song parts in a club track
 
@@ -35,8 +35,8 @@ HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged secti
 
 
 PROMPT_VERSION = (
-    32  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire);
-    # 32: the heads' clock (move_clock: glide or land on the beat)
+    33  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire);
+    # 32: the heads' clock (move_clock: glide or land on the beat); 33: afrobeats/amapiano, a genre's own palette
 )
 
 
@@ -168,20 +168,13 @@ class OpenAIDirector:
             d.trigger, guarded = "eighths", True
         # No beat: percussive triggers have nothing to follow; no robotic note/vocal-following either.
         no_beat = min(0.3, self.style.break_kick) if self.style else 0.3  # (cumbia: its percussion is the beat)
-        if ph.kick_ratio < no_beat and d.trigger in (
-            "kick",
-            "backbeat",
-            "hats",
-            "lead",
-            "dembow",
-            "cumbia",
-            "drums",
-            "dubstep",
-        ):
+        if ph.kick_ratio < no_beat and d.trigger in ("kick", "backbeat", "hats", "lead", *VOICED):
             d.trigger, guarded = "accents", True
         elif self.style and self.style.keep_beat(d):  # the genre's own beat (reggaeton: boom-tac)
             guarded = True
         if self.style and self.style.own_look(d, history):  # the genre's own look (disco: the mirror ball)
+            guarded = True
+        if self.style and self.style.own_colours(d):  # the genre's own palette in its body (amapiano: jozi)
             guarded = True
         # The heads' strobe is for energy: a drop, a peak, the top of a build; elsewhere they play the kick.
         strobing = d.head_light in ("strobe", "hammer")

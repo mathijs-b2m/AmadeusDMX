@@ -532,7 +532,7 @@ async def run(
                         lasers = engine.laser_beams(states, t) if engine and engine.lasers else None
                         return {"bands": bands.at(parts), **feed.fixture_fields(states, lasers)}
 
-                    feed.send(status, fixtures)
+                    feed.send(status, fixtures, states)
                 await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
         finally:
             looks.close()

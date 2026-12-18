@@ -46,6 +46,7 @@ import numpy as np
 from amadeus import paths, system
 from amadeus.director.arc import song_arc
 from amadeus.director.style import NAMED, named_shows
+from amadeus.director.vocabulary import VOICED
 from amadeus.engine.ambience import NAME as AMBIENCE
 from amadeus.engine.fog import DEFAULT_CLEAR_S, MIN_GAP_S, OUTDOOR_CLEAR_S, machine
 from amadeus.engine.looks import envelope_release
@@ -168,7 +169,7 @@ COLD = ("cool", "ocean", "ultraviolet")  # and its cool one
 AMBIENT_PALETTES = COZY + COLD
 AMBIENT_OF = {  # the rest made calm: reds and oranges warm, golds and glitter gold, blues and greens cool or ocean
     **dict.fromkeys(("fire", "prydz", "tungsten"), "warm"),
-    **dict.fromkeys(("stage", "disco", "fiesta", "rave", "citrus", "royal"), "gold"),
+    **dict.fromkeys(("stage", "disco", "fiesta", "rave", "citrus", "royal", "lagos", "jozi"), "gold"),
     **dict.fromkeys(("crimson", "candy"), "rose"),
     "miami": "sunset",
     **dict.fromkeys(("ice", "neon", "toxic", "contrast", "prydz_blue"), "cool"),
@@ -272,6 +273,19 @@ EVENTS = {
         "calm": {},
         "smoke": 0.6,
         "flashes": 0.7,
+        "colour": 0.2,
+        "response": 0.05,
+        "bpm": 0.1,
+    },
+    "afro": {
+        "title": "Afro Night (Afrobeats, Amapiano…)",
+        "names": ("Warm-Up", "Vibes", "Peak Time", "Slow Wine", "Grand Finale", "Outro"),
+        "allowed": {"warmup": (0, 0.2), "finale": (0.7, 9), "outro": (0.93, 9)},
+        "pull": {"warmup": (0, 0.08), "finale": (0.8, 9), "outro": (0.97, 9)},
+        "specials": {"peak": 0.5, "finale": 1.0},
+        "calm": {},
+        "smoke": 0.6,
+        "flashes": 0.5,
         "colour": 0.2,
         "response": 0.05,
         "bpm": 0.1,
@@ -466,7 +480,7 @@ def push_plan(plan: list, level: int) -> list:
     out, turns = [], {}  # (how many of each section so far: each the next hard one)
     for k, d in enumerate(plan):
         bright = d.intensity if d.brightness < 0 else d.brightness
-        own_pars = d.trigger in ("dembow", "cumbia", "drums", "dubstep")
+        own_pars = d.trigger in VOICED
         own_light = d.movement in ("pour", "interleave") or d.head_light == "off"
         if level < PLAIN_LEVEL:
             out.append(

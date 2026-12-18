@@ -16,7 +16,7 @@ enum Genre {
         case "disco": "sparkles"
         case "hardstyle": "bolt.fill"
         case "hardcore": "figure.run"
-        case "cumbia": "figure.dance"
+        case "cumbia", "afrobeats", "amapiano": "figure.dance"
         case "dubstep": "waveform.path"
         case "pop", "latin", "reggaeton": "music.note"
         default: "waveform"

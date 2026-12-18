@@ -914,6 +914,7 @@ public abstract record FeedMessage
             {
                 "hello" => J.Try(() => Hello.From(root)) is { } h ? new HelloMessage(h) : null,
                 "frame" => J.Try(() => Frame.From(root)) is { } f ? new FrameMessage(f) : null,
+                "glow" => J.Ref(root, "fx", J.ArrayOf(J.ArrayOf(J.Float))) is { } g ? new GlowMessage(g) : null,
                 _ => null,
             };
         }
@@ -926,3 +927,5 @@ public abstract record FeedMessage
 public sealed record HelloMessage(Hello Hello) : FeedMessage;
 
 public sealed record FrameMessage(Frame Frame) : FeedMessage;
+/// Perform Only: the lights in short, per half of the rig [level, r, g, b] (amadeus/show/feed.py Feed.glow).
+public sealed record GlowMessage(float[][] Fx) : FeedMessage;

@@ -67,6 +67,8 @@ class Style:
     no_arc: bool = False  # its show keeps its size all through: every climax hits, the first as hard as the last
     short_hits: bool = False  # its hits are short shots, not notes held until the next kick (engine: the hits)
     calm_drops: bool = False  # its misfits are swapped in every section: calm music stays calm where it drops
+    signature: str = ""  # the genre's own palette (amapiano: jozi): the body of every track (SIGNATURE_SECTIONS) wears
+    # it, intros, build-ups, breakdowns and bridges take the others; the night's colour turns leave it alone
     on_grid: bool = False  # simple four-on-the-floor music (disco, pop): every light keeps to the beat, boom-tak,
     # the accent lights hitting the snare now and then instead of following the guitar's or the synth's notes
 
@@ -111,6 +113,14 @@ class Style:
                 changed = True
         return changed
 
+    def own_colours(self, d) -> bool:
+        """The genre's signature palette in the body of the track (grooves, verses, choruses, drops). True if
+        changed."""
+        if not self.signature or d.section not in SIGNATURE_SECTIONS or d.palette == self.signature:
+            return False
+        d.palette = self.signature
+        return True
+
     def allows(self, layer: str, value: str) -> bool:
         return value not in self.avoid.get(layer, ())
 
@@ -120,6 +130,7 @@ class Style:
         changed = self.keep_beat(d)
         if d.palette not in self.palettes:
             d.palette, changed = self.palettes[k % len(self.palettes)], True
+        changed = self.own_colours(d) or changed
         changed = self.own_look(d, history) or changed
         if d.section not in ("groove", "verse", "chorus") and not self.calm_drops:
             return changed  # intros, breakdowns, bridges, buildups and drops: their own music decides
@@ -134,6 +145,7 @@ class Style:
 
 OWN_LOOK_RUN = 2  # a genre's own look for this many phrases in a row at most
 BEAT_SECTIONS = ("groove", "verse", "chorus", "drop")
+SIGNATURE_SECTIONS = BEAT_SECTIONS  # where a genre's signature palette plays (elsewhere: its other palettes)
 # the triggers that play a beat (accents, bars, lead and roll don't: they stay)
 BEAT_TRIGGERS = ("kick", "backbeat", "hats", "eighths", "sixteenths", "synth")
 KIT_ALSO = ("bars",)  # a band: where its drums play, the kit plays them, also where a calm look would only count bars
@@ -603,6 +615,64 @@ STYLES: dict[str, Style] = {
             beat="cumbia",
             looks={"chorus": FIESTA, "drop": FIESTA},
             break_kick=CUMBIA_BREAK_KICK,
+        ),  # fmt: skip
+        _style(
+            "afrobeats",
+            "Afrobeats: warm, sunny and laid back; the groove rolls, it never hammers. The lights play the kick and "
+            "the percussion's part (the clap, the rim and the snare on the slots of the bar they keep coming back to) "
+            "as two voices, whole groups each, all through the body of the track (the afro trigger). The heads sway, "
+            "swing and roll in rounded paths over the crowd, landing on the beat, never nervous. The colours of a "
+            "warm night out: sunset orange, gold, palm green, magenta. The voice leads; no strobing, no cold white "
+            "looks, no hard fades to black.",
+            ["lagos", "sunset", "gold", "warm", "tropical", "citrus", "miami"],
+            {
+                "par_base": {"off"},
+                "par_accent": {"run", "sparkle"},
+                "movement": {"nod", "ballyhoo", "twister", "zigzag", "interleave", "step_on_beat"},
+                "head_light": {"strobe", "hammer", "flick", "run", "random"},
+                "head_color": {"white"},
+                "beam_fx": {"gobo_shake"},
+            },
+            {
+                "par_base": ("dim", "full"),
+                "par_accent": ("pulse", "color_pop", "alternate"),
+                "movement": ("sway", "swing", "figure8", "pendulum", "circle", "rose"),
+                "head_light": ("pulse", "beat", "steady"),
+                "head_color": ("base", "accent", "cycle"),
+                "beam_fx": ("open", "prism"),
+            },
+            beat="afro",
+            signature="lagos",
+        ),  # fmt: skip
+        _style(
+            "amapiano",
+            "Amapiano: deep, warm and patient, a long night in Johannesburg. The log drum is the star: the rig plays "
+            "its deep plucked notes as one voice and the claps and shakers as the other, whole groups each (the log "
+            "trigger). Long builds and few hard drops: the light grows layer by layer and keeps its cool. The heads "
+            "glide in long sweeps, circles and slow sways, the beams soft, often through a prism or a slowly turning "
+            "gobo. Deep violet, amber, rose and midnight blue. Never a strobe or a nervous flick; when the log drum "
+            "comes back after a break, every light lands with it.",
+            ["jozi", "ultraviolet", "gold", "royal", "rose", "ocean", "sunset"],
+            {
+                "par_base": {"off"},
+                "par_accent": {"run", "sparkle", "chase"},
+                "movement": {"nod", "bounce", "ballyhoo", "twister", "zigzag", "step_on_beat", "scissor", "pour"},
+                "head_light": {"strobe", "hammer", "flick", "run", "random"},
+                "head_color": {"white"},
+                "beam_fx": {"gobo_shake", "gobo_spin", "prism_spin"},
+            },
+            {
+                "par_base": ("dim", "full"),
+                "par_accent": ("pulse", "color_pop"),
+                "movement": ("sweep", "circle", "sway", "bed", "pendulum", "figure8"),
+                "head_light": ("pulse", "steady", "breathe"),
+                "head_color": ("base", "accent", "wave"),
+                "beam_fx": ("open", "prism", "gobo_rotate"),
+            },
+            beat="log",
+            signature="jozi",
+            break_kick=0.0,  # the log drum carries the low end and the kick skips: Sfarzo Rtee's loudest phrases
+            # have a kick on 0-12% of their beats. A break is the low end dropping out (low < 25%, quiet), not the kick
         ),  # fmt: skip
         _style(
             "latin",

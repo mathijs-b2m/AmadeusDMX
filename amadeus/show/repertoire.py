@@ -43,7 +43,7 @@ KIND_OF = {m: k for k, ms in KINDS.items() for m in ms}
 ACTIVE = {"calm": 2, "flow": 2, "beat": 2}  # how many of each kind are in play at once
 ROTATE_MIN = {  # minutes of music between two turns of the set, per genre (default: DEFAULT_ROTATE_MIN)
     "techno": 15, "hardstyle": 15, "hardcore": 15, "trance": 14, "psytrance": 14, "dnb": 12, "ambient": 20,
-    "house": 10, "edm": 10, "dubstep": 10, "disco": 8, "chill": 15,
+    "house": 10, "edm": 10, "dubstep": 10, "disco": 8, "chill": 15, "amapiano": 15,
 }  # fmt: skip
 DEFAULT_ROTATE_MIN = 6  # songs: pop, latin, reggaeton, rock… (a wedding night)
 # Per genre the moves that suit it, in the order a night brings them in (after the style's own preferred moves,
@@ -70,6 +70,8 @@ TASTE = {
     "reggaeton": ("swing", "bounce", "figure8", "sway", "sweep", "pendulum", "rose", "scissor", "tilt_wave"),
     "latin": ("swing", "figure8", "circle", "sway", "sweep", "pendulum", "rose", "scissor"),
     "cumbia": ("sway", "swing", "tilt_wave", "bounce", "step_on_beat", "pendulum", "circle", "rose"),
+    "afrobeats": ("sway", "swing", "figure8", "pendulum", "circle", "rose", "sweep", "tilt_wave", "bounce"),
+    "amapiano": ("sweep", "circle", "sway", "bed", "pendulum", "figure8", "rose", "knot", "spiral", "tilt_wave"),
     "pop": ("sweep", "circle", "swing", "pendulum", "figure8", "bounce", "scissor", "tilt_wave", "rose", "sway",
             "interleave", "pour", "spiral", "knot"),
     "rock": ("sweep", "nod", "still", "pendulum", "bounce", "step_on_beat", "scissor", "tilt_wave"),
@@ -124,6 +126,10 @@ def palette_forced(genre: str, section: str) -> bool:
     style = _style(genre)
     if not style:
         return False
+    from amadeus.director.style import SIGNATURE_SECTIONS
+
+    if style.signature and section in SIGNATURE_SECTIONS:  # its signature palette (amapiano: jozi)
+        return True
     return any("palette" in style.always.get(s, {}) for s in ("*", section)) or "palette" in style.looks.get(
         section, {}
     )

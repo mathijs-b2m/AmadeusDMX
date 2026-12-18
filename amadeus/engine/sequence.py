@@ -38,6 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from amadeus.director.vocabulary import VOICED
 from amadeus.engine.state import State
 from amadeus.engine.timing import MIN_GAP_S, _release
 from amadeus.library import fixtures as fxlib
@@ -279,7 +280,7 @@ class SequenceMixin:
         played (the accents layer their stabs over them: looks._accents)."""
         self.seq_played = set()
         spec = parse(getattr(d, "sequence", ""))
-        if spec is None or not self.seq_lines or d.trigger in ("dembow", "drums", "cumbia", "dubstep"):
+        if spec is None or not self.seq_lines or d.trigger in VOICED:
             return
         kinds = self._seq_kinds(spec)
         order = colour_order(cols)

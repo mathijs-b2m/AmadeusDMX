@@ -636,6 +636,8 @@ public struct PadStatus: Decodable, Sendable, Equatable {
 public enum FeedMessage: Sendable {
     case hello(Hello)
     case frame(Frame)
+    /// Perform Only: the lights in short, per half of the rig [level, r, g, b] (amadeus/show/feed.py Feed.glow).
+    case glow([[Float]])
 
     public static func decode(_ data: Data) -> FeedMessage? {
         struct Kind: Decodable { var type: String }
@@ -643,6 +645,9 @@ public enum FeedMessage: Sendable {
         switch kind.type {
         case "hello": return (try? JSONDecoder().decode(Hello.self, from: data)).map(FeedMessage.hello)
         case "frame": return (try? JSONDecoder().decode(Frame.self, from: data)).map(FeedMessage.frame)
+        case "glow":
+            struct Glow: Decodable { var fx: [[Float]] }
+            return (try? JSONDecoder().decode(Glow.self, from: data)).map { FeedMessage.glow($0.fx) }
         default: return nil
         }
     }

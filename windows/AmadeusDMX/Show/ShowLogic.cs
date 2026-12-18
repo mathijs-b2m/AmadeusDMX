@@ -410,18 +410,19 @@ public static class Decks
 
     public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
 
-    /// A preparation step: its title with progress, and its state's symbol and colour.
-    public sealed record Step(string Title, string? State, string? Extra = null)
+    /// A preparation step, shown as its icon in its state's colour, with the time or count beside it while it
+    /// works; the hover says which step and how it stands.
+    public sealed record Step(string Title, string Icon, string? State, string? Extra = null, string? Note = null)
     {
-        public string Text => Extra is null ? Title : $"{Title} {Extra}";
+        public string Hint => Note is null ? Word : $"{Word} ({Note})";
 
-        public string Symbol => State switch
+        string Word => State switch
         {
-            "done" => "checkmark",
-            "running" => "arrow.triangle.2.circlepath",
-            "failed" => "exclamationmark.triangle",
-            "n/a" => "minus",
-            _ => "circle.dotted",
+            "done" => L("{0}: done", Title),
+            "running" => L("{0}: working on it", Title),
+            "failed" => L("{0}: failed", Title),
+            "n/a" => L("{0}: not needed", Title),
+            _ => L("{0}: waiting", Title),
         };
 
         public Tone Tone => State switch { "done" => Tone.Green, "running" => Tone.Orange, "failed" => Tone.Red, _ => Tone.Secondary };
@@ -431,15 +432,14 @@ public static class Decks
     public static IReadOnlyList<Step> Steps(TrackStatus s)
     {
         var steps = new List<Step>();
-        if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), s.Copy == "waiting" ? "running" : s.Copy));
-        steps.Add(new(L("Analysis"), s.Analysis));
-        steps.Add(new(L("Instruments"), s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
+        if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), "arrow.down.circle", s.Copy == "waiting" ? "running" : s.Copy));
+        steps.Add(new(L("Analysis"), "waveform", s.Analysis));
+        steps.Add(new(L("Instruments"), "slider.vertical.3", s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
         if (s.Timecode == "running" || (s.Timecode is not null && s.Lights == "timecode"))  // writing it, or where it came from
-            steps.Add(new(L("Timecode"), s.Timecode,
-                s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}"
-                : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
+            steps.Add(new(L("Timecode"), "metronome", s.Timecode, s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}" : null,
+                s.Timecode == "running" ? null : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
         else
-            steps.Add(new(L("AI"), s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+            steps.Add(new(L("AI"), "sparkles", s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
         return steps;
     }
 
@@ -536,7 +536,7 @@ public static class Genre
         "disco" => "sparkles",
         "hardstyle" => "bolt.fill",
         "hardcore" => "figure.run",
-        "cumbia" => "figure.dance",
+        "cumbia" or "afrobeats" or "amapiano" => "figure.dance",
         "dubstep" => "waveform.path",
         "pop" or "latin" or "reggaeton" => "music.note",
         _ => "waveform",

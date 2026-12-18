@@ -377,7 +377,7 @@ def test_a_stage_you_pick_applies_at_once_and_small_drops_reveal_nothing(tmp_pat
     assert arc.playing_groups < n  # a warm-up's small drop at 40 s is no moment for the surprises
 
 
-@pytest.mark.parametrize("event", ["club", "festival", "latin", "wedding", "party"])
+@pytest.mark.parametrize("event", ["club", "festival", "latin", "afro", "wedding", "party"])
 def test_intensity_is_full_but_in_calm_stages(tmp_path, event):
     """A night runs at full intensity (a quiet stage plays fewer lights); only the calm stages (a wedding's
     dinner) are dimmed, whatever the music does."""
