@@ -31,7 +31,7 @@ public static class Symbols
         ["checkmark"] = "", ["checkmark.circle"] = "", ["checkmark.circle.fill"] = "", ["checkmark.seal.fill"] = "",
         ["checklist"] = "", ["xmark.circle.fill"] = "", ["trash"] = "", ["pencil"] = "",
         ["folder"] = "", ["printer"] = "", ["magnifyingglass"] = "", ["key"] = "", ["key.fill"] = "",
-        ["clock"] = "", ["info.circle"] = "", ["doc.on.doc"] = "", ["doc.text"] = "", ["doc.badge.arrow.up"] = "\uE8B5", ["doc"] = "\uE8A5", ["doc.richtext"] = "\uE8A5", ["ruler"] = "\uED5E",
+        ["calendar"] = "\uE787", ["slider.horizontal.below.rectangle"] = "\uE9E9", ["clock"] = "", ["info.circle"] = "", ["doc.on.doc"] = "", ["doc.text"] = "", ["doc.badge.arrow.up"] = "\uE8B5", ["doc"] = "\uE8A5", ["doc.richtext"] = "\uE8A5", ["ruler"] = "\uED5E",
         ["questionmark.circle.fill"] = "\uE9CE",
         ["plus.square.on.square"] = "", ["arrow.counterclockwise"] = "", ["arrow.triangle.2.circlepath"] = "",
         ["arrow.down.circle"] = "", ["arrow.up.circle"] = "", ["arrow.down.to.line"] = "", ["arrow.up.to.line"] = "",

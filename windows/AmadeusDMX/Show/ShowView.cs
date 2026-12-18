@@ -1,5 +1,41 @@
-// The show: the stage edge to edge, glass panels floating over it, the director in the inspector.
+// The show: the stage edge to edge, glass panels floating over it, the night and the director in the side column.
 namespace AmadeusDMX;
+
+/// The show's side column: the night first (what the operator plays during the night), the director's reasoning
+/// as a second tab.
+public sealed class SidePanel(AppModel model)
+{
+    public FrameworkElement Build()
+    {
+        var feed = model.Feed;
+        var tabs = UI.Segmented([SideTab.Night, SideTab.Director], model.SideTab,
+            t => t == SideTab.Night ? L("Night") : L("Director"), t => model.SideTab = t).Padding(14, 10);
+        tabs.HorizontalAlignment = HorizontalAlignment.Center;
+        tabs.Bind(model, nameof(AppModel.SideTab), s =>
+        {
+            // the Why on the track card switches it too
+            foreach (var b in s.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>())
+                b.IsChecked = b.Tag is SideTab t && t == model.SideTab;
+        });
+        // each built once and kept: the scroll positions and the open folds stay put
+        var night = new NightCard(model, docked: true).Build();
+        var director = new DirectorInspector(model).Build();
+        var noShow = UI.Unavailable("moon.stars", L("No Show Running"), L("Start the show (Ctrl+R) for the night's controls."))
+            .Margin(0, 80, 0, 0).Align(VerticalAlignment.Top);
+        var host = new ContentControl
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, IsTabStop = false,
+        };
+        void Show(FrameworkElement _)
+        {
+            var shown = model.SideTab == SideTab.Director ? director
+                : feed.Arc is not null && feed.State == FeedState.Connected ? night : noShow;
+            if (!ReferenceEquals(host.Content, shown)) host.Content = shown;
+        }
+        host.Bind(model, nameof(AppModel.SideTab), Show).Bind(feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.State)], Show);
+        return UI.VStack(0, tabs, host.Grow());
+    }
+}
 
 public sealed class ShowView(AppModel model)
 {
@@ -30,8 +66,10 @@ public sealed class ShowView(AppModel model)
 
         // the cards: at the top the track, the night and the decks; at the bottom the timeline and the stage's controls
         var nightCard = new NightCard(model);
+        // the side column closed: the night floats over the stage as before (open, it is the column's Night tab)
+        void Night(FrameworkElement n) => n.Visible(!model.ShowInspector && feed.Arc is not null && feed.State == FeedState.Connected);
         var night = nightCard.Build().Align(VerticalAlignment.Top)
-            .Bind(feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.State)], n => n.Visible(feed.Arc is not null && feed.State == FeedState.Connected));
+            .Bind(feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.State)], Night).Bind(model, nameof(AppModel.ShowInspector), Night);
         var decks = new DecksCard(model).Build().Align(VerticalAlignment.Top);
         void Decks(FrameworkElement e) => e.Visible(feed.Decks.Count > 0 && (model.EngineRunning || model.ShowState.Kind == ShowStateKind.Attached));
         decks.Bind(feed, nameof(LiveFeed.Decks), Decks).Bind(model, [nameof(AppModel.EngineRunning), nameof(AppModel.ShowState)], Decks);
@@ -86,16 +124,16 @@ public sealed class ShowView(AppModel model)
         key.SizeChanged += (_, _) => Fit();
         var stage = UI.ZStack(back, noSet, cards);
 
-        // the director, in the inspector at the right (Ctrl+Alt+I, the toolbar's button)
+        // the night and the director, in the side column at the right (Ctrl+Alt+I, the toolbar's button)
         var inspector = new Border
         {
-            Child = new DirectorInspector(model).Build(),
+            Child = new SidePanel(model).Build(),
             Background = Theme.Brush("LayerFillColorDefaultBrush"),
             BorderBrush = Theme.Brush("DividerStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1, 0, 0, 0),
         };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var column = new ColumnDefinition { Width = new GridLength(320) };
+        var column = new ColumnDefinition { Width = new GridLength(Inspector) };
         root.ColumnDefinitions.Add(column);
         Grid.SetColumn(inspector, 1);
         root.Children.Add(stage);
@@ -103,10 +141,13 @@ public sealed class ShowView(AppModel model)
         return root.Bind(model, [nameof(AppModel.ShowInspector), nameof(AppModel.CleanStage)], _ =>
         {
             var shown = model.ShowInspector && !model.CleanStage;
-            column.Width = new GridLength(shown ? 320 : 0);
+            column.Width = new GridLength(shown ? Inspector : 0);
             inspector.Visible(shown);
         }).Bind(model, nameof(AppModel.CleanStage), _ => CleanStageCam(model.CleanStage));
     }
+
+    /// The side column's width (the Mac's ideal; it ranges 300–440 there).
+    const double Inspector = 380;   // wider than the Mac's 340: WinUI text and buttons run larger (Stage and Movement were cut)
 
     /// A recording: Show Cam films on a Clean Stage; leaving it, Show Cam is back as it was before.
     void CleanStageCam(bool clean)

@@ -251,6 +251,23 @@ public static class Night
         return h.Mode == "push" ? L("Pushing at {0} %: {1} s left", pct, Num.Round(h.Left)) : L("Holding the haze: a burst at {0} % every {1} s", pct, Num.Round(h.Every ?? 0));
     }
 
+    // MARK: the night card's folds: one line each for what a folded part is set to
+
+    /// The Haze fold's line.
+    public static string HazeSummary(ArcStatus arc)
+    {
+        if (arc.Haze is not { } h) return L("the show hazes by itself");
+        var pct = Num.Round(h.Level * 100);
+        return h.Mode == "push" ? L("pushing {0} %, {1} s", pct, Num.Round(h.Left)) : L("holding at {0} %", pct);
+    }
+
+    /// The Night fold's line: the event and the length ("Club Night · 5:00"), and when the arc is off.
+    public static string NightSummary(ArcStatus arc)
+    {
+        var ev = arc.Events.FirstOrDefault(e => e.Count > 0 && e[0] == arc.Event) is { Count: > 0 } found ? found[^1] : arc.Event;
+        return arc.On ? $"{ev} · {Hm(arc.Length)}" : L("{0} · {1} · arc off", ev, Hm(arc.Length));
+    }
+
     /// A night is between half an hour and twelve hours, a quarter of an hour per click.
     public const double Step = 900, MinLength = 1800, MaxLength = 12 * 3600;
     public static bool CanShorten(ArcStatus arc) => arc.Length > MinLength;
@@ -470,6 +487,35 @@ public static class Director
     public static Tone Confidence(double v) => v >= 0.6 ? Tone.Green : v >= 0.4 ? Tone.Orange : Tone.Red;
 
     public static bool ShowsFeatured(Decision d) => d["featured"] != "–" && d["featured"].Length > 0;
+
+    /// The field is there and says something other than its resting value (a decision shown only when it applies).
+    public static bool Has(Decision d, string key, string besides) =>
+        d.Fields.GetValueOrDefault(key) is { } v && v.Text.Length > 0 && v.Text != besides;
+
+    /// The heads' clock as the night card's Movement says it.
+    public static string Clock(string v) => v switch
+    {
+        "flow" => L("glide"),
+        "flow_fast" => L("2× glide"),
+        "beat" => L("on the beat"),
+        _ => v.Replace('_', ' '),
+    };
+
+    /// The heads' pace when it isn't their own ("1.5×"); null at 1.
+    public static string? Pace(Decision d) =>
+        d.Fields.GetValueOrDefault("pace")?.Number is { } p && Math.Abs(p - 1) > 0.01 ? L("{0}×", Number(p, "0.#")) : null;
+
+    /// How much of a drop the phrase is ("82%"); null when it is hardly one.
+    public static string? Drop(Decision d) => d.DropScore > 0.05 ? Num.Pct(d.DropScore) : null;
+
+    /// The phrase's brightness level (the director's dimmer, 0..3); null when it leaves it (below 0 or not sent).
+    public static int? Brightness(Decision d) =>
+        d.Fields.GetValueOrDefault("brightness")?.Number is { } b && b >= 0 ? (int)b : null;
+
+    /// The rig has wall uplighters (its cells are a decision), or the director chose them anyway.
+    public static bool ShowsWallCells(Decision d, ArcStatus? arc) => (arc?.Uplighters ?? 0) > 0 || Has(d, "wall_cells", "auto");
+
+    public static bool Ambience(Decision d) => d.Fields.GetValueOrDefault("ambience")?.Bool == true;
 
     /// The phrase shown: the pinned one, else the one playing (always one of the plan's).
     public static int Shown(int? pinned, int playing, int count) => Math.Max(0, Math.Min(count - 1, pinned ?? playing));

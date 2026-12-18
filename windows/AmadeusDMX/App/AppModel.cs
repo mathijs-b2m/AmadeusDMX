@@ -233,8 +233,12 @@ public sealed class AppModel : Observable
     public ShowMode? PendingMode { get => _pendingMode; set => Set(ref _pendingMode, value); }
     bool _runningWithDMX;
     string? _remoteCode;
+    /// The side column of the show: the night (the show arc's controls) and, as a second tab, the director's
+    /// reasoning phrase by phrase (the moment itself is on the track card; its Why opens the Director tab).
     bool _showInspector = true;
     public bool ShowInspector { get => _showInspector; set => Set(ref _showInspector, value); }
+    SideTab _sideTab = SideTab.Night;
+    public SideTab SideTab { get => _sideTab; set => Set(ref _sideTab, value); }
     bool _cleanStage;
     /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
     /// Show Cam filming. View › Clean Stage (Ctrl+Shift+C) or Escape to leave it.
@@ -698,6 +702,9 @@ public sealed class AppModel : Observable
         return input;
     }
 }
+
+/// The show's side column: the night's controls, or the director's reasoning.
+public enum SideTab { Night, Director }
 
 /// How a track on its own is played (Start › Play a Track…).
 public enum PlayProgram { Looks, Timecode }

@@ -130,8 +130,10 @@ public sealed partial class MainWindow : Window
         }
         var showOnly = UI.HStack(8, new SetMenu(_model).Build(), new DirectorMenu(_model).Build())
             .Bind(_model, nameof(AppModel.Section), s => s.Visible(_model.Section == Section.Show));  // the combination the show runs: only on the Show page
-        var inspector = UI.IconButton("sidebar.trailing", L("Show what the director decided for this phrase"), () => _model.ShowInspector = !_model.ShowInspector)
+        var inspector = UI.IconButton("sidebar.trailing", L("The night's controls, and what the director decided for this phrase (Director tab)"),
+                () => _model.ShowInspector = !_model.ShowInspector)
             .Bind(_model, nameof(AppModel.Section), b => b.Visible(_model.Section == Section.Show));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inspector, L("Night Panel"));  // the Mac's label: an icon alone here
         var bar = UI.HStack(8,
             UI.VStack(0, title, subtitle).MinWidth(120),
             showOnly,

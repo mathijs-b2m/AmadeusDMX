@@ -21,6 +21,35 @@ struct AIKeyBanner: View {
     }
 }
 
+/// The show's side column: the night first (what the operator plays during the night), the director's reasoning
+/// as a second tab.
+struct SidePanel: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            Picker("Panel", selection: $model.sideTab) {
+                Text("Night").tag(AppModel.SideTab.night)
+                Text("Director").tag(AppModel.SideTab.director)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            switch model.sideTab {
+            case .night:
+                if let arc = model.feed.arc, model.feed.state == .connected {
+                    NightCard(arc: arc, docked: true)
+                } else {
+                    ContentUnavailableView("No Show Running", systemImage: "moon.stars",
+                                           description: Text("Start the show (⌘R) for the night's controls."))
+                }
+            case .director:
+                DirectorInspector()
+            }
+        }
+    }
+}
+
 struct ShowView: View {
     @Environment(AppModel.self) private var model
     @ObservedObject var stage: StageController
@@ -47,8 +76,8 @@ struct ShowView: View {
         // feed changes, would measure the stage and every card each time (the night card opened at a crawl)
         .minSizeWithoutMeasuring(width: 480, height: 400)
         .inspector(isPresented: Binding(get: { model.showInspector && !model.cleanStage }, set: { model.showInspector = $0 })) {
-            DirectorInspector()
-                .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            SidePanel()
+                .inspectorColumnWidth(min: 300, ideal: 340, max: 440)
         }
     }
 
@@ -59,8 +88,8 @@ struct ShowView: View {
                 HStack(alignment: .top, spacing: 12) {
                     NowPlayingCard()
                     Spacer(minLength: 12)
-                    if let arc = model.feed.arc, model.feed.state == .connected {
-                        NightCard(arc: arc)   // every mode: the card floats over the stage and the Perform board alike
+                    if !model.showInspector, let arc = model.feed.arc, model.feed.state == .connected {
+                        NightCard(arc: arc)   // the side column closed: the night floats over the stage as before
                     }
                     if !model.feed.decks.isEmpty, model.engineRunning || model.showState == .attached {
                         DecksCard()

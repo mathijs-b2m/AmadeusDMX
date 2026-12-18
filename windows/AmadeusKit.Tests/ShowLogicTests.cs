@@ -162,6 +162,22 @@ public class ShowLogicTests
     }
 
     [Fact]
+    public void TheNightCardsFoldsSayWhatTheyAreSetTo()
+    {
+        var arc = Arc(ArcJson);
+        Assert.Equal("Club Night · 5:00", Night.NightSummary(arc));
+        Assert.Equal("Club Night · 5:00 · arc off", Night.NightSummary(Arc(ArcJson.Replace("\"on\": true", "\"on\": false"))));
+        Assert.Equal("the show hazes by itself", Night.HazeSummary(arc));
+        Assert.Equal("pushing 60 %, 12 s", Night.HazeSummary(Arc(ArcJson.Replace("\"hold\": 4}",
+            "\"hold\": 4, \"haze\": {\"level\": 0.6, \"seconds\": 30, \"mode\": \"push\", \"left\": 12.2}}"))));
+        Assert.Equal("holding at 40 %", Night.HazeSummary(Arc(ArcJson.Replace("\"hold\": 4}",
+            "\"hold\": 4, \"haze\": {\"level\": 0.4, \"seconds\": 30, \"every\": 20, \"mode\": \"hold\", \"left\": 0}}"))));
+        var prefs = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"prefs\": [{\"name\": \"movement\", \"steps\": [\"auto\", \"flowing\", \"beat\"], \"value\": \"auto\"}, "
+            + "{\"name\": \"sequencing\", \"steps\": [\"auto\", \"boost\"], \"value\": \"boost\"}]}"));
+        Assert.Equal(["auto", "boost"], prefs.Prefs!.Select(p => p.Value));
+    }
+
+    [Fact]
     public void TheIntensityLevelAsTheEngineSendsIt()
     {
         Assert.Null(Arc(ArcJson).Level);  // an engine without levels: no row
@@ -314,6 +330,38 @@ public class ShowLogicTests
         var deck = new DeckInfo { Deck = 1, Status = new TrackStatus { Lights = "rules", Ai = "running", AiDone = 2, AiTotal = 9 } };
         Assert.Contains("(2/9 phrases)", Director.RulesNote([deck]));
         Assert.StartsWith("The rule-based director", Director.RulesNote([]));
+    }
+
+    [Fact]
+    public void EveryDirectorDecisionOnlyWhenItApplies()
+    {
+        static Decision D(string json) => Decision.From(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        var plain = D("""{"phrase": 0, "drop_score": 0.03, "head_trigger": "same", "special": "off", "sequence": "", "wall_cells": "auto", "brightness": -1}""");
+        Assert.False(Director.Has(plain, "head_trigger", "same"));
+        Assert.False(Director.Has(plain, "special", "off"));
+        Assert.False(Director.Has(plain, "sequence", ""));
+        Assert.False(Director.Has(plain, "fog", ""));
+        Assert.Null(Director.Drop(plain));
+        Assert.Null(Director.Pace(plain));
+        Assert.Null(Director.Brightness(plain));
+        Assert.False(Director.Ambience(plain));
+        Assert.False(Director.ShowsWallCells(plain, null));
+        Assert.True(Director.ShowsWallCells(plain, Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"uplighters\": 4}"))));
+        var full = D("""
+            {"phrase": 1, "drop_score": 0.82, "head_trigger": "snare", "special": "confetti", "sequence": "chase",
+             "wall_cells": "halves", "brightness": 2, "pace": 1.5, "ambience": true}
+            """);
+        Assert.True(Director.Has(full, "head_trigger", "same"));
+        Assert.True(Director.Has(full, "sequence", ""));
+        Assert.Equal("82%", Director.Drop(full));
+        Assert.Equal($"{Number(1.5)}×", Director.Pace(full));   // the decimal as the language writes it
+        Assert.Equal(2, Director.Brightness(full));
+        Assert.True(Director.Ambience(full));
+        Assert.True(Director.ShowsWallCells(full, null));
+        Assert.Equal("glide", Director.Clock("flow"));
+        Assert.Equal("2× glide", Director.Clock("flow_fast"));
+        Assert.Equal("on the beat", Director.Clock("beat"));
+        Assert.Equal("half time", Director.Clock("half_time"));
     }
 
     [Fact]
