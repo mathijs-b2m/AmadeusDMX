@@ -52,6 +52,8 @@ def test_a_house_or_afrobeats_call_that_sounds_like_amapiano_is_amapiano():
     assert genre._kind_of("house", _facts(PUSHKIN, 112.0)) == "amapiano"
     assert genre._kind_of("afrobeats", _facts(ASAKE, 112.6)) == "amapiano"
     assert genre._kind_of("afrobeats", _facts(ASAKE, 104.0)) == "afrobeats"  # (Afrobeats' own tempo)
+    assert genre._kind_of("hiphop", _facts({"amapiano": 0.6, "amapiano_lead": 0.95})) == "amapiano"  # (SNOKONOKO)
+    assert genre._kind_of("hiphop", _facts(COLD_HEART, 116.0)) == "hiphop"
     assert genre._kind_of("pop", _facts(MDU, 116.0)) == "pop"  # (the model knows the artist)
 
 

@@ -106,8 +106,10 @@ HARDSTYLE_BPM = hardstyle.BPM
 HARD_CLUB = ("edm", "techno", "trance", "psytrance")  # what a hardstyle track gets called by a tag or the model
 DUB_CLUB = ("edm", "house", "techno", "dnb", "hiphop", "pop")  # and a dubstep track (Bangarang: house, Kill
 # Everybody: edm, Make It Bun Dem: hip-hop or pop for its toasting)
-AMAPIANO_CALLS = ("house", "afrobeats", "latin")  # what an amapiano track gets called (a model can hear Asake's
-# "Amapiano" as Afrobeats, a tag a South African house track as house)
+AMAPIANO_CALLS = ("house", "afrobeats", "latin", "hiphop", "rnb")  # what an amapiano track gets called (a model
+# can hear Asake's "Amapiano" as Afrobeats, a tag a South African house track as house; the model called Al Xapo,
+# Benzoo & EeQue's rapped "SNOKONOKO" hip-hop at 0.38, its sound 0.6 leading 0.95 at 113 BPM). Hip-hop never sounds
+# like deep house: no cached hip-hop track at that tempo came near the family
 DISCO_BPM = (95, 136)  # disco's tempo (boogie and Chemise ~100, Chic 110, Donna Summer 120–130, Italo ~130)
 CLEARLY_HARDCORE = 0.8  # this much, leading as much: a hard dance call is hardcore after all
 HARDCORE_KICK = 0.85  # no sound to go by: a kick on this share of the beats of the loud parts, at drum and bass's
@@ -403,7 +405,7 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
 def _kind_of(genre: str, f: dict) -> str:
     """Latin, and the audio hears a little cumbia: cumbia; a dembow: reggaeton. Funk or house that unmistakably
     sounds like disco: disco. A club genre that unmistakably sounds like hardcore: hardcore; one that sounds like
-    hardstyle: hardstyle. House, Afrobeats or Latin that sounds like amapiano: amapiano."""
+    hardstyle: hardstyle. House, Afrobeats, Latin, hip-hop or R&B that sounds like amapiano: amapiano."""
     if genre == "latin" and is_cumbia(f, hint=True):  # (the sound first: a cumbia urbana can play a dembow)
         return "cumbia"
     if genre == "latin" and is_dembow(f):
