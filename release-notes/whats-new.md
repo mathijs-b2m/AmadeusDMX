@@ -10,6 +10,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - A line that starts with **Mac:** or **Windows:** shows on that system only (without the label).
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
+- **Windows:** en una ventana estrecha, la barra de herramientas acorta el nombre del tema en vez de sacar sus botones de la vista.
 
 ## Unreleased
 
@@ -32,6 +33,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - djay: titles with accents and other letters are read right, and a tempo glide in a mix no longer stalls the show.
 - Leaving *Perform Only* during a show no longer leaves the Night and Director panels saying no show is running.
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
+- **Windows:** in a narrow window the toolbar shortens the track's name instead of pushing its buttons out of view.
 
 ### Español
 
