@@ -17,21 +17,24 @@ amapiano, latin, disco, funk, jazz.
 
 ## How the card shows it
 
-- The card is 330 points wide. With one deck it is about 3:1 wide, with two decks about 1.6:1. The picture fills
-  it and is cropped from its middle: the top and bottom go first.
-- Track titles sit along the top-left of each row, the genre chip and status chips on top of the picture, under a
-  dark wash (about 70% black at the top and bottom, 45% in the middle).
+- The playing track sits on a banner across the top of the card: 330 × 124 points (about 2.7 : 1), and 480 × 210
+  (about 2.3 : 1) in *Perform Only*. A 16:9 picture fills its width and is cropped top and bottom: the middle 67% of
+  its height shows, 78% in Perform Only.
+- The artist and title sit along the bottom left in large white type over a dark fade (the bottom quarter); the
+  genre chip sits in the top-right corner.
+- The picture takes on the colours the lights play and glows with them: keep it natural in colour, the show tints it.
 
 So a good picture:
 
 - **16:9 landscape**, at least 1920 × 1080.
-- **The subject in the middle band:** the middle half of the height, the middle 60% of the width. Nothing that
-  matters at the top or bottom edges.
+- **The subject in the middle band:** between about 15% and 85% of the height, best right of centre. Nothing
+  that matters at the top or bottom edges.
+- **A calm, darker bottom left** for the title, and a quiet top-right corner for the genre chip.
 - **No text, titles or logos** in the picture. The chip already names the genre; words get cut off and fight with
   the track titles.
 - **Low-key, rich light:** night, dusk, stage light, glowing colour against dark. Bright white skies or white walls
   turn grey under the wash.
-- **The genre's colours** in the light (see each genre below), so the card matches the show.
+- **The genre's mood** in the light (see each genre below); the show's own colours glow over it.
 - **Atmosphere, not detail:** a crowd, hands, a dancer, light, a place. Fine detail disappears at this size.
 - **No brands, no real or famous people, no copied artwork**, nothing that looks like a known event, venue or
   festival's branding.
