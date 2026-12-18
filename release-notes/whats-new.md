@@ -10,6 +10,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - A line that starts with **Mac:** or **Windows:** shows on that system only (without the label).
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
+- La barra lateral lleva el nombre Amadeus DMX de lado, discreto, en el espacio libre bajo las páginas. En una ventana baja se aparta.
 
 ## Unreleased
 
@@ -32,6 +33,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Nu-disco, disco house and French house, like Purple Disco Machine, get the disco show instead of house.
 - VirtualDJ: a Spotify track lights up as soon as it's loaded, also on a DJ laptop through Amadeus Link. It used to stay dark for minutes, until VirtualDJ saved its library. Update the AmadeusLink plugin in VirtualDJ to get this.
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
+- The sidebar wears the Amadeus DMX name on its side, quietly, in the free space under the pages. On a short window it steps aside.
 
 ### Español
 
