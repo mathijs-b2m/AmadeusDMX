@@ -12,7 +12,15 @@ struct DirectorInspector: View {
             let d = h.plan[i]
             let hasLasers = h.fixtures.contains { $0.kind == .laser }
             let hasGroups = d.fields["grouping"] != nil && h.fixtures.filter { $0.kind == .head }.count > 4
+            let hasSmoke = h.fixtures.contains { $0.kind == .smoke }
+            let hasUplighters = (model.feed.arc?.uplighters ?? 0) > 0 || d.has("wall_cells", besides: "auto")
             Form {
+                if case .bool(true)? = d.fields["ambience"] {
+                    SwiftUI.Section {
+                        Label("Ambience: slow light, only the atmosphere from the music", systemImage: "moon.haze")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
                 SwiftUI.Section {
                     HStack {
                         Button { pinned = max(0, i - 1) } label: { Image(systemName: "chevron.left") }
@@ -47,6 +55,12 @@ struct DirectorInspector: View {
                             }
                         }
                     }
+                    if let b = d.fields["brightness"]?.number, b >= 0 {
+                        LabeledContent("Brightness") { IntensityPips(level: Int(b)).labelsHidden() }
+                    }
+                    if d.dropScore > 0.05 {
+                        LabeledContent("Drop", value: "\(Int((d.dropScore * 100).rounded()))%")
+                    }
                     LabeledContent("Decided by", value: source(d.source))
                 }
                 SwiftUI.Section("Pars") {
@@ -63,11 +77,22 @@ struct DirectorInspector: View {
                     Row("Beam", d, "beam_fx")
                     Row("Gobos", d, "gobo_style")
                     Row("Dynamics", d, "dynamics")
+                    if d.fields["move_clock"] != nil {
+                        Row("Clock", d, "move_clock", label: Self.clockLabel)
+                    }
+                    if let pace = d.fields["pace"]?.number, abs(pace - 1) > 0.01 {
+                        LabeledContent("Pace", value: pace.formatted(.number.precision(.fractionLength(0...1))) + "×")
+                    }
+                    if d.has("head_trigger", besides: "same") { Row("Pulses on", d, "head_trigger") }
                 }
                 if hasGroups {
                     SwiftUI.Section("Groups") {
                         Row("Together", d, "grouping")
                         if d["featured"] != "–" && !d["featured"].isEmpty { Row("Featured", d, "featured") }
+                        if d["grouping"] == "split" {
+                            Row("Others' path", d, "movement2")
+                            Row("Others' formation", d, "formation2")
+                        }
                         Row("Layering", d, "layer_split")
                         Row("Base glow", d, "base_glow")
                     }
@@ -79,6 +104,14 @@ struct DirectorInspector: View {
                             Row("Movement", d, "laser_move")
                             Row("Colour", d, "laser_color")
                         }
+                    }
+                }
+                if d.has("sequence", besides: "") || hasUplighters || hasSmoke || d.has("special", besides: "off") {
+                    SwiftUI.Section("More") {
+                        if d.has("sequence", besides: "") { Row("Sequencing", d, "sequence") }
+                        if hasUplighters { Row("Wall cells", d, "wall_cells") }
+                        if hasSmoke { Row("Smoke", d, "fog") }
+                        if d.has("special", besides: "off") { Row("Special", d, "special") }
                     }
                 }
                 if h.screen {
@@ -116,6 +149,16 @@ struct DirectorInspector: View {
         }
     }
 
+    /// The heads' clock as the night card's Movement says it.
+    static func clockLabel(_ v: String) -> String {
+        switch v {
+        case "flow": "glide"
+        case "flow_fast": "2× glide"
+        case "beat": "on the beat"
+        default: v
+        }
+    }
+
     private func source(_ s: String) -> String {
         switch s {
         case "openai": "AI (Decisions API)"
@@ -149,13 +192,16 @@ private struct Row: View {
     var title: String
     var d: Decision
     var key: String
+    var label: (String) -> String
 
-    init(_ title: String, _ d: Decision, _ key: String) { self.title = title; self.d = d; self.key = key }
+    init(_ title: String, _ d: Decision, _ key: String, label: @escaping (String) -> String = { $0 }) {
+        self.title = title; self.d = d; self.key = key; self.label = label
+    }
 
     var body: some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
-                Text(d[key].replacingOccurrences(of: "_", with: " "))
+                Text(label(d[key]).replacingOccurrences(of: "_", with: " "))
                 Confidence(d.confidence[key])
             }
         }
@@ -173,5 +219,13 @@ private struct Confidence: View {
                 .background((v >= 0.6 ? Color.green : v >= 0.4 ? .orange : .red).opacity(0.18), in: .capsule)
                 .foregroundStyle(v >= 0.6 ? Color.green : v >= 0.4 ? .orange : .red)
         }
+    }
+}
+
+private extension Decision {
+    /// The field is there and says something other than its resting value.
+    func has(_ key: String, besides rest: String) -> Bool {
+        guard let v = fields[key]?.text else { return false }
+        return !v.isEmpty && v != rest
     }
 }
