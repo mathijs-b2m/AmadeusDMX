@@ -8,6 +8,9 @@ Add one with
 
     python tools/artwork.py amapiano ~/Downloads/rooftop.png
 
+or a whole folder of genre-named subfolders with `python tools/artwork.py --from ~/Downloads/amadeus-art`.
+To have an image generator make them, give it [AGENT-BRIEF.md](AGENT-BRIEF.md).
+
 It shrinks the picture to 960 pixels wide as a JPEG and gives it the next number. Commit only pictures we may
 publish: this repository is open source and the apps ship them.
 
