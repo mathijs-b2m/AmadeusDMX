@@ -261,13 +261,6 @@ public static class Night
         return h.Mode == "push" ? L("pushing {0} %, {1} s", pct, Num.Round(h.Left)) : L("holding at {0} %", pct);
     }
 
-    /// The Preferences fold's line: the values, "Auto · Auto · Off".
-    public static string PrefsSummary(IReadOnlyList<ShowPref> prefs) => string.Join(" · ", prefs.Select(p => PrefStep(p.Value)));
-
-    /// The Show fold's line: the timecode show, the named show, or each track's genre style.
-    public static string ShowSummary(ArcStatus arc) =>
-        arc.Lightshow == true ? L("Timecode show") : arc.NamedShow?.Title ?? L("genre style");
-
     /// The Night fold's line: the event and the length ("Club Night · 5:00"), and when the arc is off.
     public static string NightSummary(ArcStatus arc)
     {

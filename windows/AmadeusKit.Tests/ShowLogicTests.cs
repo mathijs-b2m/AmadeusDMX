@@ -174,9 +174,7 @@ public class ShowLogicTests
             "\"hold\": 4, \"haze\": {\"level\": 0.4, \"seconds\": 30, \"every\": 20, \"mode\": \"hold\", \"left\": 0}}"))));
         var prefs = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"prefs\": [{\"name\": \"movement\", \"steps\": [\"auto\", \"flowing\", \"beat\"], \"value\": \"auto\"}, "
             + "{\"name\": \"sequencing\", \"steps\": [\"auto\", \"boost\"], \"value\": \"boost\"}]}"));
-        Assert.Equal("Auto · Boost", Night.PrefsSummary(prefs.Prefs!));
-        Assert.Equal("genre style", Night.ShowSummary(Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": false}"))));
-        Assert.Equal("Timecode show", Night.ShowSummary(Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": true}"))));
+        Assert.Equal(["auto", "boost"], prefs.Prefs!.Select(p => p.Value));
     }
 
     [Fact]

@@ -18,15 +18,13 @@ public sealed class NightCard(AppModel model, bool docked = false)
     bool _open = Defaults.Standard.Bool("nightCardOpen");
     bool Open => docked || _open;
     bool _knobsOpen = Defaults.Standard.Bool("nightCardKnobsOpen");
-    bool _prefsOpen = Defaults.Standard.Bool("nightCardPrefsOpen");
-    bool _showOpen = Defaults.Standard.Bool("nightCardShowOpen");
     bool _hazeOpen = Defaults.Standard.Bool("nightCardHazeOpen");
     /// The night's setup: null follows the night (open until it starts, folded after); a click decides it.
     bool? _nightOpen;
     FrameworkElement? _header;
     string? _shape;
     readonly List<Action<ArcStatus>> _updates = [];
-    readonly Stack _body = UI.VStack(10);
+    readonly Stack _body = UI.VStack(docked ? 16 : 10);
     FrameworkElement? _card;
     ScrollViewer? _scroll;
     double _room = double.PositiveInfinity;
@@ -120,7 +118,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
     {
         if (Arc is not { } arc || _card is null) return;
         if (_wasStandingBy is { } before && before != arc.StandingBy) _nightOpen = null;   // started or ended: the setup follows the night again
-        var shape = $"{Open}|{_knobsOpen}|{_prefsOpen}|{_showOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        var shape = $"{Open}|{_knobsOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -191,25 +189,17 @@ public sealed class NightCard(AppModel model, bool docked = false)
         }
         if (arc.On) _body.Children.Add(HeatRow());
         _body.Children.Add(UI.Divider());
-        // taste: set once, folded to one line each
+        // taste, changed now and then: open, a section each
         if (arc.Prefs is { Count: > 0 } prefs)
-            _body.Children.Add(Fold(L("Preferences"), "slider.horizontal.below.rectangle", a => Night.PrefsSummary(a.Prefs ?? []),
-                a => (a.Prefs ?? []).Any(p => !p.IsDefault),
-                _prefsOpen, () => { _prefsOpen = !_prefsOpen; Defaults.Standard.Set("nightCardPrefsOpen", _prefsOpen); },
-                () => [PrefsRows(prefs)]));
-        if (arc.Lightshow is not null)
-            _body.Children.Add(Fold(L("Show"), "star.circle", Night.ShowSummary, a => a.Lightshow == true || a.NamedShow is not null,
-                _showOpen, () => { _showOpen = !_showOpen; Defaults.Standard.Set("nightCardShowOpen", _showOpen); },
-                () => arc.NamedShows is { Count: > 0 } shows ? [LightshowRow(arc), NamedShowRow(shows)] : [LightshowRow(arc)]));
-        if (arc.On)
         {
-            _body.Children.Add(KnobsHeader());
-            if (_knobsOpen)
-                foreach (var (title, knobs) in Knob.Sections)
-                {
-                    _body.Children.Add(UI.Text(title.ToUpperInvariant(), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
-                    foreach (var k in knobs) _body.Children.Add(KnobRow(k));
-                }
+            _body.Children.Add(PrefsRows(prefs));
+            _body.Children.Add(UI.Divider());
+        }
+        if (arc.Lightshow is not null)
+        {
+            _body.Children.Add(SectionTitle(L("Show")));
+            _body.Children.Add(LightshowRow(arc));
+            if (arc.NamedShows is { Count: > 0 } shows) _body.Children.Add(NamedShowRow(shows));
         }
         if (arc.Uplighters > 0 && arc.UncleJoe is not null) _body.Children.Add(UncleJoeRow());
         _body.Children.Add(UI.Divider());
@@ -217,7 +207,21 @@ public sealed class NightCard(AppModel model, bool docked = false)
         _body.Children.Add(Fold(L("Night"), "calendar", Night.NightSummary, _ => false,
             NightOpen(arc), () => _nightOpen = !NightOpen(Arc ?? arc),
             () => [NightSettings(arc)]));
+        // the arc's own knobs: hardly ever touched, last
+        if (arc.On)
+        {
+            _body.Children.Add(KnobsHeader());
+            if (_knobsOpen)
+                foreach (var (title, knobs) in Knob.Sections)
+                {
+                    _body.Children.Add(SectionTitle(title).Margin(0, 2, 0, 0));
+                    foreach (var k in knobs) _body.Children.Add(KnobRow(k));
+                }
+        }
     }
+
+    /// A small capital heading over a part of the card.
+    static TextBlock SectionTitle(string text) => UI.Text(text.ToUpperInvariant(), Font.Caption2).Bold().Secondary().Leading();
 
     bool NightOpen(ArcStatus arc) => _nightOpen ?? arc.StandingBy;
 
@@ -249,7 +253,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
             line.Text = summary(a);
             line.Foreground(on ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush"));
         });
-        var stack = UI.VStack(8, accessory is null ? b : UI.HStack(8, b.Grow(), accessory));
+        var stack = UI.VStack(12, accessory is null ? b : UI.HStack(8, b.Grow(), accessory));
         if (open) foreach (var c in content()) stack.Children.Add(c);
         return stack;
     }
@@ -395,11 +399,11 @@ public sealed class NightCard(AppModel model, bool docked = false)
 
     UIElement PrefsRows(IReadOnlyList<ShowPref> prefs)
     {
-        // (the fold above carries the title; Back to Auto stands at the right while a preference is changed)
+        // the section's heading; Back to Auto stands at its right while a preference is changed
         var back = UI.Link(L("Back to Auto"), () => Send(ArcMessage.Prefs((Arc?.Prefs ?? prefs).ToDictionary(p => p.Name, p => p.Default))));
-        var header = UI.HStack(6, UI.Spacer(), back);
-        var stack = UI.VStack(6, header);
-        _updates.Add(a => header.Visible((a.Prefs ?? []).Any(p => !p.IsDefault)));
+        var header = UI.HStack(6, SectionTitle(L("Preferences")), UI.Spacer(), back);
+        var stack = UI.VStack(12, header);
+        _updates.Add(a => back.Visible((a.Prefs ?? []).Any(p => !p.IsDefault)));
         foreach (var pref in prefs)
         {
             var name = pref.Name;
@@ -649,6 +653,6 @@ public sealed class NightCard(AppModel model, bool docked = false)
             newNight.Content = Night.NightButton(a);
             newNight.Tooltip(Night.NightButtonHelp(a));
         });
-        return UI.VStack(8, eventRow, lengthRow, onRow);
+        return UI.VStack(12, eventRow, lengthRow, onRow);
     }
 }
