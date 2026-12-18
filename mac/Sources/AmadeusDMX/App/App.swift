@@ -177,7 +177,7 @@ struct AppCommands: Commands {
             Button("Edit Rig Layout") { model.editLayout() }
                 .keyboardShortcut("e", modifiers: .command)
             Divider()
-            Button(model.showInspector ? "Hide Director" : "Show Director") { model.showInspector.toggle() }
+            Button(model.showInspector ? "Hide Night Panel" : "Show Night Panel") { model.showInspector.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
             Button(model.cleanStage ? "Leave Clean Stage" : "Clean Stage for Recording") {
                 if !model.cleanStage { model.section = .show }

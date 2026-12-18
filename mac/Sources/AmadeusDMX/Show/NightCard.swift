@@ -7,7 +7,10 @@ import SwiftUI
 struct NightCard: View {
     @Environment(AppModel.self) private var model
     var arc: ArcStatus
-    @AppStorage("nightCardOpen") private var open = false
+    /// In the show's side column: always open, as tall as the column, no glass of its own.
+    var docked = false
+    @AppStorage("nightCardOpen") private var cardOpen = false
+    private var open: Bool { docked || cardOpen }
     @AppStorage("nightCardKnobsOpen") private var knobsOpen = false
     @AppStorage("nightCardPrefsOpen") private var prefsOpen = false
     @AppStorage("nightCardShowOpen") private var showOpen = false
@@ -21,48 +24,45 @@ struct NightCard: View {
     @State private var notice: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            if let notice {
-                Label(notice, systemImage: "play.circle.fill")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
+        if docked {
+            VStack(alignment: .leading, spacing: 10) {
+                header
+                noticeLine
+                ScrollView(.vertical) { rows.padding(.bottom, 14) }.scrollBounceBehavior(.basedOnSize)
             }
-            // a short window (a laptop screen): what's under the header scrolls, the card ends above the timeline.
-            // One ScrollView as tall as the rows (not a ViewThatFits: that builds every row twice, and opening the
-            // card took a noticeable moment)
-            HugHeight {
-                ScrollView(.vertical) { rows }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)   // a scroller flickered while the card opened
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(behaviour)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                header
+                noticeLine
+                // a short window (a laptop screen): what's under the header scrolls, the card ends above the timeline.
+                // One ScrollView as tall as the rows (not a ViewThatFits: that builds every row twice, and opening the
+                // card took a noticeable moment)
+                HugHeight {
+                    ScrollView(.vertical) { rows }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)   // a scroller flickered while the card opened
+                }
             }
-        }
         .padding(14)
         .frame(width: 340, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .animation(.snappy(duration: 0.2), value: open)
-        .animation(.snappy(duration: 0.2), value: knobsOpen)
-        .animation(.snappy(duration: 0.2), value: prefsOpen)
-        .animation(.snappy(duration: 0.2), value: showOpen)
-        .animation(.snappy(duration: 0.2), value: hazeOpen)
-        .animation(.snappy(duration: 0.2), value: nightOpen)
-        .onChange(of: arc.standingBy) { nightOpen = nil }   // started or ended: the setup follows the night again
-        .animation(.snappy(duration: 0.2), value: notice)
-        .onChange(of: arc.standingBy) { was, now in
-            // the night started (here or from another screen): say where it went
-            guard was, !now, arc.running == true else { return }
-            notice = "The night has started: the show is in \(arc.stageName) now. The music decides the stage from here."
+            .modifier(behaviour)
         }
-        .onChange(of: arc) { was, now in
-            // the music moved a running night on by itself (not the operator's pick, not the night's start): say so
-            guard was.running == true, now.running == true, was.stage != now.stage, !now.isPicked, !now.locked
-            else { return }
-            notice = "The arc moved on to \(now.stageName)."
+    }
+
+    @ViewBuilder private var noticeLine: some View {
+        if let notice {
+            Label(notice, systemImage: "play.circle.fill")
+                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
-        .task(id: notice) {
-            guard notice != nil else { return }
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled { notice = nil }
-        }
+    }
+
+    private var behaviour: NightBehaviour {
+        NightBehaviour(arc: arc, notice: $notice, nightOpen: $nightOpen,
+                       keys: [open, knobsOpen, prefsOpen, showOpen, hazeOpen, nightOpen ?? arc.standingBy])
     }
 
     @ViewBuilder private var rows: some View {
@@ -128,7 +128,7 @@ struct NightCard: View {
     }
 
     private var header: some View {
-        Button { open.toggle() } label: {
+        Button { if !docked { cardOpen.toggle() } } label: {
             HStack(spacing: 10) {
                 Image(systemName: arc.on ? "moon.stars" : "moon.zzz").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
@@ -164,11 +164,14 @@ struct NightCard: View {
                         .foregroundStyle(left < 0 ? .orange : .primary)
                         .help(left >= 0 ? "Left of the night" : "Over the night's length")
                 }
-                Image(systemName: "chevron.down").rotationEffect(.degrees(open ? 180 : 0)).foregroundStyle(.secondary)
+                if !docked {
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(open ? 180 : 0)).foregroundStyle(.secondary)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(!docked)
         .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length")
     }
 
@@ -201,6 +204,37 @@ struct NightCard: View {
 
     private func send(_ fields: [String: Any]) {
         model.feed.send(["type": "arc"].merging(fields) { a, _ in a })
+    }
+}
+
+/// The card's animations and its notices (the night started, the arc moved on), docked or floating.
+private struct NightBehaviour: ViewModifier {
+    var arc: ArcStatus
+    @Binding var notice: String?
+    @Binding var nightOpen: Bool?
+    var keys: [Bool]
+
+    func body(content: Content) -> some View {
+        content
+            .animation(.snappy(duration: 0.2), value: keys)
+            .animation(.snappy(duration: 0.2), value: notice)
+            .onChange(of: arc.standingBy) { was, now in
+                nightOpen = nil   // started or ended: the setup follows the night again
+                // the night started (here or from another screen): say where it went
+                guard was, !now, arc.running == true else { return }
+                notice = "The night has started: the show is in \(arc.stageName) now. The music decides the stage from here."
+            }
+            .onChange(of: arc) { was, now in
+                // the music moved a running night on by itself (not the operator's pick, not the night's start): say so
+                guard was.running == true, now.running == true, was.stage != now.stage, !now.isPicked, !now.locked
+                else { return }
+                notice = "The arc moved on to \(now.stageName)."
+            }
+            .task(id: notice) {
+                guard notice != nil else { return }
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { notice = nil }
+            }
     }
 }
 

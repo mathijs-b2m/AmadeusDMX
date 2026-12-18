@@ -143,9 +143,12 @@ struct MomentLine: View {
             .help("Palette: \(decision.palette.capitalized)")
             Text("phrase \(phrase + 1)/\(phrases)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             Spacer(minLength: 4)
-            Button(model.showInspector ? "Why ‹" : "Why ›") { model.showInspector.toggle() }
-                .buttonStyle(.borderless).font(.caption)
-                .help(model.showInspector ? "Close the director's reasoning" : "What the director decided for this phrase, and how sure it was")
+            let showing = model.showInspector && model.sideTab == .director
+            Button(showing ? "Why ‹" : "Why ›") {
+                if showing { model.sideTab = .night } else { model.sideTab = .director; model.showInspector = true }
+            }
+            .buttonStyle(.borderless).font(.caption)
+            .help(showing ? "Back to the night's controls" : "What the director decided for this phrase, and how sure it was")
         }
     }
 }

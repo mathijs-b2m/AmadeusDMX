@@ -169,9 +169,11 @@ final class AppModel {
     var pendingMode: ShowMode?
     @ObservationIgnored private var runningWithDMX = false
     @ObservationIgnored private var remoteCode: String?
-    /// The director's reasoning (phrase by phrase): opened from the track card's Why, closed by default:
-    /// the moment itself (section, palette, intensity) is on the track card.
-    var showInspector = false
+    /// The side column of the show: the night (the show arc's controls) and, as a second tab, the director's
+    /// reasoning phrase by phrase (the moment itself is on the track card; its Why opens the Director tab).
+    var showInspector = true
+    var sideTab: SideTab = .night
+    enum SideTab: String { case night, director }
     /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
     /// Show Cam filming. View ▸ Clean Stage (⌃⌘C) or Escape to leave it.
     var cleanStage = false

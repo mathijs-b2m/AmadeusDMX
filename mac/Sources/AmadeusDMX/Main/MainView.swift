@@ -129,9 +129,9 @@ struct MainView: View {
                 Button {
                     model.showInspector.toggle()
                 } label: {
-                    Label("Director", systemImage: "sidebar.trailing")
+                    Label("Night Panel", systemImage: "sidebar.trailing")
                 }
-                .help("Show what the director decided for this phrase")
+                .help("The night's controls, and what the director decided for this phrase (Director tab)")
             }
         }
     }
