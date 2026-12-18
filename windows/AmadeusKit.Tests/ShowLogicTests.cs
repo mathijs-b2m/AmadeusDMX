@@ -293,12 +293,14 @@ public class ShowLogicTests
     {
         var s = new TrackStatus { Analysis = "done", Stems = "running", Elapsed = 75, Ai = "running", AiDone = 3, Stream = "spotify", Copy = "waiting", Lights = "rules" };
         var steps = Decks.Steps(s);
-        Assert.Equal(["Spotify copy", "Analysis", "Instruments 1:15", "AI 3/…"], steps.Select(x => x.Text));
+        Assert.Equal(["Spotify copy", "Analysis", "Instruments", "AI"], steps.Select(x => x.Title));
+        Assert.Equal([null, null, "1:15", "3/…"], steps.Select(x => x.Extra));
+        Assert.Equal(["arrow.down.circle", "waveform", "slider.vertical.3", "sparkles"], steps.Select(x => x.Icon));
         Assert.Equal(["running", "done", "running", "running"], steps.Select(x => x.State));
         Assert.Equal(Tone.Green, steps[1].Tone);
-        Assert.Equal("checkmark", steps[1].Symbol);
-        Assert.Equal("circle.dotted", new Decks.Step("AI", null).Symbol);
-        Assert.Equal(Tone.Secondary, new Decks.Step("AI", "n/a").Tone);
+        Assert.Equal("Analysis: done", steps[1].Hint);
+        Assert.Equal("AI: waiting", new Decks.Step("AI", "sparkles", null).Hint);
+        Assert.Equal(Tone.Secondary, new Decks.Step("AI", "sparkles", "n/a").Tone);
         Assert.Equal("quick plan", Decks.Lights("rules"));
         Assert.Equal("cinematic show", Decks.Lights("cinematic"));
         Assert.Equal("±4 ms · 2 lost", Decks.LinkLine(new LinkStatus { Name = "DJ", Up = true, JitterMs = 3.6, Lost = 2 }));

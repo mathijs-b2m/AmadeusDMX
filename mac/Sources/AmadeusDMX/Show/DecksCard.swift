@@ -115,29 +115,29 @@ struct DeckRow: View {
             ProgressView(value: min(1, deck.vol)).progressViewStyle(.linear).tint(deck.play ? .green : .gray)
             if let s = deck.status, GenreArt.ready(Self.states(s)) {  // all prepared: one mark instead of the chips
                 HStack(spacing: 6) {
-                    StepChip(title: "Ready", state: "done")
-                        .help("Prepared: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : "AI plan")")
+                    StepChip(title: "Ready", icon: "checkmark", state: "done",
+                             hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : "AI plan") done")
                     Spacer()
                     if let l = s.lights { Text(Self.lights(l)).font(.caption2).foregroundStyle(.secondary) }
                 }
-            } else if let s = deck.status {
-                HStack(spacing: 6) {
+            } else if let s = deck.status {  // the steps as icons, each explained on hover
+                HStack(spacing: 5) {
                     if let stream = s.stream {
-                        StepChip(title: "\(stream.capitalized) copy", state: s.copy == "waiting" ? "running" : s.copy)
+                        StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
+                                 state: s.copy == "waiting" ? "running" : s.copy)
                     }
-                    StepChip(title: "Analysis", state: s.analysis)
-                    StepChip(title: "Instruments", state: s.stems,
+                    StepChip(title: "Analysis", icon: "waveform", state: s.analysis)
+                    StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
                              extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
                     if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
-                        StepChip(title: "Timecode", state: s.timecode,
-                                 extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)"
-                                     : s.timecodeFrom == "saved" ? "from saved" : s.timecode == "done" ? "saved" : nil)
-                            .help(s.timecode == "running"
-                                  ? "Writing this track's timecode show for this rig: \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
-                                  : s.timecodeFrom == "saved" ? "Played from the timecode show saved earlier for this track on this rig"
-                                  : "Written for this track on this rig and saved: played from it the next time")
+                        StepChip(title: "Timecode", icon: "metronome", state: s.timecode,
+                                 extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)" : nil,
+                                 hint: s.timecode == "running"
+                                     ? "Timecode: writing this track's show for this rig, \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
+                                     : s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
+                                     : "Timecode: written for this track on this rig and saved, played from it the next time")
                     } else {
-                        StepChip(title: "AI", state: s.ai,
+                        StepChip(title: "AI", icon: "sparkles", state: s.ai,
                                  extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
                     }
                     Spacer()
@@ -162,29 +162,35 @@ extension DeckRow {
     }
 }
 
+/// A preparation step as an icon, its colour the state (green done, orange working, red failed), the time or
+/// count beside it while it works; hover says which step and how it stands.
 struct StepChip: View {
     var title: String
+    var icon: String
     var state: String?
     var extra: String? = nil
+    var hint: String? = nil
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: symbol)   // static: a spinning icon redraws the window every frame
-            Text(extra.map { "\(title) \($0)" } ?? title)
+            Image(systemName: icon)   // static: a spinning icon redraws the window every frame
+            if let extra { Text(extra).monospacedDigit() }
         }
-        .font(.caption2)
-        .padding(.horizontal, 6).padding(.vertical, 2)
+        .font(.caption2.weight(.semibold))
+        .frame(minWidth: 16)
+        .padding(.horizontal, 6).padding(.vertical, 3)
         .background(tint.opacity(0.18), in: .capsule)
         .foregroundStyle(tint)
+        .help(hint ?? "\(title): \(word)")
     }
 
-    private var symbol: String {
+    private var word: String {
         switch state {
-        case "done": "checkmark"
-        case "running": "arrow.triangle.2.circlepath"
-        case "failed": "exclamationmark.triangle"
-        case "n/a": "minus"
-        default: "circle.dotted"
+        case "done": "done"
+        case "running": "working on it"
+        case "failed": "failed"
+        case "n/a": "not needed"
+        default: "waiting"
         }
     }
 

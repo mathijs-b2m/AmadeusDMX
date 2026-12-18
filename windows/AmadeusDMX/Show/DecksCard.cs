@@ -129,7 +129,7 @@ public sealed class DecksCard(AppModel model)
             // the steps go on in a second line where they don't fit (Segoe UI is wider than the Mac's font)
             var all = Decks.Steps(s);
             var steps = GenreArt.Ready(all.Select(x => x.State))  // all prepared: one mark instead of the chips
-                ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "done")))
+                ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "checkmark", "done")))
                 : UI.Flow(6, [.. all.Select(StepChip)]);
             if (s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
             rows.Add(steps);
@@ -137,8 +137,8 @@ public sealed class DecksCard(AppModel model)
         return UI.VStack(5, [.. rows]);
     }
 
-    /// A preparation step: static symbols (a spinning icon would redraw the window every frame).
+    /// A preparation step as its icon (static: a spinning icon would redraw the window every frame), explained on hover.
     static UIElement StepChip(Decks.Step step) =>
-        ShowUI.Capsule(UI.HStack(3, UI.Icon(step.Symbol, Theme.Size(Font.Caption2)), UI.Text(step.Text, Font.Caption2)).Foreground(ShowUI.Brush(step.Tone)),
-                       ShowUI.Brush(step.Tone, 0.18), 6, 2);
+        ShowUI.Capsule(UI.HStack(3, UI.Icon(step.Icon, Theme.Size(Font.Caption2)), step.Extra is null ? null : UI.Text(step.Extra, Font.Caption2)).Foreground(ShowUI.Brush(step.Tone)),
+                       ShowUI.Brush(step.Tone, 0.18), 6, 3).Tooltip(step.Hint);
 }
