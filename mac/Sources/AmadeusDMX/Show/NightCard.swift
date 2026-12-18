@@ -66,7 +66,7 @@ struct NightCard: View {
     @ViewBuilder private var rows: some View {
         VStack(alignment: .leading, spacing: docked ? 16 : 10) {
             // what is reached for most, there without opening the card: the stage and the intensity
-            if arc.on { StageRow(arc: arc, open: open, send: send) }
+            if arc.on { StageRow(arc: arc, open: open, send: send) } else { ArcOffRow(send: send) }
             if let level = arc.level {
                 IntensityLevelRow(level: level, levels: arc.levels ?? 5, open: open,
                                   ambience: arc.ambience && arc.lightshow != true, send: send)
@@ -707,6 +707,26 @@ extension Fold where Accessory == EmptyView {
          @ViewBuilder content: () -> Content) {
         self.init(title: title, symbol: symbol, summary: summary, accent: accent, open: open,
                   accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// The show arc switched off: said where the stage would be, with the way back on (then Start Night is there).
+private struct ArcOffRow: View {
+    var send: ([String: Any]) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "moon.zzz").frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Show arc is off").font(.callout.weight(.semibold))
+                Text("Every track plays as the director made it, no night").font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            Button("Turn On") { send(["enabled": true]) }
+                .controlSize(.small).buttonStyle(.borderedProminent)
+                .help("Switch the show arc on: the night gets its stages, from warm-up to finale, and Start Night appears")
+        }
     }
 }
 
