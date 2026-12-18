@@ -125,7 +125,9 @@ private:
         return buf;
     }
 
-    struct Slow { std::string file; double len = 0, bpm0 = 0; };
+    // title/artist: a streamed track's only ("netsearch://…"), which has no file the lighting computer can read and
+    // which VirtualDJ's database names only once VirtualDJ writes it, minutes later.
+    struct Slow { std::string file, title, artist; double len = 0, bpm0 = 0; };
 
     void Loop() {
         Slow slow[kMaxDecks + 1];
@@ -141,6 +143,9 @@ private:
                     slow[d].file = Str(p + "get_filepath");
                     slow[d].len = slow[d].file.empty() ? 0 : Num(p + "get_songlength");
                     slow[d].bpm0 = slow[d].file.empty() ? 0 : Num(p + "get_bpm absolute");
+                    const bool streamed = slow[d].file.rfind("netsearch://", 0) == 0;
+                    slow[d].title = streamed ? Str(p + "get_title") : "";
+                    slow[d].artist = streamed ? Str(p + "get_artist") : "";
                 }
             }
             std::string msg = "{\"t\":" + std::to_string(ms) +
@@ -155,7 +160,11 @@ private:
                          "\"vol\":%.4f,\"file\":\"",
                          d, Num(p + "get_position") * slow[d].len, slow[d].len, Num(p + "play") > 0.5 ? 1 : 0,
                          Num(p + "get_bpm"), slow[d].bpm0, Num(p + "get_volume"));
-                msg += (first ? "" : ",") + std::string(buf) + json_escape(slow[d].file.c_str()) + "\"}";
+                msg += (first ? "" : ",") + std::string(buf) + json_escape(slow[d].file.c_str()) + "\"";
+                if (!slow[d].title.empty())
+                    msg += ",\"title\":\"" + json_escape(slow[d].title.c_str()) + "\",\"artist\":\"" +
+                           json_escape(slow[d].artist.c_str()) + "\"";
+                msg += "}";
                 first = false;
             }
             msg += "]}";

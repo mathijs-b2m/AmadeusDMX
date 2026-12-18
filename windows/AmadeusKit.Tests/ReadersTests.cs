@@ -274,6 +274,37 @@ public class ReadersTests
         Assert.Same(plain, new VirtualDJStreams(path).Enrich(plain));  // nothing streams: untouched
     }
 
+    [Fact]
+    public void VirtualDJDeckNamesAStreamTheDatabaseDoesNotKnowYet()
+    {
+        using var w = new TempWorkspace();
+        w.Write("database.xml", VdjDatabase);
+        var path = Path.Combine(w.Root, "database.xml");
+        var packet = Encoding.UTF8.GetBytes("""
+            {"decks":[{"deck":1,"pos":1,"len":422.7,"play":1,"bpm":113,"bpm0":113,"vol":1,"file":"netsearch://sp6pxjskMHpE4QBmxoOX6O5H","title":"Pusher","artist":"Justice"},{"deck":2,"pos":0,"len":200,"play":0,"bpm":0,"bpm0":0,"vol":1,"file":"netsearch://spNoTitle"}]}
+            """);
+        var decks = J.ParseElement(new VirtualDJStreams(path).Enrich(packet)).GetProperty("decks");
+        Assert.True(decks[0].GetProperty("file").GetString() == "" && decks[0].GetProperty("title").GetString() == "Pusher" && decks[0].GetProperty("artist").GetString() == "Justice");
+        Assert.Equal("""{"service":"spotify","id":"6pxjskMHpE4QBmxoOX6O5H","isrc":""}""", decks[0].GetProperty("stream").GetRawText());
+        Assert.Equal(422.7, decks[0].GetProperty("len").GetDouble());  // the deck's own
+        Assert.True(decks[1].GetProperty("file").GetString() == "" && !decks[1].TryGetProperty("stream", out _));  // nothing names it: listed, dark
+    }
+
+    [Fact]
+    public void VirtualDJDatabaseReadMidWriteIsTriedAgain()
+    {
+        using var w = new TempWorkspace();
+        var path = Path.Combine(w.Root, "database.xml");
+        w.Write("database.xml", VdjDatabase);
+        var when = File.GetLastWriteTimeUtc(path);
+        var streams = new VirtualDJStreams(path);
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))  // VirtualDJ writing it
+            Assert.Null(streams.Find("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o"));
+        File.SetLastWriteTimeUtc(path, when);  // finished within the same timestamp
+        Thread.Sleep(2100);
+        Assert.Equal("DIE TROMPETEN VON BERLIN", streams.Find("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o")?.Title);
+    }
+
     // MARK: the readers end to end (beyond the Mac's tests): what they read becomes the plugin's packet
 
     sealed class FakeWindow : IDjayWindow<string>

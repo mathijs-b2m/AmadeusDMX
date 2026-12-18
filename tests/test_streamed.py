@@ -332,6 +332,36 @@ def test_virtualdj_database_with_trailing_bytes(tmp_path, capsys):
     assert capsys.readouterr().out.count("VirtualDJ database") == 1
 
 
+def test_virtualdj_deck_names_a_stream_the_database_does_not_know_yet(tmp_path):
+    db = tmp_path / "database.xml"
+    db.write_text(VDJ_DB, encoding="utf-8")
+    v = streamed.VdjStreams(db)
+    s = v.name("netsearch://sp6pxjskMHpE4QBmxoOX6O5H", "Pusher", "Justice, Gesaffelstein", 422.701859)
+    assert (s.service, s.id, s.title, s.artist, round(s.length, 3)) == (
+        "spotify", "6pxjskMHpE4QBmxoOX6O5H", "Pusher", "Justice, Gesaffelstein", 422.702)  # fmt: skip
+    assert v.name("netsearch://sp6pxjskMHpE4QBmxoOX6O5H", "Pusher", "Justice", 240.0).length == 0.0  # a guess
+    assert v.name("netsearch://spNoTitle") is None  # neither names it: dark
+    known = v.name("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o", "deck title", "deck artist", 300.5)
+    assert known.title == "DIE TROMPETEN VON BERLIN" and round(known.length, 3) == 330.022  # the database wins
+    tango = v.name("netsearch://sp4eE4vEaakr3ZnSt1UNfOhz", "Tango", "Emrod", 240.123)
+    assert tango.title == "Tango" and tango.length == 240.123  # the database's guess, the deck's real length
+
+
+def test_virtualdj_database_read_mid_write_is_tried_again(tmp_path, monkeypatch):
+    db = tmp_path / "database.xml"
+    db.write_bytes(b"<VirtualDJ_Database>\r\n <Song")  # VirtualDJ writing it
+    clock = [100.0]
+    monkeypatch.setattr(streamed.time, "monotonic", lambda: clock[0])
+    v = streamed.VdjStreams(db)
+    assert v.find("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o") is None
+    stat = db.stat()
+    db.write_text(VDJ_DB, encoding="utf-8")
+    os.utime(db, ns=(stat.st_atime_ns, stat.st_mtime_ns))  # finished within the same timestamp
+    assert v.find("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o") is None  # not on every packet
+    clock[0] += streamed.VdjStreams.RETRY_S
+    assert v.find("netsearch://sp1fI4E7jeOiyfa3LmwNnD0o").title == "DIE TROMPETEN VON BERLIN"
+
+
 def test_virtualdj_streamed_deck(tmp_path, monkeypatch):
     from amadeus.show import vdj
     from amadeus.show.sources.base import Deck
@@ -344,6 +374,11 @@ def test_virtualdj_streamed_deck(tmp_path, monkeypatch):
     d = Deck(2, "netsearch://sp1fI4E7jeOiyfa3LmwNnD0o", 34.4, 330.0, True, 125.4, 137.4, 1.0, 0.0)
     lst._streamed(d)
     assert d.file == "" and d.title == "DIE TROMPETEN VON BERLIN" and d.stream == "spotify"  # switched off: dark
+    deck = {"deck": 1, "file": "netsearch://sp6pxjskMHpE4QBmxoOX6O5H", "pos": 1.0, "len": 422.7, "play": 1}
+    packet = {"decks": [deck | {"bpm": 113.4, "bpm0": 113.4, "vol": 1.0, "title": "Pusher", "artist": "Justice"}]}
+    (d,) = vdj.plugin_decks(packet, 0.0)
+    lst._streamed(d)
+    assert (d.title, d.artist, d.stream) == ("Pusher", "Justice", "spotify")  # named by the deck itself
 
     class FakeFetcher:
         def file(self, s):

@@ -12,6 +12,7 @@ final class VirtualDJStreams: @unchecked Sendable {
     let path: URL
     private var known: [String: StreamedTrack] = [:]
     private var mtime: Date?
+    private var retryAt = Date.distantPast  // a database that didn't read (VirtualDJ writing it) is tried again then
 
     init(path: URL = VirtualDJStreams.database) { self.path = path }
 
@@ -27,10 +28,13 @@ final class VirtualDJStreams: @unchecked Sendable {
     /// The streamed track a deck reports, read again when unknown (or its length still unknown) and the database changed.
     func find(_ file: String) -> StreamedTrack? {
         guard Self.netsearch(file) != nil else { return nil }
-        if known[file] == nil || known[file]!.length == 0,
+        let now = Date()
+        if known[file] == nil || known[file]!.length == 0, now >= retryAt,
            let m = (try? FileManager.default.attributesOfItem(atPath: path.path))?[.modificationDate] as? Date, m != mtime {
-            mtime = m
-            if let data = try? Data(contentsOf: path) { known = Self.parse(data) }
+            if let data = try? Data(contentsOf: path) {
+                known = Self.parse(data)
+                mtime = m  // only once it read: a database read mid-write is tried again
+            } else { retryAt = now.addingTimeInterval(2) }
         }
         return known[file]
     }
@@ -50,7 +54,9 @@ final class VirtualDJStreams: @unchecked Sendable {
     }
 
     /// A plugin packet with its streamed decks named: "file" "" (nothing to fetch from this laptop), the title, the
-    /// artist and "stream" (the lighting computer fetches a copy). Unchanged when no deck streams.
+    /// artist and "stream" (the lighting computer fetches a copy). Unchanged when no deck streams. The database
+    /// names a stream once VirtualDJ writes it (minutes after it's loaded); until then the deck's own title and
+    /// artist, which the plugin sends, name it.
     func enrich(_ packet: Data) -> Data {
         guard packet.range(of: Data("netsearch://".utf8)) != nil,
               var obj = (try? JSONSerialization.jsonObject(with: packet)) as? [String: Any],
@@ -59,10 +65,12 @@ final class VirtualDJStreams: @unchecked Sendable {
             guard let file = d["file"] as? String, let ns = Self.netsearch(file) else { return d }
             var d = d
             d["file"] = ""
-            guard let s = find(file) else { return d }  // not named yet: listed, dark
+            guard let s = find(file) ?? (d["title"] as? String).flatMap({ title in
+                title.isEmpty ? nil : StreamedTrack(service: ns.service, id: ns.id, title: title, artist: d["artist"] as? String ?? "")
+            }) else { return d }  // unnamed: listed, dark
             d["title"] = s.title
             d["artist"] = s.artist
-            if s.length > 0 { d["len"] = s.length }
+            if s.length > 0 { d["len"] = s.length }  // else the deck's own
             d["stream"] = ["service": ns.service, "id": ns.id, "isrc": ""]
             return d
         }
