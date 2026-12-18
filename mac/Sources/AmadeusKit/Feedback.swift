@@ -106,6 +106,21 @@ public enum Feedback {
         "To: \(address)\nSubject: \(subject)\n\n\(body)"
     }
 
+    /// The beta report form on GitHub, filled in with what the window knows: the version, the computer, the set and
+    /// rig, and the message under "what didn't work" or "what worked well". The person adds pictures and files there.
+    public static func betaReport(kind: Kind, message: String, details: [String], version: String,
+                                  platform: String) -> URL? {
+        var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        allowed.insert(charactersIn: "-._~")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        var q = [("version", version), ("platform", platform == "Mac" ? "Mac (Apple Silicon)" : platform)]
+        let rig = details.filter { $0.hasPrefix("Set: ") || $0.hasPrefix("Rig: ") }
+        if !rig.isEmpty { q.append(("rig", rig.joined(separator: "\n"))) }
+        let text = String(message.trimmingCharacters(in: .whitespacesAndNewlines).prefix(3000))
+        if !text.isEmpty, kind != .idea { q.append((kind == .compliment ? "worked" : "didnt", text)) }
+        return URL(string: HelpLinks.betaReport + q.map { "&\($0.0)=\(enc($0.1))" }.joined())
+    }
+
     public static func mailto(subject: String, body: String) -> URL? {
         guard !address.isEmpty else { return nil }
         // only letters, digits and -._~ unescaped: mail apps differ in how they read + & = and line ends

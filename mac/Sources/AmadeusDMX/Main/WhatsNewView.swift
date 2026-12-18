@@ -141,6 +141,13 @@ struct FeedbackView: View {
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // the other way: GitHub's beta report form, for screenshots, videos and files
+            HStack(spacing: 4) {
+                Text("Want to add screenshots or files?").foregroundStyle(.secondary)
+                Button("Write a beta report on GitHub…") { openBetaReport() }
+                    .buttonStyle(.link)
+            }
+            .font(.callout)
             if let note {
                 Label(note.text, systemImage: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.callout)
@@ -240,6 +247,12 @@ struct FeedbackView: View {
             message = ""
             note = ("Sent. Thank you!", false)
         }
+    }
+
+    private func openBetaReport() {
+        guard let url = Feedback.betaReport(kind: kind, message: message, details: withDetails ? details : [],
+                                            version: model.updates.version, platform: "Mac") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func openMail() {

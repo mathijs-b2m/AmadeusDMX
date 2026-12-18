@@ -114,6 +114,19 @@ public static class Feedback
     /// The whole email as text, for when there is no mail app: copy it into any mail.
     public static string PlainText(string subject, string body) => $"To: {Address}\nSubject: {subject}\n\n{body}";
 
+    /// The beta report form on GitHub, filled in with what the window knows: the version, the computer, the set and
+    /// rig, and the message under "what didn't work" or "what worked well". The person adds pictures and files there.
+    public static string BetaReport(Kind kind, string message, IReadOnlyList<string> details, string version, string platform)
+    {
+        var q = new List<(string, string)> { ("version", version), ("platform", platform == "Mac" ? "Mac (Apple Silicon)" : platform) };
+        var rig = details.Where(d => d.StartsWith("Set: ") || d.StartsWith("Rig: ")).ToList();
+        if (rig.Count > 0) q.Add(("rig", string.Join("\n", rig)));
+        var text = message.Replace("\r\n", "\n").Trim();
+        if (text.Length > 3000) text = text[..3000];
+        if (text.Length > 0 && kind != Kind.Idea) q.Add((kind == Kind.Compliment ? "worked" : "didnt", text));
+        return HelpLinks.BetaReport + string.Concat(q.Select(p => $"&{p.Item1}={Uri.EscapeDataString(p.Item2)}"));
+    }
+
     public static string? Mailto(string subject, string body)
     {
         if (Address.Length == 0) return null;

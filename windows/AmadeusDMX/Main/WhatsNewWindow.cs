@@ -153,6 +153,11 @@ public sealed partial class FeedbackWindow : Window
             : L("It goes from your own mail app to {0}: nothing is sent until you press Send there.", Feedback.Address), Font.Callout)
             .Secondary().Wrap().Visible(!direct);
 
+        // the other way: GitHub's beta report form, for screenshots, videos and files
+        var github = UI.HStack(4,
+            UI.Text(L("Want to add screenshots or files?"), Font.Callout).Secondary(),
+            UI.Link(L("Write a beta report on GitHub…"), OpenBetaReport));
+
         _noteIcon = UI.Icon("checkmark.circle.fill", 14);
         _note = UI.Text("", Font.Callout).Wrap();
         Stack.SetGrow(_note, true);
@@ -219,6 +224,7 @@ public sealed partial class FeedbackWindow : Window
             reply,
             UI.VStack(6, UI.HStack(check, UI.Spacer(), show), detailsCard),
             where,
+            github,
             _noteRow).Padding(new Thickness(24, 22, 24, 8));
         var footer = UI.HStack(8,
             UI.Button(L("What's New"), () => WhatsNewWindow.OpenAll(model)),
@@ -295,6 +301,14 @@ public sealed partial class FeedbackWindow : Window
         _noteIcon.Foreground(warning ? Tint.Orange : Tint.Green);
         _note.Foreground(warning ? Tint.Orange : Tint.Green);
         _noteRow.Visible(true);
+    }
+
+    async void OpenBetaReport()
+    {
+        var windows = Environment.OSVersion.Version.Build >= 22000 ? "Windows 11" : "Windows 10";
+        var url = Feedback.BetaReport(_kind, _message.Text, _withDetails ? Details() : [], _model.Updates.Version, windows);
+        try { await Windows.System.Launcher.LaunchUriAsync(new Uri(url)); }
+        catch (Exception) { }
     }
 
     async void OpenMail()

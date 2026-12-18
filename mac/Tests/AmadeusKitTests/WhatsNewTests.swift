@@ -103,3 +103,15 @@ private func fresh() -> UserDefaults {
     #expect(!Feedback.isReplyAddress("dj@example"))
     #expect(!Feedback.isReplyAddress("a@b.c\nBcc: x@y.z"))
 }
+
+@Test func betaReportOnGitHub() throws {
+    let url = try #require(Feedback.betaReport(kind: .problem, message: " Wall went black & stayed\n", details: [
+        "Amadeus DMX 1.12.0 (900)", "Set: club, 8 fixtures", "Rig: café",
+    ], version: "1.12.0", platform: "Mac")).absoluteString
+    #expect(url.hasPrefix("https://github.com/mathijs-b2m/AmadeusDMX/issues/new?template=beta-report.yml&version=1.12.0"))
+    #expect(url.contains("&platform=Mac%20%28Apple%20Silicon%29"))
+    #expect(url.contains("&rig=Set%3A%20club%2C%208%20fixtures%0ARig%3A%20caf%C3%A9"))
+    #expect(url.contains("&didnt=Wall%20went%20black%20%26%20stayed"))
+    let idea = try #require(Feedback.betaReport(kind: .idea, message: "x", details: [], version: "1", platform: "Mac"))
+    #expect(!idea.absoluteString.contains("didnt") && !idea.absoluteString.contains("worked"))
+}
