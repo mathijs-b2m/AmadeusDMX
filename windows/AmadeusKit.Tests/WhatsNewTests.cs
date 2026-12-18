@@ -147,4 +147,14 @@ public class WhatsNewTests
         Assert.False(Feedback.IsReplyAddress("dj@example"));
         Assert.False(Feedback.IsReplyAddress("a@b.c\nBcc: x@y.z"));
     }
+
+    [Fact]
+    public void BetaReportOnGitHub()
+    {
+        var url = Feedback.BetaReport(Feedback.Kind.Compliment, "Love the drops!\r\n", ["Amadeus DMX 1.12.0 (900)", "Set: club", "Rig: café"], "1.12.0", "Windows 11");
+        Assert.StartsWith("https://github.com/mathijs-b2m/AmadeusDMX/issues/new?template=beta-report.yml&version=1.12.0&platform=Windows%2011", url);
+        Assert.Contains("&rig=Set%3A%20club%0ARig%3A%20caf%C3%A9", url);
+        Assert.Contains("&worked=Love%20the%20drops%21", url);
+        Assert.DoesNotContain("didnt", url);
+    }
 }

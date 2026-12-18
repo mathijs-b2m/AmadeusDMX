@@ -10,4 +10,6 @@ public static class HelpLinks
     public const string ReleaseNotes = Repository + "/releases";
     /// Where Help › Send Feedback… mails to (Feedback.cs). Empty: the window says there is no address.
     public const string FeedbackAddress = "dmxamadeus@gmail.com";
+    /// The beta report form on GitHub (.github/ISSUE_TEMPLATE/beta-report.yml): for reports with screenshots or files.
+    public const string BetaReport = Repository + "/issues/new?template=beta-report.yml";
 }

@@ -9,4 +9,6 @@ public enum HelpLinks {
     public static let releaseNotes = URL(string: "https://github.com/mathijs-b2m/AmadeusDMX/releases")!
     /// Where Help › Send Feedback… mails to (Feedback.swift). Empty: the window says there is no address.
     public static let feedbackAddress = "dmxamadeus@gmail.com"
+    /// The beta report form on GitHub (.github/ISSUE_TEMPLATE/beta-report.yml): for reports with screenshots or files.
+    public static let betaReport = "https://github.com/mathijs-b2m/AmadeusDMX/issues/new?template=beta-report.yml"
 }
