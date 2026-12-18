@@ -41,6 +41,7 @@ def part(text: str, version: str) -> str | None:
 
 def merged_changes(repo: Path = ROOT) -> list[str]:
     """What the merges since the previous release did, newest first, from their commit subjects."""
+
     def git(*args: str) -> str:
         return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False).stdout
 
@@ -69,7 +70,7 @@ def prepare(text: str, version: str, made: list[str] | None = None) -> str:
     lines = "\n".join(f"- {c}" for c in (made or [])) or "- Small fixes and improvements."
     new = f"## {version}\n\n{lines}\n\n"
     first = re.search(r"^## ", text, flags=re.M)
-    return text[: first.start()] + new + text[first.start():] if first else text.rstrip("\n") + "\n\n" + new
+    return text[: first.start()] + new + text[first.start() :] if first else text.rstrip("\n") + "\n\n" + new
 
 
 def body(text: str, version: str) -> str:
@@ -93,8 +94,9 @@ def main(argv: list[str]) -> int:
     if command == "prepare":
         NOTES.write_text(text, encoding="utf-8")
         if made is not None:
-            print(f"::warning::No release notes for {version} in release-notes/whats-new.md: "
-                  f"made from {len(made)} merges")
+            print(
+                f"::warning::No release notes for {version} in release-notes/whats-new.md: made from {len(made)} merges"
+            )
         return 0
     out = body(text, version)
     if len(argv) > 2:

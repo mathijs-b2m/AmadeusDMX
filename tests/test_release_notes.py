@@ -45,12 +45,14 @@ def test_no_notes_are_made_from_merges():
 
 
 def test_merge_subjects():
-    assert rn.changes_from_subjects([
-        "Merge feature/quit-guard: ask before quitting during a show (Mac + Windows)",
-        "Merge branch 'fix/x' into main: the wall no longer flickers.",
-        "Merge fix/no-words",
-        "Lint",
-    ]) == ["Ask before quitting during a show (Mac + Windows)", "The wall no longer flickers"]
+    assert rn.changes_from_subjects(
+        [
+            "Merge feature/quit-guard: ask before quitting during a show (Mac + Windows)",
+            "Merge branch 'fix/x' into main: the wall no longer flickers.",
+            "Merge fix/no-words",
+            "Lint",
+        ]
+    ) == ["Ask before quitting during a show (Mac + Windows)", "The wall no longer flickers"]
 
 
 def test_body_has_both_languages():
