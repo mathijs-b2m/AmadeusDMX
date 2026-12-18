@@ -23,6 +23,17 @@ final class CardGlowTests: XCTestCase {
         XCTAssertGreaterThan(g.level, 0.95)  // the next hit lands at once
     }
 
+    func testPerformOnlyReadsTheLightsInShort() {
+        guard case .glow(let fx) = FeedMessage.decode(Data(#"{"type":"glow","fx":[[0.5,1,0,0],[0.2,0,0,1]]}"#.utf8)) else {
+            return XCTFail("not read")
+        }
+        XCTAssertEqual(fx, [[0.5, 1, 0, 0], [0.2, 0, 0, 1]])
+        let g = CardGlow()
+        for _ in 0..<60 { g.step(fx, dt: 1 / 30) }
+        XCTAssertEqual(g.left.r, 1, accuracy: 0.01)
+        XCTAssertEqual(g.right.b, 1, accuracy: 0.01)
+    }
+
     func testNoShowFadesOut() {
         let g = CardGlow()
         for _ in 0..<10 { g.step([[1, 1, 0, 1]], dt: 1 / 30) }

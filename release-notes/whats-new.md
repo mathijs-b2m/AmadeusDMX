@@ -13,7 +13,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ## Unreleased
 
-- The track card shows the playing track on a picture of its genre, with its title in large type, starting with amapiano. The picture takes on the colours the lights play and glows with them. The preparation steps are small icons, explained when you hover; once a track is ready they fold into one *Ready* mark.
+- The track card shows the playing track on a picture of its genre, with its title in large type, starting with amapiano. The picture takes on the colours the lights play and glows with them, in *Perform Only* too, where the card is larger. The preparation steps are small icons, explained when you hover; once a track is ready they fold into one *Ready* mark.
 - **Afrobeats and amapiano** are genres of their own. Amapiano is recognised by its sound, even without a tag or an AI key: the lights play the log drum and the claps as two voices, in their own deep violet and amber (the other palettes in the breaks), with long smooth moves; a skipping kick no longer reads as a break. Afrobeats, recognised by its artist or its tag, rolls warm and laid back on the kick and the percussion. The show arc has an *Afro Night* event.
 - In reggaeton's boom-tac the snare lights no longer blink back on for a moment with the next kick, and colours change on a hit, never while a light holds its note.
 - **What's New and Feedback:** after an update a small window tells you what changed. Tell us what went wrong, or what you liked, with *Help › Send Feedback…*: the app sends it. To add screenshots or files, write a beta report on GitHub from the same window.
@@ -35,7 +35,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ### Español
 
-- La tarjeta del tema muestra el tema que suena sobre una imagen de su género, con el título en grande, empezando por el amapiano. La imagen toma los colores que tocan las luces y brilla con ellas. Los pasos de preparación son íconos pequeños que se explican al pasar el cursor; cuando un tema está listo se pliegan en una sola marca *Listo*.
+- La tarjeta del tema muestra el tema que suena sobre una imagen de su género, con el título en grande, empezando por el amapiano. La imagen toma los colores que tocan las luces y brilla con ellas, también en *Solo luces*, donde la tarjeta es más grande. Los pasos de preparación son íconos pequeños que se explican al pasar el cursor; cuando un tema está listo se pliegan en una sola marca *Listo*.
 - **Afrobeats y amapiano** son géneros propios. El amapiano se reconoce por su sonido, incluso sin etiqueta ni clave de IA: las luces tocan el log drum y las palmas como dos voces, en su propio violeta profundo y ámbar (las otras paletas en los breaks), con movimientos largos y suaves; un bombo que salta ya no se lee como un break. El afrobeats, reconocido por su artista o su etiqueta, rueda cálido y relajado sobre el bombo y la percusión. El arco del show tiene el evento *Afro Night*.
 - En el boom-tac del reguetón, las luces de la caja ya no se vuelven a encender un instante con el siguiente bombo, y los colores cambian con un golpe, nunca mientras una luz sostiene su nota.
 - **Novedades y comentarios:** después de una actualización, una ventanita te cuenta qué cambió. Cuéntanos qué falló, o qué te gustó, con *Ayuda › Enviar comentarios…*: la app lo envía. Para añadir capturas o archivos, escribe un informe beta en GitHub desde la misma ventana.

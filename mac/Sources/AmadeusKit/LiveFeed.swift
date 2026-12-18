@@ -37,6 +37,9 @@ public final class LiveFeed {
     @ObservationIgnored private let box = OSAllocatedUnfairLock<(Frame?, Date)>(initialState: (nil, .distantPast))
     public nonisolated var latestFrame: Frame? { box.withLock { $0.0 } }
     public nonisolated var latestFrameArrival: Date { box.withLock { $0.1 } }
+    /// Perform Only: the lights in short (the track card's glow), and when they came.
+    @ObservationIgnored private let glowBox = OSAllocatedUnfairLock<([[Float]]?, Date)>(initialState: (nil, .distantPast))
+    public nonisolated var latestGlow: ([[Float]]?, Date) { glowBox.withLock { $0 } }
 
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Which connection loop is the current one. A loop that was stopped (the lite switch reconnects) can still be
@@ -62,10 +65,10 @@ public final class LiveFeed {
     public func start() {
         guard loop == nil else { return }
         generation += 1
-        let url = lite ? self.url.appending(path: "lite") : self.url, box = self.box, socket = self.socket, gen = generation
+        let url = lite ? self.url.appending(path: "lite") : self.url, box = self.box, glowBox = self.glowBox, socket = self.socket, gen = generation
         loop = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                await Self.receive(url: url, box: box, socket: socket, feed: self, gen: gen)
+                await Self.receive(url: url, box: box, glowBox: glowBox, socket: socket, feed: self, gen: gen)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -94,6 +97,7 @@ public final class LiveFeed {
 
     /// One connection: receive until it drops. Runs off the main thread.
     private nonisolated static func receive(url: URL, box: OSAllocatedUnfairLock<(Frame?, Date)>,
+                                            glowBox: OSAllocatedUnfairLock<([[Float]]?, Date)>,
                                             socket: OSAllocatedUnfairLock<URLSessionWebSocketTask?>, feed: LiveFeed?, gen: Int) async {
         await feed?.set(state: .connecting, gen: gen)
         let task = URLSession.shared.webSocketTask(with: url)
@@ -118,6 +122,8 @@ public final class LiveFeed {
                 switch m {
                 case .hello(let h):
                     await feed?.set(hello: h, gen: gen)
+                case .glow(let fx):
+                    glowBox.withLock { $0 = (fx, Date()) }
                 case .frame(let f):
                     if first { await feed?.set(hello: nil, gen: gen) }  // the engine greets with its track: it has none, this is the last one's
                     let now = Date()

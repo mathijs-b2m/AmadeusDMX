@@ -29,6 +29,17 @@ public class CardGlowTests
     }
 
     [Fact]
+    public void PerformOnlyReadsTheLightsInShort()
+    {
+        var m = Assert.IsType<GlowMessage>(FeedMessage.Decode("""{"type":"glow","fx":[[0.5,1,0,0],[0.2,0,0,1]]}"""));
+        Assert.Equal(2, m.Fx.Length);
+        var g = new CardGlow();
+        for (var i = 0; i < 60; i++) g.Step(m.Fx, 1 / 30.0);
+        Assert.Equal(1, g.Left.R, 2);
+        Assert.Equal(1, g.Right.B, 2);
+    }
+
+    [Fact]
     public void NoShowFadesOut()
     {
         var g = new CardGlow();

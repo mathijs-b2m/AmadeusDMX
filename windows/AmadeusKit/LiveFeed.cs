@@ -53,6 +53,10 @@ public sealed class LiveFeed : Observable, IDisposable
     DateTime _arrival = DateTime.MinValue;
     public Frame? LatestFrame { get { lock (_box) return _latest; } }
     public DateTime LatestFrameArrival { get { lock (_box) return _arrival; } }
+    /// Perform Only: the lights in short (the track card's glow), and when they came.
+    public (float[][]? Fx, DateTime Arrival) LatestGlow { get { lock (_box) return (_glow, _glowArrival); } }
+    float[][]? _glow;
+    DateTime _glowArrival = DateTime.MinValue;
 
     /// The newest frame, when it carries the fixtures (not a lite status frame).
     public Frame? LatestFullFrame => LatestFrame is { Lite: false } f ? f : null;
@@ -169,6 +173,9 @@ public sealed class LiveFeed : Observable, IDisposable
                 {
                     case HelloMessage { Hello: var h }:
                         _ui.Post(() => { if (_loop == loop) Hello = h; });
+                        break;
+                    case GlowMessage { Fx: var g }:
+                        lock (_box) { _glow = g; _glowArrival = DateTime.UtcNow; }
                         break;
                     case FrameMessage { Frame: var f }:
                         if (first) _ui.Post(() => { if (_loop == loop) Hello = null; });  // the engine greets with its track: it has none, this is the last one's

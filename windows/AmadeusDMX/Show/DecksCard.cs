@@ -172,6 +172,11 @@ public sealed class DecksCard(AppModel model)
             var now = DateTime.UtcNow;
             var fresh = (now - model.Feed.LatestFrameArrival).TotalSeconds < 1;
             var fx = fresh ? model.Feed.LatestFrame?.Fx : null;
+            if (fx is not { Length: > 0 })  // Perform Only: the lights in short (left and right)
+            {
+                var (shortFx, when) = model.Feed.LatestGlow;
+                fx = (now - when).TotalSeconds < 1 ? shortFx : null;
+            }
             glow.Step(fx is { Length: > 0 } ? fx : null, (now - last).TotalSeconds);
             last = now;
             // (no colour blend in WinUI: a lighter tint than the Mac's, the glow on top)

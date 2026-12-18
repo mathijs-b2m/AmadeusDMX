@@ -126,7 +126,12 @@ private struct RigGlow: View {
 
     private func step(_ now: Date) -> (Color, Color, Double) {
         let feed = model.feed
-        let fx = now.timeIntervalSince(feed.latestFrameArrival) < 1 ? feed.latestFrame?.fx : nil
+        // the full frames' lights, or in Perform Only the lights in short (left and right)
+        var fx = now.timeIntervalSince(feed.latestFrameArrival) < 1 ? feed.latestFrame?.fx : nil
+        if fx?.isEmpty != false {
+            let (short, when) = feed.latestGlow
+            fx = now.timeIntervalSince(when) < 1 ? short : nil
+        }
         glow.step(fx?.isEmpty == false ? fx : nil, dt: now.timeIntervalSince(clock.last))
         clock.last = now
         return (Color(red: glow.left.r, green: glow.left.g, blue: glow.left.b),
