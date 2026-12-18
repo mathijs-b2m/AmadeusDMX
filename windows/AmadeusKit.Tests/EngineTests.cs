@@ -29,13 +29,26 @@ public class EngineTests
             printf 'half a line'
             printf ' and the rest\r\n'
             echo "an error here" 1>&2
-            while true; do sleep 0.05; done
-            """);
+            i=0
+            while [ $i -lt 600 ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; i=$((i + 1)); done
+            """);  // ends by itself after ~30 s, or when the test host is gone: never left running
         Defaults.Standard = new Defaults(null, []);
         var engine = new EngineProcess("test");
         var lines = new List<string>();
         engine.OnLine = lines.Add;
         engine.Start(t.Ws, ["live", "--set", "x"], new Dictionary<string, string> { ["X"] = "1" }, readyWhen: "Live mode");
+        try
+        {
+            await StartsLogsAndStops(engine, lines);
+        }
+        finally
+        {
+            engine.StopAndWait(1);  // a failed assertion doesn't leave the stand-in running
+        }
+    }
+
+    static async Task StartsLogsAndStops(EngineProcess engine, List<string> lines)
+    {
         Assert.True(engine.IsRunning);
         await Until(() => engine.State == EngineState.Running);
         await Until(() => engine.Log.Any(l => l.Text == "half a line and the rest"));
