@@ -51,6 +51,8 @@ public sealed class VirtualDJStreams(string? path = null)
     readonly string? _fixed = path;
     Dictionary<string, StreamedTrack> _known = [];
     DateTime? _mtime;
+    DateTime _retryAt;  // a database that didn't read (VirtualDJ writing it) is tried again then, changed or not
+    static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(2);
 
     public string DatabasePath => _fixed ?? Database();
 
@@ -72,16 +74,21 @@ public sealed class VirtualDJStreams(string? path = null)
         if (!_known.TryGetValue(file, out var k) || k.Length == 0)
         {
             var path = DatabasePath;
+            var now = DateTime.UtcNow;
             try
             {
                 var m = File.GetLastWriteTimeUtc(path);
-                if (File.Exists(path) && m != _mtime)
+                if (File.Exists(path) && m != _mtime && now >= _retryAt)
                 {
-                    _mtime = m;
-                    if (Files.ReadBytes(path) is { } data) _known = Parse(data);
+                    if (Files.ReadBytes(path) is { } data)
+                    {
+                        _known = Parse(data);
+                        _mtime = m;  // only once it read: a database read mid-write is tried again
+                    }
+                    else _retryAt = now + RetryAfter;
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _retryAt = now + RetryAfter; }
         }
         return _known.GetValueOrDefault(file);
     }
@@ -135,7 +142,9 @@ public sealed class VirtualDJStreams(string? path = null)
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var l) && l != Math.Round(l) ? l : 0;
 
     /// A plugin packet with its streamed decks named: "file" "" (nothing to fetch from this laptop), the title, the
-    /// artist and "stream" (the lighting computer fetches a copy). Unchanged when no deck streams.
+    /// artist and "stream" (the lighting computer fetches a copy). Unchanged when no deck streams. The database
+    /// names a stream once VirtualDJ writes it (minutes after it's loaded); until then the deck's own title and
+    /// artist, which the plugin sends, name it.
     public byte[] Enrich(byte[] packet)
     {
         if (packet.AsSpan().IndexOf("netsearch://"u8) < 0) return packet;
@@ -147,10 +156,16 @@ public sealed class VirtualDJStreams(string? path = null)
         {
             if (d["file"] is not JsonValue fv || !fv.TryGetValue<string>(out var file) || Netsearch(file) is not { } ns) continue;
             d["file"] = "";
-            if (Find(file) is not { } s) continue;  // not named yet: listed, dark
+            var s = Find(file);
+            if (s is null)
+            {
+                if (d["title"] is not JsonValue tv || !tv.TryGetValue<string>(out var title) || title.Length == 0) continue;  // unnamed: listed, dark
+                var artist = d["artist"] is JsonValue av && av.TryGetValue<string>(out var a) ? a : "";
+                s = new StreamedTrack(ns.Service, ns.Id, title, artist);
+            }
             d["title"] = s.Title;
             d["artist"] = s.Artist;
-            if (s.Length > 0) d["len"] = s.Length;
+            if (s.Length > 0) d["len"] = s.Length;  // else the deck's own
             d["stream"] = new JsonObject { ["service"] = ns.Service, ["id"] = ns.Id, ["isrc"] = "" };
         }
         return Encoding.UTF8.GetBytes(obj.ToJsonString());

@@ -175,3 +175,19 @@ private let vdjDatabase = """
     let plain = Data(#"{"decks":[{"deck":1,"file":"/x.mp3"}]}"#.utf8)
     #expect(VirtualDJStreams(path: url).enrich(plain) == plain)  // nothing streams: untouched
 }
+
+@Test func virtualDJDeckNamesAStreamTheDatabaseDoesNotKnowYet() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "vdj-\(UUID().uuidString).xml")
+    try Data(vdjDatabase.utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let packet = Data("""
+    {"decks":[{"deck":1,"pos":1,"len":422.7,"play":1,"bpm":113,"bpm0":113,"vol":1,"file":"netsearch://sp6pxjskMHpE4QBmxoOX6O5H",\
+    "title":"Pusher","artist":"Justice"},{"deck":2,"pos":0,"len":200,"play":0,"bpm":0,"bpm0":0,"vol":1,"file":"netsearch://spNoTitle"}]}
+    """.utf8)
+    let o = try #require(try JSONSerialization.jsonObject(with: VirtualDJStreams(path: url).enrich(packet)) as? [String: Any])
+    let decks = try #require(o["decks"] as? [[String: Any]])
+    #expect(decks[0]["file"] as? String == "" && decks[0]["title"] as? String == "Pusher" && decks[0]["artist"] as? String == "Justice")
+    #expect((decks[0]["stream"] as? [String: String]) == ["service": "spotify", "id": "6pxjskMHpE4QBmxoOX6O5H", "isrc": ""])
+    #expect(abs((decks[0]["len"] as? Double ?? 0) - 422.7) < 1e-9)  // the deck's own
+    #expect(decks[1]["file"] as? String == "" && decks[1]["stream"] == nil)  // nothing names it: listed, dark
+}

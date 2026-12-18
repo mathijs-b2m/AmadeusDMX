@@ -291,25 +291,50 @@ def vdj_streams(db: Path) -> dict[str, Stream]:
 
 
 class VdjStreams:
-    """VirtualDJ's streamed tracks, read again when a deck reports one we don't know and the database changed."""
+    """VirtualDJ's streamed tracks, read again when a deck reports one we don't know and the database changed.
+    VirtualDJ writes its database only now and then (minutes after a track is loaded), so a deck's own title and
+    artist, which the plugin sends, name a stream the database doesn't know yet."""
+
+    RETRY_S = 2.0  # a database that didn't read (VirtualDJ writing it) is tried again this soon, changed or not
 
     def __init__(self, db: Path = VDJ_DATABASE):
         self.db = db
         self.known: dict[str, Stream] = {}
+        self.named: dict[str, Stream] = {}  # what `name` last gave per deck path (a deck's copy, once there)
         self.mtime = 0.0
+        self.retry_at = 0.0
 
     def find(self, file: str) -> Stream | None:
         if not NETSEARCH.fullmatch(file or ""):
             return None
         if file not in self.known or not self.known[file].length:  # VirtualDJ writes the real length later
+            now = time.monotonic()
             try:
                 mtime = self.db.stat().st_mtime
-                if mtime != self.mtime:
-                    self.mtime = mtime  # a database that doesn't read is tried again when it changes, not every packet
+                if mtime != self.mtime and now >= self.retry_at:
                     self.known = vdj_streams(self.db)
+                    self.mtime = mtime  # only once it read: a database read mid-write is tried again
             except (OSError, ValueError, SyntaxError) as e:  # SyntaxError: ElementTree's ParseError
-                print(f"  ⚠ VirtualDJ database: {e}", flush=True)
+                if now >= self.retry_at:
+                    print(f"  ⚠ VirtualDJ database: {e}", flush=True)
+                self.retry_at = now + self.RETRY_S  # not every packet
         return self.known.get(file)
+
+    def name(self, file: str, title: str = "", artist: str = "", length: float = 0.0) -> Stream | None:
+        """The stream a deck plays: the database's, else named by the deck itself (the plugin's title and artist,
+        its length when VirtualDJ has the stream: a whole number of seconds is its guess before)."""
+        m = NETSEARCH.fullmatch(file or "")
+        if not m:
+            return None
+        s = self.find(file)
+        deck_length = 0.0 if not length or length == int(length) else float(length)
+        if s is None and title:
+            s = Stream(SERVICES.get(m.group(1), m.group(1)), m.group(2), title, artist, length=deck_length)
+        elif s is not None and not s.length and deck_length:
+            s = Stream(s.service, s.id, s.title, s.artist, s.isrc, deck_length, s.bpm, s.grid)
+        if s is not None:
+            self.named[file] = s
+        return s
 
 
 # --- finding and fetching a copy ----------------------------------------------------------------------------

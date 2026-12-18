@@ -30,6 +30,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - djay: titles with accents and other letters are read right, and a tempo glide in a mix no longer stalls the show.
 - Leaving *Perform Only* during a show no longer leaves the Night and Director panels saying no show is running.
 - Nu-disco, disco house and French house, like Purple Disco Machine, get the disco show instead of house.
+- VirtualDJ: a Spotify track lights up as soon as it's loaded, also on a DJ laptop through Amadeus Link. It used to stay dark for minutes, until VirtualDJ saved its library. Update the AmadeusLink plugin in VirtualDJ to get this.
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
 
 ### Español
@@ -50,5 +51,6 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El hardstyle se cuenta a su propio tempo, y una respiración entre líneas de voz ya no adelanta una sección dos compases.
 - djay: los títulos con acentos y otras letras se leen bien, y un cambio de tempo en una mezcla ya no detiene el show.
 - Al salir de *Solo luces* durante un show, los paneles de la noche y del director ya no dicen que no hay ningún show en curso.
+- VirtualDJ: una pista de Spotify se ilumina en cuanto se carga, también en la laptop de un DJ con Amadeus Link. Antes se quedaba oscura varios minutos, hasta que VirtualDJ guardaba su biblioteca. Actualiza el plugin AmadeusLink en VirtualDJ para tenerlo.
 - **Windows:** el aviso de brillo ya no aparece al 100 %, y Esc sale de Escenario limpio.
 - El nu-disco, el disco house y el French house, como Purple Disco Machine, reciben el show de disco en vez del de house.
