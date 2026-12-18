@@ -13,6 +13,14 @@ final class GenreArtTests: XCTestCase {
         XCTAssertNil(GenreArt.active([deck(1, play: false, vol: 1)]))
     }
 
+    func testTheBannerStaysWhenNothingPlays() {
+        let decks = [deck(1, play: false, vol: 0.2), deck(2, play: false, vol: 0.9)]
+        XCTAssertEqual(GenreArt.shown(decks, last: 1)?.deck, 1)  // the deck it showed, paused
+        XCTAssertEqual(GenreArt.shown(decks, last: nil)?.deck, 2)  // nothing yet: the loudest
+        XCTAssertEqual(GenreArt.shown([deck(1, play: false, vol: 1), deck(2, play: true, vol: 0.1)], last: 1)?.deck, 2)
+        XCTAssertNil(GenreArt.shown([], last: 1))
+    }
+
     func testATrackKeepsItsPictureAndTracksSpreadOverThem() {
         let pics = (1...3).map { URL(fileURLWithPath: "/a/0\($0).jpg") }
         let t = "Kabza De Small - Track"

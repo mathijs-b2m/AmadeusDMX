@@ -14,6 +14,16 @@ public class GenreArtTests
     }
 
     [Fact]
+    public void TheBannerStaysWhenNothingPlays()
+    {
+        DeckInfo[] decks = [Deck(1, false, 0.2), Deck(2, false, 0.9)];
+        Assert.Equal(1, GenreArt.Shown(decks, 1)?.Deck);  // the deck it showed, paused
+        Assert.Equal(2, GenreArt.Shown(decks, null)?.Deck);  // nothing yet: the loudest
+        Assert.Equal(2, GenreArt.Shown([Deck(1, false, 1), Deck(2, true, 0.1)], 1)?.Deck);
+        Assert.Null(GenreArt.Shown([], 1));
+    }
+
+    [Fact]
     public void ATrackKeepsItsPictureAndTracksSpreadOverThem()
     {
         string[] pics = ["/a/01.jpg", "/a/02.jpg", "/a/03.jpg"];

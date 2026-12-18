@@ -16,6 +16,14 @@ public enum GenreArt {
         decks.filter(\.play).max { $0.vol < $1.vol }
     }
 
+    /// The deck the banner shows: the one playing (the loudest of those), else the one it showed last while that is
+    /// still loaded (paused between tracks), else the loudest loaded one (nil: no deck has a track).
+    public static func shown(_ decks: [DeckInfo], last: Int?) -> DeckInfo? {
+        if let d = active(decks) { return d }
+        let loaded = decks.filter { !$0.track.isEmpty }
+        return loaded.first { $0.deck == last } ?? loaded.max { $0.vol < $1.vol }
+    }
+
     /// The picture for `track` among a genre's (sorted by name), the same every time: picked by the title's hash.
     public static func pick(_ pictures: [URL], track: String) -> URL? {
         guard !pictures.isEmpty else { return nil }

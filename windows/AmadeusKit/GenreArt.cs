@@ -18,6 +18,15 @@ public static class GenreArt
     public static DeckInfo? Active(IEnumerable<DeckInfo> decks) =>
         decks.Where(d => d.Play).Aggregate((DeckInfo?)null, (best, d) => best is null || d.Vol > best.Vol ? d : best);
 
+    /// The deck the banner shows: the one playing (the loudest of those), else the one it showed last while that is
+    /// still loaded (paused between tracks), else the loudest loaded one (null: no deck has a track).
+    public static DeckInfo? Shown(IReadOnlyList<DeckInfo> decks, int? last)
+    {
+        if (Active(decks) is { } d) return d;
+        var loaded = decks.Where(x => x.Track.Length > 0).ToList();
+        return loaded.FirstOrDefault(x => x.Deck == last) ?? loaded.OrderByDescending(x => x.Vol).FirstOrDefault();
+    }
+
     /// The picture for `track` among a genre's (sorted by name), the same every time: picked by the title's hash.
     public static string? Pick(IEnumerable<string> pictures, string track)
     {

@@ -9,7 +9,8 @@ struct DecksCard: View {
     private var width: CGFloat { big ? 480 : 330 }
 
     var body: some View {
-        let active = GenreArt.active(model.feed.decks)
+        let active = GenreArt.shown(model.feed.decks, last: memory.last)  // (paused: the deck that played last)
+        let _ = GenreArt.active(model.feed.decks).map { memory.last = $0.deck }
         let picture = active.flatMap { GenreArt.picture(genre: $0.genre, track: $0.track, folder: Self.art) }
         VStack(alignment: .leading, spacing: 0) {
             if let active, let picture {  // the playing track on its genre's picture, nothing else over it
@@ -31,8 +32,13 @@ struct DecksCard: View {
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                // the playing deck is on the banner: its number, steps and volume are there
-                ForEach(model.feed.decks.filter { picture == nil || $0.deck != active?.deck }) { d in
+                // the playing deck is on the banner: its number, steps and volume are there; the others come next
+                let others = model.feed.decks.filter { picture == nil || $0.deck != active?.deck }
+                if picture != nil, !others.isEmpty {
+                    Text("Up next").font(.caption2.weight(.semibold)).textCase(.uppercase).tracking(0.8)
+                        .foregroundStyle(.secondary).padding(.bottom, -4)
+                }
+                ForEach(others) { d in
                     DeckRow(deck: d)
                 }
             }
@@ -45,6 +51,9 @@ struct DecksCard: View {
     }
 
     private static let art = GenreArt.folder()
+    @State private var memory = Memory()   // (a class: the body notes the playing deck without a view update)
+
+    private final class Memory { var last: Int? }
 }
 
 /// The playing track across the top of the card: its genre's picture (artwork/genres), the title in large type
@@ -83,6 +92,10 @@ private struct GenreBanner: View {
         .overlay(alignment: .topTrailing) {  // the deck: its steps (one mark once ready) and its number
             HStack(spacing: 6) {
                 if let s = deck.status { DeckSteps(status: s, label: false) }
+                if !deck.play {  // nothing plays: the deck that played last, paused
+                    Image(systemName: "pause.fill").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.85))
+                        .help("Paused")
+                }
                 DeckBadge(deck: deck)
             }
             .environment(\.colorScheme, .dark)

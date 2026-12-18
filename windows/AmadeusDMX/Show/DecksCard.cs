@@ -11,6 +11,7 @@ public sealed class DecksCard(AppModel model)
     readonly List<(int Deck, ProgressBar Bar)> _volumes = [];
     TextBlock? _linkLine;
     static readonly string? Art = GenreArt.Folder();
+    int? _last;   // the deck that played last: the banner keeps it while nothing plays
     Microsoft.UI.Xaml.Shapes.Rectangle? _bannerBar;   // the playing deck's volume along the banner's bottom edge
     bool Big => !model.Mode.Renders3D();
     double Width => Big ? 480 : 330;
@@ -41,7 +42,7 @@ public sealed class DecksCard(AppModel model)
 
     void Update()
     {
-        if (_bannerBar is { } bar && GenreArt.Active(model.Feed.Decks) is { } playing) bar.Width = Width * Math.Clamp(playing.Vol, 0, 1);
+        if (_bannerBar is { } bar && GenreArt.Shown(model.Feed.Decks, _last) is { } playing) bar.Width = Width * Math.Clamp(playing.Vol, 0, 1);
         foreach (var (deck, bar) in _volumes)
             if (model.Feed.Decks.FirstOrDefault(d => d.Deck == deck) is { } d) bar.Value = Math.Min(1, d.Vol);
         if (_linkLine is not null && model.Feed.Link is { } link) _linkLine.Text = Decks.LinkLine(link);
@@ -63,12 +64,15 @@ public sealed class DecksCard(AppModel model)
             if (link.Fetching.Count > 0)
                 rows.Add(UI.Label("arrow.down.circle", L("Fetching {0}", string.Join(", ", link.Fetching)), Font.Caption2).Secondary().Leading());
         }
-        var active = GenreArt.Active(model.Feed.Decks);
+        if (GenreArt.Active(model.Feed.Decks) is { } playing) _last = playing.Deck;
+        var active = GenreArt.Shown(model.Feed.Decks, _last);  // (paused: the deck that played last)
         var picture = active is null ? null : GenreArt.Picture(active.Genre, active.Track, Art);
         // the playing deck is on the banner: its number, steps and volume are there
         _bannerBar = null;
-        foreach (var d in model.Feed.Decks)
-            if (picture is null || d.Deck != active!.Deck) rows.Add(DeckRow(d));
+        var others = model.Feed.Decks.Where(d => picture is null || d.Deck != active!.Deck).ToList();
+        if (picture is not null && others.Count > 0)  // the others come next
+            rows.Add(UI.Text(L("Up next").ToUpperInvariant(), Font.Caption2).Bold().Secondary());
+        foreach (var d in others) rows.Add(DeckRow(d));
         var list = UI.VStack(10, [.. rows]);
         list.Margin = new Thickness(14);
         if (picture is null) return list;
@@ -123,7 +127,9 @@ public sealed class DecksCard(AppModel model)
         ToolTipService.SetToolTip(head, Genre.Chip(genre, style));
         grid.Children.Add(head);
         // the deck: its steps (one mark once ready) and its number, top right
-        var corner = UI.HStack(6, deck.Status is { } st ? Steps(st, label: false) : null, Number(deck));
+        var corner = UI.HStack(6, deck.Status is { } st ? Steps(st, label: false) : null,
+            deck.Play ? null : UI.Icon("pause.fill", Theme.Size(Font.Caption)).Foreground(Tint.White).Tooltip(L("Paused")),  // nothing plays: the deck that played last
+            Number(deck));
         corner.HorizontalAlignment = HorizontalAlignment.Right;
         corner.VerticalAlignment = VerticalAlignment.Top;
         corner.Margin = new Thickness(Big ? 12 : 9);
