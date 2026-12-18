@@ -24,6 +24,23 @@ public class GenreArtTests
     }
 
     [Fact]
+    public void TheBannerSplitsArtistAndTitle()
+    {
+        Assert.Equal(("Kabza De Small, Zawadi", "Imithandazo - Remix"), GenreArt.TitleParts("Kabza De Small, Zawadi - Imithandazo - Remix"));
+        Assert.Equal(("", "Untitled"), GenreArt.TitleParts("Untitled"));
+    }
+
+    [Fact]
+    public void TheChipsFoldOnlyWhenEveryStepIsDone()
+    {
+        Assert.True(GenreArt.Ready(["done", "done", "n/a", "done"]));
+        Assert.False(GenreArt.Ready(["done", "running", "done"]));
+        Assert.False(GenreArt.Ready(["done", "failed"]));
+        Assert.False(GenreArt.Ready(["done", null]));
+        Assert.False(GenreArt.Ready([]));
+    }
+
+    [Fact]
     public void TheHashIsTheMacsOwn()
     {
         Assert.Equal(2166136261u, GenreArt.Fnv1a(""));

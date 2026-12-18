@@ -21,6 +21,21 @@ final class GenreArtTests: XCTestCase {
         XCTAssertNil(GenreArt.pick([], track: t))
     }
 
+    func testTheBannerSplitsArtistAndTitle() {
+        XCTAssertEqual(GenreArt.titleParts("Kabza De Small, Zawadi - Imithandazo - Remix").artist, "Kabza De Small, Zawadi")
+        XCTAssertEqual(GenreArt.titleParts("Kabza De Small, Zawadi - Imithandazo - Remix").title, "Imithandazo - Remix")
+        XCTAssertEqual(GenreArt.titleParts("Untitled").title, "Untitled")
+        XCTAssertEqual(GenreArt.titleParts("Untitled").artist, "")
+    }
+
+    func testTheChipsFoldOnlyWhenEveryStepIsDone() {
+        XCTAssertTrue(GenreArt.ready(["done", "done", "n/a", "done"]))
+        XCTAssertFalse(GenreArt.ready(["done", "running", "done"]))
+        XCTAssertFalse(GenreArt.ready(["done", "failed"]))
+        XCTAssertFalse(GenreArt.ready(["done", nil]))
+        XCTAssertFalse(GenreArt.ready([]))
+    }
+
     func testTheHashIsWindowsOwn() {  // (GenreArtTests.cs checks the same numbers)
         XCTAssertEqual(GenreArt.fnv1a(""), 2_166_136_261)
         XCTAssertEqual(GenreArt.fnv1a("a"), 0xE40C_292C)

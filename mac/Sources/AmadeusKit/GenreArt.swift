@@ -37,6 +37,17 @@ public enum GenreArt {
         return pick(pictures(genre, in: folder), track: track)
     }
 
+    /// "Artist - Title" as its two lines for the banner (no " - ": the whole name is the title).
+    public static func titleParts(_ track: String) -> (artist: String, title: String) {
+        guard let r = track.range(of: " - ") else { return ("", track) }
+        return (String(track[..<r.lowerBound]), String(track[r.upperBound...]))
+    }
+
+    /// Every preparation step done (or not needed): the card folds the chips into one mark.
+    public static func ready(_ states: [String?]) -> Bool {
+        !states.isEmpty && states.allSatisfy { $0 == "done" || $0 == "n/a" }
+    }
+
     /// FNV-1a over the title's UTF-8: the same number on the Mac and on Windows (GenreArt.cs).
     public static func fnv1a(_ text: String) -> UInt32 {
         var h: UInt32 = 2_166_136_261

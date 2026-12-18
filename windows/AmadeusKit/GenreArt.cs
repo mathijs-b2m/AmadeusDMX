@@ -38,6 +38,20 @@ public static class GenreArt
     public static string? Picture(string? genre, string track, string? folder) =>
         string.IsNullOrEmpty(genre) || folder is null ? null : Pick(Pictures(genre, folder), track);
 
+    /// "Artist - Title" as its two lines for the banner (no " - ": the whole name is the title).
+    public static (string Artist, string Title) TitleParts(string track)
+    {
+        var i = track.IndexOf(" - ", StringComparison.Ordinal);
+        return i < 0 ? ("", track) : (track[..i], track[(i + 3)..]);
+    }
+
+    /// Every preparation step done (or not needed): the card folds the chips into one mark.
+    public static bool Ready(IEnumerable<string?> states)
+    {
+        var all = states.ToList();
+        return all.Count > 0 && all.All(s => s is "done" or "n/a");
+    }
+
     /// FNV-1a over the title's UTF-8: the same number as on the Mac.
     public static uint Fnv1a(string text)
     {

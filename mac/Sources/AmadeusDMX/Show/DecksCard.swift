@@ -6,59 +6,77 @@ struct DecksCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let link = model.feed.link {  // VirtualDJ on a DJ laptop: how the link is doing
-                HStack(spacing: 6) {
-                    Image(systemName: "laptopcomputer").foregroundStyle(link.up ? Color.green : Color.orange)
-                    Text(link.name).font(.caption.weight(.semibold)).lineLimit(1)
-                    Spacer()
-                    Text(link.up ? String(format: "±%.0f ms · %d lost", link.jitterMs, link.lost) : "link down")
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        let active = GenreArt.active(model.feed.decks)
+        let picture = active.flatMap { GenreArt.picture(genre: $0.genre, track: $0.track, folder: Self.art) }
+        VStack(alignment: .leading, spacing: 0) {
+            if let active, let picture {  // the playing track on its genre's picture, nothing else over it
+                GenreBanner(deck: active, picture: picture)
+                    .id(picture)
+                    .transition(.opacity)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                if let link = model.feed.link {  // VirtualDJ on a DJ laptop: how the link is doing
+                    HStack(spacing: 6) {
+                        Image(systemName: "laptopcomputer").foregroundStyle(link.up ? Color.green : Color.orange)
+                        Text(link.name).font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer()
+                        Text(link.up ? String(format: "±%.0f ms · %d lost", link.jitterMs, link.lost) : "link down")
+                            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    if !link.fetching.isEmpty {
+                        Label("Fetching \(link.fetching.joined(separator: ", "))", systemImage: "arrow.down.circle")
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
-                if !link.fetching.isEmpty {
-                    Label("Fetching \(link.fetching.joined(separator: ", "))", systemImage: "arrow.down.circle")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                ForEach(model.feed.decks) { d in
+                    DeckRow(deck: d, inBanner: picture != nil && d.deck == active?.deck)
                 }
             }
-            ForEach(model.feed.decks) { d in
-                DeckRow(deck: d)
-            }
+            .padding(14)
         }
-        .padding(14)
         .frame(width: 330)
-        .background { GenreBackdrop(picture: picture) }
         .clipShape(.rect(cornerRadius: 18))
-        .environment(\.colorScheme, picture == nil ? colorScheme : .dark)  // (white text on the dark picture)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .animation(.easeInOut(duration: 0.8), value: picture)
-    }
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    /// The artwork of the playing track's genre (artwork/genres; nil: none plays, or its genre has none).
-    private var picture: URL? {
-        guard let d = GenreArt.active(model.feed.decks) else { return nil }
-        return GenreArt.picture(genre: d.genre, track: d.track, folder: Self.art)
+        .animation(.easeInOut(duration: 0.6), value: picture)
     }
 
     private static let art = GenreArt.folder()
 }
 
-/// The genre's picture behind the card, under a dark wash so the text stays readable.
-private struct GenreBackdrop: View {
-    let picture: URL?
+/// The playing track across the top of the card: its genre's picture (artwork/genres), the title in large type
+/// along its bottom edge, the genre in a corner.
+private struct GenreBanner: View {
+    let deck: DeckInfo
+    let picture: URL
     @MainActor private static var loaded: [URL: NSImage] = [:]  // (the card redraws with every feed update)
 
     var body: some View {
-        if let picture, let img = Self.image(picture) {
-            Image(nsImage: img)
-                .resizable()
-                .scaledToFill()
-                .overlay(LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.45), .black.opacity(0.7)],
-                                        startPoint: .top, endPoint: .bottom))
-                .id(picture)
-                .transition(.opacity)
+        let name = GenreArt.titleParts(deck.track)
+        ZStack(alignment: .bottomLeading) {
+            if let img = Self.image(picture) {
+                Image(nsImage: img).resizable().scaledToFill()
+                    .frame(width: 330, height: 124).clipped()
+            }
+            LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.85), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 1) {
+                if !name.artist.isEmpty {
+                    Text(name.artist).font(.caption.weight(.semibold)).opacity(0.85).lineLimit(1)
+                }
+                Text(name.title).font(.title3.weight(.heavy)).lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.6), radius: 4)
+            .padding(.horizontal, 14).padding(.bottom, 10)
         }
+        .frame(width: 330, height: 124)
+        .overlay(alignment: .topTrailing) {
+            GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
+                .environment(\.colorScheme, .dark)
+                .background(.black.opacity(0.35), in: .capsule)
+                .padding(10)
+        }
+        .help(deck.track)
     }
 
     @MainActor private static func image(_ url: URL) -> NSImage? {
@@ -71,6 +89,8 @@ private struct GenreBackdrop: View {
 
 struct DeckRow: View {
     var deck: DeckInfo
+    /// Its track is on the banner above: the row leaves out the title and genre.
+    var inBanner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -80,16 +100,27 @@ struct DeckRow: View {
                     .frame(width: 20, height: 20)
                     .background(deck.play ? Color.accentColor : Color.secondary.opacity(0.3), in: .circle)
                     .foregroundStyle(.white)
-                Text(deck.track).font(.callout.weight(.medium)).lineLimit(1)
-                if deck.genre == "cinematic" {  // a program of its own: say so
-                    Image(systemName: "film.stack").foregroundStyle(.orange).help("Cinematic program")
+                if inBanner {
+                    Text("Playing").font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                } else {
+                    Text(deck.track).font(.callout.weight(.medium)).lineLimit(1)
+                    if deck.genre == "cinematic" {  // a program of its own: say so
+                        Image(systemName: "film.stack").foregroundStyle(.orange).help("Cinematic program")
+                    }
+                    GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
                 }
-                GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
                 Spacer()
                 Image(systemName: deck.play ? "play.fill" : "pause.fill").font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: min(1, deck.vol)).progressViewStyle(.linear).tint(deck.play ? .green : .gray)
-            if let s = deck.status {
+            if let s = deck.status, GenreArt.ready(Self.states(s)) {  // all prepared: one mark instead of the chips
+                HStack(spacing: 6) {
+                    StepChip(title: "Ready", state: "done")
+                        .help("Prepared: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : "AI plan")")
+                    Spacer()
+                    if let l = s.lights { Text(Self.lights(l)).font(.caption2).foregroundStyle(.secondary) }
+                }
+            } else if let s = deck.status {
                 HStack(spacing: 6) {
                     if let stream = s.stream {
                         StepChip(title: "\(stream.capitalized) copy", state: s.copy == "waiting" ? "running" : s.copy)
@@ -111,12 +142,23 @@ struct DeckRow: View {
                     }
                     Spacer()
                     if let l = s.lights {
-                        Text(l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l)
-                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(Self.lights(l)).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
         }
+    }
+}
+
+extension DeckRow {
+    /// The preparation steps' states, as the chips show them.
+    static func states(_ s: TrackStatus) -> [String?] {
+        let last = s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") ? s.timecode : s.ai
+        return (s.stream != nil ? [s.copy == "waiting" ? "running" : s.copy] : []) + [s.analysis, s.stems, last]
+    }
+
+    static func lights(_ l: String) -> String {
+        l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l
     }
 }
 

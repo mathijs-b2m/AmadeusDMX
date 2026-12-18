@@ -10,7 +10,6 @@ public sealed class DecksCard(AppModel model)
     string? _shape;
     readonly List<(int Deck, ProgressBar Bar)> _volumes = [];
     TextBlock? _linkLine;
-    string? _picture;
     static readonly string? Art = GenreArt.Folder();
 
     public FrameworkElement Build()
@@ -27,41 +26,7 @@ public sealed class DecksCard(AppModel model)
             }
             Update();
         });
-        var card = ShowUI.Glass(host);
-        // the genre's picture of the playing track behind the card, under a dark wash (artwork/genres)
-        var picture = new Image { Stretch = Stretch.UniformToFill, Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(0.8) } };
-        var wash = new Border
-        {
-            Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(0.8) },
-            Background = new LinearGradientBrush
-            {
-                StartPoint = new(0, 0), EndPoint = new(0, 1),
-                GradientStops =
-                {
-                    new GradientStop { Color = Color.FromArgb(184, 0, 0, 0), Offset = 0 },
-                    new GradientStop { Color = Color.FromArgb(115, 0, 0, 0), Offset = 0.5 },
-                    new GradientStop { Color = Color.FromArgb(178, 0, 0, 0), Offset = 1 },
-                },
-            },
-        };
-        var grid = new Grid { CornerRadius = card.CornerRadius };
-        grid.Children.Add(picture);
-        grid.Children.Add(wash);
-        grid.Children.Add(card);
-        host.Bind(model.Feed, [nameof(LiveFeed.Decks)], _ => ShowPicture(card, picture, wash));
-        return grid.Frame(width: 330);
-    }
-
-    void ShowPicture(Border card, Image picture, Border wash)
-    {
-        var d = GenreArt.Active(model.Feed.Decks);
-        var path = d is null ? null : GenreArt.Picture(d.Genre, d.Track, Art);
-        if (path == _picture) return;
-        _picture = path;
-        if (path is not null) picture.Source = new BitmapImage(new Uri(path));
-        picture.Opacity = wash.Opacity = path is null ? 0 : 1;
-        card.Background = path is null ? Theme.Brush("AcrylicInAppFillColorDefaultBrush") : null;  // (the picture shows through)
-        card.RequestedTheme = path is null ? ElementTheme.Default : ElementTheme.Dark;  // white text on the dark picture
+        return ShowUI.Glass(host, padding: 0).Frame(width: 330);
     }
 
     void Update()
@@ -87,11 +52,56 @@ public sealed class DecksCard(AppModel model)
             if (link.Fetching.Count > 0)
                 rows.Add(UI.Label("arrow.down.circle", L("Fetching {0}", string.Join(", ", link.Fetching)), Font.Caption2).Secondary().Leading());
         }
-        foreach (var d in model.Feed.Decks) rows.Add(DeckRow(d));
-        return UI.VStack(10, [.. rows]);
+        var active = GenreArt.Active(model.Feed.Decks);
+        var picture = active is null ? null : GenreArt.Picture(active.Genre, active.Track, Art);
+        foreach (var d in model.Feed.Decks) rows.Add(DeckRow(d, inBanner: picture is not null && d.Deck == active!.Deck));
+        var list = UI.VStack(10, [.. rows]);
+        list.Margin = new Thickness(14);
+        if (picture is null) return list;
+        var card = new StackPanel();
+        card.Children.Add(Banner(active!, picture));
+        card.Children.Add(list);
+        return card;
     }
 
-    UIElement DeckRow(DeckInfo deck)
+    /// The playing track across the top of the card: its genre's picture (artwork/genres), the title in large type
+    /// along its bottom edge, the genre in a corner.
+    static UIElement Banner(DeckInfo deck, string picture)
+    {
+        var (artist, title) = GenreArt.TitleParts(deck.Track);
+        var grid = new Grid { Height = 124, CornerRadius = new CornerRadius(18, 18, 0, 0), RequestedTheme = ElementTheme.Dark };
+        grid.Children.Add(new Image { Source = new BitmapImage(new Uri(picture)), Stretch = Stretch.UniformToFill });
+        grid.Children.Add(new Border
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new(0, 0), EndPoint = new(0, 1),
+                GradientStops =
+                {
+                    new GradientStop { Color = Color.FromArgb(0, 0, 0, 0), Offset = 0.3 },
+                    new GradientStop { Color = Color.FromArgb(217, 0, 0, 0), Offset = 1 },
+                },
+            },
+        });
+        var names = UI.VStack(1,
+            artist.Length > 0 ? UI.Text(artist, Font.Caption).Bold().Foreground(Tint.White).Lines(1) : null,
+            UI.Text(title, Font.Title3).Bold().Foreground(Tint.White).Lines(1));
+        names.VerticalAlignment = VerticalAlignment.Bottom;
+        names.Margin = new Thickness(14, 0, 14, 10);
+        grid.Children.Add(names);
+        var chip = GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? "");
+        if (chip is FrameworkElement c)
+        {
+            c.HorizontalAlignment = HorizontalAlignment.Right;
+            c.VerticalAlignment = VerticalAlignment.Top;
+            c.Margin = new Thickness(10);
+            grid.Children.Add(c);
+        }
+        ToolTipService.SetToolTip(grid, deck.Track);
+        return grid;
+    }
+
+    UIElement DeckRow(DeckInfo deck, bool inBanner)
     {
         var number = new Border
         {
@@ -106,9 +116,10 @@ public sealed class DecksCard(AppModel model)
         {
             UI.HStack(8,
                 number,
-                UI.Text(deck.Track, Font.Callout).Lines(1),
-                deck.Genre == "cinematic" ? UI.Icon("film.stack").Foreground(Tint.Orange).Tooltip(L("Cinematic program")) : null,  // a program of its own: say so
-                GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? ""),
+                // its track on the banner above: no title or genre here
+                inBanner ? UI.Text(L("Playing"), Font.Callout).Secondary() : UI.Text(deck.Track, Font.Callout).Lines(1),
+                !inBanner && deck.Genre == "cinematic" ? UI.Icon("film.stack").Foreground(Tint.Orange).Tooltip(L("Cinematic program")) : null,  // a program of its own: say so
+                inBanner ? null : GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? ""),
                 UI.Spacer(),
                 UI.Icon(deck.Play ? "play.fill" : "pause.fill", Theme.Size(Font.Caption)).Secondary()),
             volume,
@@ -116,7 +127,10 @@ public sealed class DecksCard(AppModel model)
         if (deck.Status is { } s)
         {
             // the steps go on in a second line where they don't fit (Segoe UI is wider than the Mac's font)
-            var steps = UI.Flow(6, [.. Decks.Steps(s).Select(StepChip)]);
+            var all = Decks.Steps(s);
+            var steps = GenreArt.Ready(all.Select(x => x.State))  // all prepared: one mark instead of the chips
+                ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "done")))
+                : UI.Flow(6, [.. all.Select(StepChip)]);
             if (s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
             rows.Add(steps);
         }
