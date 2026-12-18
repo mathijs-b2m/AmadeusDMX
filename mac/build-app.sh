@@ -52,7 +52,9 @@ LINK_FEED_URL="${LINK_FEED_URL:-${FEED_URL:+${FEED_URL%/*}/appcast-link.xml}}"
 UPDATES="$(updates_plist "$FEED_URL")"
 # Send Feedback goes through the feedback relay (feedback-relay/): its address comes from the build
 # (FEEDBACK_RELAY, a GitHub secret in releases), never from the source. Without it the window opens the mail app.
-FEEDBACK_RELAY="${FEEDBACK_RELAY:-}"
+# A local build finds it in this repository's own git config, shared by every worktree and never committed:
+#   git config amadeus.feedbackRelay https://…workers.dev
+FEEDBACK_RELAY="${FEEDBACK_RELAY:-$(git -C "$ROOT" config --get amadeus.feedbackRelay 2>/dev/null || true)}"
 FEEDBACK_PLIST=""
 if [ -n "$FEEDBACK_RELAY" ]; then FEEDBACK_PLIST="  <key>AmadeusFeedbackRelay</key><string>${FEEDBACK_RELAY}</string>"; fi
 LINK_UPDATES="$(updates_plist "$LINK_FEED_URL")"

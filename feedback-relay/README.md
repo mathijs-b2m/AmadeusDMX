@@ -37,6 +37,9 @@ npm test                # the checks, no network
 npx wrangler dev        # the relay on http://127.0.0.1:8787 (real mails: needs the key in .dev.vars)
 ```
 
-Point an app at it for one run: Mac `open "Amadeus DMX.app" --args -feedbackRelay http://127.0.0.1:8787`,
+A build on your own computer finds the live relay in this repository's git config (shared by every worktree,
+never committed): `git config amadeus.feedbackRelay https://amadeus-feedback.<you>.workers.dev`.
+
+Point an app at a local relay for one run: Mac `open "Amadeus DMX.app" --args -feedbackRelay http://127.0.0.1:8787`,
 Windows `AmadeusDMX.exe -feedbackRelay http://<mac>:8787`. A local build gets it from `FEEDBACK_RELAY=…` too
 (`mac/build-app.sh`, `windows/build.ps1`).
