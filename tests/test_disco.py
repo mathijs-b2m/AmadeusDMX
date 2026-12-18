@@ -78,7 +78,7 @@ def test_tags():
     assert genre.from_tag({"genre": "Disco"}) == "disco"
     assert genre.from_tag({"genre": "Nu-Disco / Indie Dance"}) == "disco"
     assert genre.from_tag({"genre": "Italo-Disco"}) == "disco"
-    assert genre.from_tag({"genre": "Disco House"}) == "house"
+    assert genre.from_tag({"genre": "Disco House"}) == "disco"  # Purple Disco Machine: disco, not house
     assert genre.from_tag({"genre": "Funk / Disco"}) == "disco"
     assert genre.from_tag({"genre": "Boogie"}) == "funk"
     assert genre.from_tag({"genre": "Funk"}) == "funk"
