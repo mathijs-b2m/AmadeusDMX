@@ -54,7 +54,8 @@ GENRES = {
     "edm": "festival and mainstage EDM: big room, electro house, commercial dance",
     "chill": "future bass, melodic bass, chill electronic, chillstep: Flume, ODESZA, San Holo, Louis The Child; "
     "half-time grooves under lush chords and chopped vocals, calm even where it drops",
-    "house": "house, deep house, tech house, progressive house, disco house, french house",
+    "house": "house, deep house, tech house, progressive house, afro house: Solomun, Fisher, Chris Lake; the kick and "
+    "a synth or sampled groove, no band",
     "techno": "techno, minimal, melodic techno, high-tech minimal, industrial techno",
     "trance": "trance, uplifting, progressive trance: euphoric leads and long breakdowns",
     "psytrance": "psytrance, goa, full-on: rolling basslines, psychedelic",
@@ -74,8 +75,9 @@ GENRES = {
     "cumbia": "cumbia, cumbia sonidera, cumbia villera, chicha, tropical: Los Ángeles Azules, Grupo Firme, La Sonora "
     "Dinamita, Celso Piña, Rodolfo Aicardi; the bass on the beat and the güiro on its 'and', accordion or organ",
     "latin": "other latin and afro: salsa, bachata, merengue, vallenato, afrobeats, dancehall",
-    "disco": "disco, nu-disco, italo disco, euro disco: Donna Summer, Chic, Bee Gees, Purple Disco Machine; four to "
-    "the floor with a band's bass, strings and horns",
+    "disco": "disco, nu-disco, disco house, french house, italo disco, euro disco, and remixes in that style: Donna "
+    "Summer, Chic, Bee Gees, Purple Disco Machine, Dimitri From Paris, Kungs, Daft Punk's disco; four to the floor "
+    "with a funky bass line, strings, horns or filtered disco samples",
     "funk": "funk, boogie, afrobeat: James Brown, Parliament, Fela Kuti",
     "jazz": "jazz, swing, blues",
 }
@@ -109,7 +111,7 @@ CINEMATIC_GROOVE = 0.35  # less of the track grooves than this: not music made f
 TAG_WORDS = {  # words in a file's genre tag → our word (first match wins: specific words first)
     "reggaeton": "reggaeton", "reggaetón": "reggaeton", "perreo": "reggaeton", "dembow": "reggaeton",
     "urbano": "reggaeton", "latin trap": "reggaeton", "cumbia": "cumbia", "sonidera": "cumbia", "chicha": "cumbia",
-    "dancehall": "latin", "disco house": "house",
+    "dancehall": "latin",
     "disco": "disco", "boogie": "funk",
     "future bass": "chill", "melodic bass": "chill", "chillstep": "chill", "chillwave": "chill",
     "soundtrack": "cinematic", "score": "cinematic", "cinematic": "cinematic", "trailer": "cinematic",
@@ -320,7 +322,7 @@ def from_model(artist: str, title: str) -> tuple[str, float] | None:
     if not os.environ.get("OPENAI_API_KEY"):
         return None
     prompt = f"Artist: {artist or 'unknown'}\nTitle: {title}\nWhich genre is this track?"
-    key = hashlib.sha1(json.dumps([prompt, list(GENRES)]).encode()).hexdigest()[:16]
+    key = hashlib.sha1(json.dumps([prompt, GENRES]).encode()).hexdigest()[:16]  # (a new description: asked again)
     cached = CACHE / f"{key}.json"
     if cached.exists():
         c = json.loads(cached.read_text(encoding="utf-8"))

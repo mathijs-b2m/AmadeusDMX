@@ -26,6 +26,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Timecode shows of a song follow its verses and choruses, and *Feel* paces groove shows: a ballad no longer plays like a club drop.
 - Hardstyle is counted at its own tempo, and a breath between vocal lines no longer pulls a section two bars early.
 - djay: titles with accents and other letters are read right, and a tempo glide in a mix no longer stalls the show.
+- Nu-disco, disco house and French house, like Purple Disco Machine, get the disco show instead of house.
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
 
 ### Español
@@ -44,3 +45,4 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El hardstyle se cuenta a su propio tempo, y una respiración entre líneas de voz ya no adelanta una sección dos compases.
 - djay: los títulos con acentos y otras letras se leen bien, y un cambio de tempo en una mezcla ya no detiene el show.
 - **Windows:** el aviso de brillo ya no aparece al 100 %, y Esc sale de Escenario limpio.
+- El nu-disco, el disco house y el French house, como Purple Disco Machine, reciben el show de disco en vez del de house.
