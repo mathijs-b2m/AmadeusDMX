@@ -56,9 +56,22 @@ public sealed class StatusPill(AppModel model)
                     Padding = new Thickness(7, 2, 7, 2),
                     Child = UI.Text(Capitalized(d.Section), Font.Caption).Bold().Foreground(Tint.White),
                 };
-                return UI.HStack(8, dot, UI.Text(h.Title, Font.Callout).MaxWidth(260), section);
+                return Row(dot, UI.Text(h.Title, Font.Callout).MaxWidth(260), section);
             }
-            return UI.HStack(8, dot, UI.Text(model.ShowTitle, Font.Callout).Secondary());
+            return Row(dot, UI.Text(model.ShowTitle, Font.Callout).Secondary(), null);
+        }
+        // a grid, not a row: the name takes the room left and is cut short ("…") in a narrow window
+        static Grid Row(UIElement dot, FrameworkElement name, UIElement? section)
+        {
+            var g = new Grid { ColumnSpacing = 8 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(name, 1);
+            g.Children.Add(dot);
+            g.Children.Add(name);
+            if (section is FrameworkElement s) { Grid.SetColumn(s, 2); g.Children.Add(s); }
+            return g;
         }
         // rebuilt when the state, the track or the phrase changes; the time alone follows the feed 5 times a second,
         // beside it (one element can't move into each new rebuild: WinUI refuses an element with a parent still)
@@ -66,7 +79,13 @@ public sealed class StatusPill(AppModel model)
             .Bind(model.Feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.Phrase)], c => c.Rebuild(Content));
         time.Bind(model, [nameof(AppModel.ShowState)], t => t.Visible(model.Feed.Hello is not null && model.ShowState.IsActive))
             .Bind(model.Feed, [nameof(LiveFeed.Hello)], t => t.Visible(model.Feed.Hello is not null && model.ShowState.IsActive));
-        return UI.HStack(8, live, time).Padding(12, 0);
+        var pill = new Grid { ColumnSpacing = 8, Padding = new Thickness(12, 0, 12, 0) };
+        pill.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        pill.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(time, 1);
+        pill.Children.Add(live);
+        pill.Children.Add(time);
+        return pill;
     }
 }
 

@@ -140,6 +140,7 @@ public sealed partial class MainWindow : Window
         subtitle.Lines(1);
         var titles = UI.VStack(0, title, subtitle);
         var pill = new StatusPill(_model).Build();
+        pill.HorizontalAlignment = HorizontalAlignment.Center;  // (as wide as it needs, up to its column: then it shortens the name)
         var tools = UI.HStack(8,
             new LimiterButton(_model).Build(),
             new GroupsButton(_model).Build(),
@@ -147,13 +148,12 @@ public sealed partial class MainWindow : Window
             new EngineButton(_model, this).Build(),
             inspector);
         var bar = new Grid { ColumnSpacing = 8, Padding = new Thickness(16, 8, 16, 8) };
-        // the title and two gaps round the status share what is left (the status sits about in the middle); the
-        // status keeps its own width (it shortens the track's name itself)
+        // the title and the status share what is left; both cut their text short when the window is narrow
         GridLength Star(double w) => new(w, GridUnitType.Star);
-        foreach (var width in new[] { Star(4), GridLength.Auto, Star(1), GridLength.Auto, Star(1), GridLength.Auto })
+        foreach (var width in new[] { Star(2), GridLength.Auto, Star(3), GridLength.Auto })
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        bar.ColumnDefinitions[0].MinWidth = 160;  // (a star column ignores its content's MinWidth)
-        foreach (var (cell, column) in new (FrameworkElement, int)[] { (titles, 0), (showOnly, 1), (pill, 3), (tools, 5) })
+        bar.ColumnDefinitions[0].MinWidth = 140;  // (a star column ignores its content's MinWidth)
+        foreach (var (cell, column) in new (FrameworkElement, int)[] { (titles, 0), (showOnly, 1), (pill, 2), (tools, 3) })
         {
             Grid.SetColumn(cell, column);
             bar.Children.Add(cell);
