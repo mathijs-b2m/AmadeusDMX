@@ -92,7 +92,7 @@ struct ShowView: View {
                         NightCard(arc: arc)   // the side column closed: the night floats over the stage as before
                     }
                     if !model.feed.decks.isEmpty, model.engineRunning || model.showState == .attached {
-                        DecksCard()
+                        DecksCard(big: model.mode == .perform)
                     }
                 }
                 .layoutPriority(1)   // the cards take the room before the spacer: a tall night card scrolls in it

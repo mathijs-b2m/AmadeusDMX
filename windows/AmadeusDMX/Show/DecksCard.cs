@@ -11,6 +11,8 @@ public sealed class DecksCard(AppModel model)
     readonly List<(int Deck, ProgressBar Bar)> _volumes = [];
     TextBlock? _linkLine;
     static readonly string? Art = GenreArt.Folder();
+    bool Big => !model.Mode.Renders3D();
+    double Width => Big ? 480 : 330;
 
     public FrameworkElement Build()
     {
@@ -26,7 +28,14 @@ public sealed class DecksCard(AppModel model)
             }
             Update();
         });
-        return ShowUI.Glass(host, padding: 0).Frame(width: 330);
+        var card = ShowUI.Glass(host, padding: 0).Frame(width: Width);
+        // Perform Only: no stage to keep clear, the card and its picture grow
+        card.Bind(model, nameof(AppModel.Mode), e =>
+        {
+            e.Width = Width;
+            if (host.Content is not null) host.Content = Content();
+        });
+        return card;
     }
 
     void Update()
@@ -69,7 +78,7 @@ public sealed class DecksCard(AppModel model)
     UIElement Banner(DeckInfo deck, string picture)
     {
         var (artist, title) = GenreArt.TitleParts(deck.Track);
-        var grid = new Grid { Height = 124, CornerRadius = new CornerRadius(18, 18, 0, 0), RequestedTheme = ElementTheme.Dark };
+        var grid = new Grid { Height = Big ? 210 : 124, CornerRadius = new CornerRadius(18, 18, 0, 0), RequestedTheme = ElementTheme.Dark };
         grid.Children.Add(new Image { Source = new BitmapImage(new Uri(picture)), Stretch = Stretch.UniformToFill });
         grid.Children.Add(RigGlow());  // the picture in the colours the lights play, swelling and fading with them
         grid.Children.Add(new Border
@@ -85,10 +94,10 @@ public sealed class DecksCard(AppModel model)
             },
         });
         var names = UI.VStack(1,
-            artist.Length > 0 ? UI.Text(artist, Font.Caption).Bold().Foreground(Tint.White).Lines(1) : null,
-            UI.Text(title, Font.Title3).Bold().Foreground(Tint.White).Lines(1));
+            artist.Length > 0 ? UI.Text(artist, Big ? Font.Callout : Font.Caption).Bold().Foreground(Tint.White).Lines(1) : null,
+            UI.Text(title, Big ? Font.Title : Font.Title3).Bold().Foreground(Tint.White).Lines(Big ? 2 : 1));
         names.VerticalAlignment = VerticalAlignment.Bottom;
-        names.Margin = new Thickness(14, 0, 14, 10);
+        names.Margin = Big ? new Thickness(18, 0, 18, 14) : new Thickness(14, 0, 14, 10);
         grid.Children.Add(names);
         var chip = GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? "");
         if (chip is FrameworkElement c)

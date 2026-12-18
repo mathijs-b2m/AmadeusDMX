@@ -4,13 +4,16 @@ import SwiftUI
 
 struct DecksCard: View {
     @Environment(AppModel.self) private var model
+    /// Perform Only: no stage to keep clear, the card and its picture grow.
+    var big = false
+    private var width: CGFloat { big ? 480 : 330 }
 
     var body: some View {
         let active = GenreArt.active(model.feed.decks)
         let picture = active.flatMap { GenreArt.picture(genre: $0.genre, track: $0.track, folder: Self.art) }
         VStack(alignment: .leading, spacing: 0) {
             if let active, let picture {  // the playing track on its genre's picture, nothing else over it
-                GenreBanner(deck: active, picture: picture)
+                GenreBanner(deck: active, picture: picture, width: width, height: big ? 210 : 124, big: big)
                     .id(picture)
                     .transition(.opacity)
             }
@@ -34,7 +37,7 @@ struct DecksCard: View {
             }
             .padding(14)
         }
-        .frame(width: 330)
+        .frame(width: width)
         .clipShape(.rect(cornerRadius: 18))
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .animation(.easeInOut(duration: 0.6), value: picture)
@@ -48,6 +51,9 @@ struct DecksCard: View {
 private struct GenreBanner: View {
     let deck: DeckInfo
     let picture: URL
+    var width: CGFloat = 330
+    var height: CGFloat = 124
+    var big = false
     @MainActor private static var loaded: [URL: NSImage] = [:]  // (the card redraws with every feed update)
 
     var body: some View {
@@ -55,22 +61,22 @@ private struct GenreBanner: View {
         ZStack(alignment: .bottomLeading) {
             if let img = Self.image(picture) {
                 Image(nsImage: img).resizable().scaledToFill()
-                    .frame(width: 330, height: 124).clipped()
+                    .frame(width: width, height: height).clipped()
             }
             RigGlow()  // the picture in the colours the lights play, swelling and fading with them
             LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 1) {
                 if !name.artist.isEmpty {
-                    Text(name.artist).font(.caption.weight(.semibold)).opacity(0.85).lineLimit(1)
+                    Text(name.artist).font((big ? Font.callout : .caption).weight(.semibold)).opacity(0.85).lineLimit(1)
                 }
-                Text(name.title).font(.title3.weight(.heavy)).lineLimit(1)
+                Text(name.title).font((big ? Font.title : .title3).weight(.heavy)).lineLimit(big ? 2 : 1)
             }
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.6), radius: 4)
-            .padding(.horizontal, 14).padding(.bottom, 10)
+            .padding(.horizontal, big ? 18 : 14).padding(.bottom, big ? 14 : 10)
         }
-        .frame(width: 330, height: 124)
+        .frame(width: width, height: height)
         .overlay(alignment: .topTrailing) {
             GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
                 .environment(\.colorScheme, .dark)
@@ -107,10 +113,10 @@ private struct RigGlow: View {
                     .blendMode(.color)
                 // and glows with them, like haze lit from below
                 ZStack {
-                    RadialGradient(colors: [a.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.2, y: 1),
-                                   startRadius: 0, endRadius: 230)
-                    RadialGradient(colors: [b.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.8, y: 1),
-                                   startRadius: 0, endRadius: 230)
+                    EllipticalGradient(colors: [a.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.2, y: 1),
+                                       startRadiusFraction: 0, endRadiusFraction: 0.75)
+                    EllipticalGradient(colors: [b.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.8, y: 1),
+                                       startRadiusFraction: 0, endRadiusFraction: 0.75)
                 }
                 .blendMode(.plusLighter)
             }
