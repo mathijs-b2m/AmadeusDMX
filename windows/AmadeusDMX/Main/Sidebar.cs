@@ -1,5 +1,6 @@
 // The sidebar: the pages, and at the bottom the engine's state and this version with its updates.
 using System.Globalization;
+using Microsoft.UI.Xaml.Media;
 
 namespace AmadeusDMX;
 
@@ -15,7 +16,76 @@ public sealed class Sidebar(AppModel model, MainWindow window)
                 if (s == Section.Engine) i.InfoBadge = model.ShowState.Kind == ShowStateKind.Failed ? new InfoBadge { Value = -1 } : null;
             }));
 
-    public FrameworkElement Footer() => UI.VStack(6, new EngineFooter(model, window).Build(), new VersionFooter(model).Build()).Padding(10);
+    /// The engine's card and the version line, with "Amadeus DMX" on its side above them where there is room.
+    public FrameworkElement Footer(NavigationView nav)
+    {
+        var cards = UI.VStack(6, new EngineFooter(model, window).Build(), new VersionFooter(model).Build()).Padding(10);
+        var mark = new SidebarWordmark();
+        var footer = UI.VStack(0, mark.View, cards);
+        // the room between the last page and the cards: the pane's height less the pages and the cards (not the
+        // footer's own height, which holds the wordmark: that would chase itself)
+        void Fit()
+        {
+            var last = nav.MenuItems.OfType<FrameworkElement>().LastOrDefault();
+            if (last is null || last.ActualHeight == 0 || nav.ActualHeight == 0) { mark.Fit(0, 0); return; }
+            var pagesEnd = last.TransformToVisual(nav).TransformPoint(new Windows.Foundation.Point(0, last.ActualHeight)).Y;
+            mark.Fit(nav.ActualHeight - pagesEnd - cards.ActualHeight, nav.OpenPaneLength);
+        }
+        nav.SizeChanged += (_, _) => Fit();
+        cards.SizeChanged += (_, _) => Fit();
+        nav.Loaded += (_, _) => Fit();
+        return footer;
+    }
+}
+
+/// "Amadeus DMX" turned on its side, quietly, in the free space between the pages and the engine's card (as on the
+/// Mac). Only where it fits whole: a short window leaves it out rather than crowd the card. Decoration only: screen
+/// readers skip it (the version line names the app) and clicks go through it.
+public sealed class SidebarWordmark
+{
+    const double Margin = 28, Shortest = 150, Longest = 300, Thick = 60;
+
+    readonly Canvas _canvas = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    readonly Viewbox _box = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Height = Thick };
+
+    public FrameworkElement View => _canvas;
+
+    public SidebarWordmark()
+    {
+        var text = new TextBlock { FontSize = 46, CharacterSpacing = -10, Foreground = Tint.Brush(Tint.White, 0.13) };
+        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "Amadeus", FontWeight = Microsoft.UI.Text.FontWeights.Light });
+        text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+        {
+            Text = "DMX", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Tint.Brush(Tint.Accent, 0.45),
+        });
+        _box.Child = text;
+        // read from the bottom up, like a book's spine
+        _box.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        _box.RenderTransform = new RotateTransform { Angle = -90 };
+        _canvas.Children.Add(_box);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(_canvas, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+    }
+
+    double _width;
+
+    /// Give it the free height; too little and it steps aside.
+    public void Fit(double free, double width)
+    {
+        _width = width;
+        var length = free - 2 * Margin;
+        if (length < Shortest) { _canvas.Visibility = Visibility.Collapsed; return; }
+        _box.Width = Math.Min(length, Longest);
+        _canvas.Height = free;
+        _canvas.Visibility = Visibility.Visible;
+        Place();
+    }
+
+    // the canvas doesn't clip: the box, wider than the pane before it turns, stands centred in it
+    void Place()
+    {
+        Canvas.SetLeft(_box, (_width - _box.Width) / 2);
+        Canvas.SetTop(_box, (_canvas.Height - Thick) / 2);
+    }
 }
 
 /// The engine at a glance, at the bottom of the sidebar.

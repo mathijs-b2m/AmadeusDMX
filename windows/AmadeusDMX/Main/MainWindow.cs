@@ -60,7 +60,7 @@ public sealed partial class MainWindow : Window
         _nav.OpenPaneLength = 230;
         _nav.IsTitleBarAutoPaddingEnabled = false;
         foreach (var item in sidebar.Items()) _nav.MenuItems.Add(item);
-        _nav.PaneFooter = sidebar.Footer();
+        _nav.PaneFooter = sidebar.Footer(_nav);
         _nav.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem { Tag: Section s }) _model.Section = s; };
         _nav.Bind(_model, nameof(AppModel.Section), n =>
         {

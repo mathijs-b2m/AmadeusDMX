@@ -4,6 +4,8 @@ import SwiftUI
 
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    @State private var rowsEnd: CGFloat = 0      // the last page's bottom edge, in the sidebar's space
+    @State private var footerTop: CGFloat = 0    // the engine card's top edge
 
     var body: some View {
         @Bindable var model = model
@@ -15,6 +17,9 @@ struct Sidebar: View {
                 }
                 .badge(badge(s))
                 .help(s.help)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).maxY } action: { y in
+                    if s == Section.allCases.last { rowsEnd = y }
+                }
             }
         }
         .listStyle(.sidebar)
@@ -24,12 +29,49 @@ struct Sidebar: View {
                 VersionFooter()
             }
             .padding(10)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { footerTop = $0 }
         }
+        .background { SidebarWordmark(top: rowsEnd, bottom: footerTop) }
+        .coordinateSpace(.named(Self.space))
     }
+
+    private static let space = "sidebar"
 
     private func badge(_ s: Section) -> Text? {
         if s == .engine, case .failed = model.showState { return Text("!") }
         return nil
+    }
+}
+
+/// "Amadeus DMX" turned on its side, quietly, in the free space between the pages and the engine's card. Only
+/// where it fits whole: a short window or more pages leave it out rather than crowd the card. Decoration only:
+/// VoiceOver skips it (the version line names the app) and clicks go through it.
+struct SidebarWordmark: View {
+    let top: CGFloat
+    let bottom: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    static let margin: CGFloat = 28
+    static let shortest: CGFloat = 150   // less room than this: no wordmark
+
+    var body: some View {
+        let room = bottom - top - 2 * Self.margin
+        GeometryReader { g in
+            if top > 0, room >= Self.shortest {
+                (Text("Amadeus").fontWeight(.light) + Text("DMX").fontWeight(.semibold).foregroundColor(.accentColor.opacity(0.45)))
+                    .font(.system(size: 46))
+                    .tracking(-0.5)
+                    .foregroundStyle(.primary.opacity(scheme == .dark ? 0.13 : 0.09))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.3)
+                    .frame(width: min(room, 300), height: 60)
+                    .rotationEffect(.degrees(-90))   // read from the bottom up, like a book's spine
+                    .position(x: g.size.width / 2, y: (top + bottom) / 2)
+            }
+        }
+        .ignoresSafeArea()   // the same frame the sidebar's coordinate space has, title bar included
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
