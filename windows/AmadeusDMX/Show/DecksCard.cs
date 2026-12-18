@@ -1,4 +1,8 @@
 // VirtualDJ's decks: what each one plays and how far its show is prepared.
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.UI;
+
 namespace AmadeusDMX;
 
 public sealed class DecksCard(AppModel model)
@@ -6,6 +10,8 @@ public sealed class DecksCard(AppModel model)
     string? _shape;
     readonly List<(int Deck, ProgressBar Bar)> _volumes = [];
     TextBlock? _linkLine;
+    string? _picture;
+    static readonly string? Art = GenreArt.Folder();
 
     public FrameworkElement Build()
     {
@@ -21,7 +27,41 @@ public sealed class DecksCard(AppModel model)
             }
             Update();
         });
-        return ShowUI.Glass(host).Frame(width: 330);
+        var card = ShowUI.Glass(host);
+        // the genre's picture of the playing track behind the card, under a dark wash (artwork/genres)
+        var picture = new Image { Stretch = Stretch.UniformToFill, Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(0.8) } };
+        var wash = new Border
+        {
+            Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(0.8) },
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new(0, 0), EndPoint = new(0, 1),
+                GradientStops =
+                {
+                    new GradientStop { Color = Color.FromArgb(184, 0, 0, 0), Offset = 0 },
+                    new GradientStop { Color = Color.FromArgb(115, 0, 0, 0), Offset = 0.5 },
+                    new GradientStop { Color = Color.FromArgb(178, 0, 0, 0), Offset = 1 },
+                },
+            },
+        };
+        var grid = new Grid { CornerRadius = card.CornerRadius };
+        grid.Children.Add(picture);
+        grid.Children.Add(wash);
+        grid.Children.Add(card);
+        host.Bind(model.Feed, [nameof(LiveFeed.Decks)], _ => ShowPicture(card, picture, wash));
+        return grid.Frame(width: 330);
+    }
+
+    void ShowPicture(Border card, Image picture, Border wash)
+    {
+        var d = GenreArt.Active(model.Feed.Decks);
+        var path = d is null ? null : GenreArt.Picture(d.Genre, d.Track, Art);
+        if (path == _picture) return;
+        _picture = path;
+        if (path is not null) picture.Source = new BitmapImage(new Uri(path));
+        picture.Opacity = wash.Opacity = path is null ? 0 : 1;
+        card.Background = path is null ? Theme.Brush("AcrylicInAppFillColorDefaultBrush") : null;  // (the picture shows through)
+        card.RequestedTheme = path is null ? ElementTheme.Default : ElementTheme.Dark;  // white text on the dark picture
     }
 
     void Update()

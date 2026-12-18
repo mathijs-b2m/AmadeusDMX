@@ -26,7 +26,46 @@ struct DecksCard: View {
         }
         .padding(14)
         .frame(width: 330)
+        .background { GenreBackdrop(picture: picture) }
+        .clipShape(.rect(cornerRadius: 18))
+        .environment(\.colorScheme, picture == nil ? colorScheme : .dark)  // (white text on the dark picture)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .animation(.easeInOut(duration: 0.8), value: picture)
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The artwork of the playing track's genre (artwork/genres; nil: none plays, or its genre has none).
+    private var picture: URL? {
+        guard let d = GenreArt.active(model.feed.decks) else { return nil }
+        return GenreArt.picture(genre: d.genre, track: d.track, folder: Self.art)
+    }
+
+    private static let art = GenreArt.folder()
+}
+
+/// The genre's picture behind the card, under a dark wash so the text stays readable.
+private struct GenreBackdrop: View {
+    let picture: URL?
+    @MainActor private static var loaded: [URL: NSImage] = [:]  // (the card redraws with every feed update)
+
+    var body: some View {
+        if let picture, let img = Self.image(picture) {
+            Image(nsImage: img)
+                .resizable()
+                .scaledToFill()
+                .overlay(LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.45), .black.opacity(0.7)],
+                                        startPoint: .top, endPoint: .bottom))
+                .id(picture)
+                .transition(.opacity)
+        }
+    }
+
+    @MainActor private static func image(_ url: URL) -> NSImage? {
+        if let img = loaded[url] { return img }
+        let img = NSImage(contentsOf: url)
+        loaded[url] = img
+        return img
     }
 }
 

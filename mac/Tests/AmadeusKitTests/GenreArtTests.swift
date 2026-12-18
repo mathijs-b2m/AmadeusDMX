@@ -1,0 +1,34 @@
+// The genre's artwork behind the track card (GenreArt.swift).
+import XCTest
+@testable import AmadeusKit
+
+final class GenreArtTests: XCTestCase {
+    private func deck(_ n: Int, play: Bool, vol: Double) -> DeckInfo {
+        DeckInfo(deck: n, track: "t\(n)", vol: vol, play: play, ready: true, status: nil, genre: "amapiano", style: nil)
+    }
+
+    func testTheLoudestPlayingDeckIsShown() {
+        XCTAssertEqual(GenreArt.active([deck(1, play: true, vol: 0.4), deck(2, play: true, vol: 0.9)])?.deck, 2)
+        XCTAssertEqual(GenreArt.active([deck(1, play: true, vol: 0.4), deck(2, play: false, vol: 1)])?.deck, 1)
+        XCTAssertNil(GenreArt.active([deck(1, play: false, vol: 1)]))
+    }
+
+    func testATrackKeepsItsPictureAndTracksSpreadOverThem() {
+        let pics = (1...3).map { URL(fileURLWithPath: "/a/0\($0).jpg") }
+        let t = "Kabza De Small - Track"
+        XCTAssertEqual(GenreArt.pick(pics, track: t), GenreArt.pick(pics.reversed(), track: t))
+        XCTAssertEqual(Set((0..<30).compactMap { GenreArt.pick(pics, track: "track \($0)") }).count, 3)
+        XCTAssertNil(GenreArt.pick([], track: t))
+    }
+
+    func testTheHashIsWindowsOwn() {  // (GenreArtTests.cs checks the same numbers)
+        XCTAssertEqual(GenreArt.fnv1a(""), 2_166_136_261)
+        XCTAssertEqual(GenreArt.fnv1a("a"), 0xE40C_292C)
+    }
+
+    func testTheRepositoryHasAmapianoArt() throws {
+        let folder = try XCTUnwrap(GenreArt.folder())
+        XCTAssertFalse(GenreArt.pictures("amapiano", in: folder).isEmpty)
+        XCTAssertNil(GenreArt.picture(genre: "no-such-genre", track: "x", folder: folder))
+    }
+}
