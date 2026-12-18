@@ -19,4 +19,6 @@ public static class AppSettings
     public static string? EngineRoot => String("AmadeusEngineRoot");
     public static string? UpdateFeedUrl => String("UpdateFeedUrl");
     public static string? UpdatePublicEdKey => String("UpdatePublicEdKey");
+    /// Send Feedback's relay (Feedback.cs), from $env:FEEDBACK_RELAY at build time.
+    public static string? FeedbackRelay => String("FeedbackRelay");
 }

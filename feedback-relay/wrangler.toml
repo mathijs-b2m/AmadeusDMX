@@ -1,0 +1,21 @@
+# The feedback relay (README.md): `npx wrangler deploy` from this folder.
+name = "amadeus-feedback"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FEEDBACK_TO = "dmxamadeus@gmail.com"
+# set these two to your Mailgun sending domain (Sending › Domains), and its region ("us" or "eu")
+MAILGUN_DOMAIN = "mail.amadeusdmx.com"
+MAILGUN_REGION = "eu"
+FEEDBACK_FROM = "Amadeus DMX Feedback <feedback@mail.amadeusdmx.com>"
+# MAILGUN_API_KEY is a secret: npx wrangler secret put MAILGUN_API_KEY
+
+# at most 3 messages a minute from one address (Cloudflare's rate limiting binding)
+[[ratelimits]]
+name = "FEEDBACK_LIMIT"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60

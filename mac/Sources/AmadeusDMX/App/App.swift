@@ -40,6 +40,20 @@ struct AmadeusDMXApp: App {
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
+        Window("What's New", id: "whatsnew") {
+            WhatsNewView()
+                .environment(model)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+
+        Window("Send Feedback", id: "feedback") {
+            FeedbackView()
+                .environment(model)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+
         Settings {
             SettingsView()
                 .environment(model)
@@ -117,7 +131,10 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .help) {
             Link("Amadeus DMX Help", destination: HelpLinks.documentation)
             Link("Mac Setup Guide", destination: HelpLinks.setupGuide)
-            Link("Release Notes", destination: HelpLinks.releaseNotes)
+            Divider()
+            Button("What's New in Amadeus DMX") { model.showWhatsNew(); openWindow(id: "whatsnew") }
+            Button("Send Feedback…") { openWindow(id: "feedback") }
+            Link("All Release Notes", destination: HelpLinks.releaseNotes)
         }
         CommandGroup(after: .newItem) {
             Button("New Empty Set…") { model.section = .set; model.askEmptySet = true }

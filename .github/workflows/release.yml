@@ -12,6 +12,8 @@ name: Release
 # With DEVELOPER_ID_P12_BASE64 + DEVELOPER_ID_P12_PASSWORD (Apple's Developer ID Application certificate) the apps
 # are signed with that instead, and notarized with NOTARY_KEY_P8 + NOTARY_KEY_ID (+ NOTARY_ISSUER_ID for a team
 # key), an App Store Connect API key: Gatekeeper then opens them without asking (mac/README.md).
+# FEEDBACK_RELAY: the feedback relay's https address (feedback-relay/README.md); without it Send Feedback opens the
+# person's mail app instead.
 # Windows (windows/README.md): Azure Trusted Signing with WINDOWS_SIGN_ENDPOINT, WINDOWS_SIGN_ACCOUNT,
 # WINDOWS_SIGN_PROFILE, WINDOWS_SIGN_TENANT_ID, WINDOWS_SIGN_CLIENT_ID, WINDOWS_SIGN_CLIENT_SECRET, or a
 # certificate: WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD. Without either the Windows apps are unsigned.
@@ -80,8 +82,12 @@ jobs:
             echo "SPARKLE_KEY_FILE=$keys/sparkle-private-key.txt"
             echo "FEED_URL=https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
           } >> "$GITHUB_ENV"
+      - name: What's New
+        run: python3 tools/release_notes.py prepare "$VERSION"  # this version's part of release-notes/whats-new.md, bundled
       - name: Build (engine inside)
         working-directory: mac
+        env:
+          FEEDBACK_RELAY: ${{ secrets.FEEDBACK_RELAY }}  # Send Feedback's relay (feedback-relay/README.md)
         run: ./build-app.sh --release --dmg
       - name: Name the disk images
         working-directory: mac/build
@@ -158,7 +164,11 @@ jobs:
       - name: VirtualDJ plugin
         run: |
           if (Test-Path vdj/build.ps1) { ./vdj/build.ps1 } else { "::warning::No vdj/build.ps1: built without the VirtualDJ plugin" }
+      - name: What's New
+        run: python tools/release_notes.py prepare $env:VERSION  # this version's part of release-notes/whats-new.md, bundled
       - name: Build (engine inside)
+        env:
+          FEEDBACK_RELAY: ${{ secrets.FEEDBACK_RELAY }}  # Send Feedback's relay (feedback-relay/README.md)
         run: ./windows/build.ps1 -Release -Version $env:VERSION
       - name: What to sign
         if: env.SIGNING != ''
@@ -246,9 +256,9 @@ jobs:
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4  # the release notes (.github/release-notes.md)
+      - uses: actions/checkout@v4  # the release notes (release-notes/whats-new.md, then .github/release-notes.md)
         with:
-          sparse-checkout: .github
+          fetch-depth: 0  # a version without notes of its own gets them from its merges
       - uses: actions/download-artifact@v4
         with:
           pattern: amadeus-dmx-*
@@ -264,6 +274,7 @@ jobs:
           # one checksum file for everything
           if [ -f SHA256SUMS-windows.txt ]; then cat SHA256SUMS-windows.txt >> SHA256SUMS.txt && rm SHA256SUMS-windows.txt
           else echo "::warning::No Windows build: the draft release has the Mac apps only"; fi
-          gh release create "$GITHUB_REF_NAME" --draft --generate-notes --notes-file ../.github/release-notes.md --title "Amadeus DMX $VERSION" \
+          python3 ../tools/release_notes.py body "$VERSION" ../.github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes --notes-file "$RUNNER_TEMP/notes.md" --title "Amadeus DMX $VERSION" \
             $([[ "$VERSION" == *-* ]] && echo --prerelease) \
             *.dmg $(ls *.exe 2>/dev/null) SHA256SUMS.txt $(ls appcast*.xml appcast*.xml.signature 2>/dev/null)

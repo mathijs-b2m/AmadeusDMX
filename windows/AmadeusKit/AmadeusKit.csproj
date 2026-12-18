@@ -14,6 +14,8 @@
   <ItemGroup>
     <!-- the words in other languages (Strings.cs): {"English": "translation"}, one file per language -->
     <EmbeddedResource Include="Strings\*.json" LogicalName="AmadeusKit.Strings.%(Filename).json" />
+    <!-- What's New (WhatsNew.cs): the release's own notes, prepared by tools/release_notes.py before a release build -->
+    <EmbeddedResource Include="..\..\release-notes\whats-new.md" LogicalName="AmadeusKit.whats-new.md" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AmadeusKit.Tests" />

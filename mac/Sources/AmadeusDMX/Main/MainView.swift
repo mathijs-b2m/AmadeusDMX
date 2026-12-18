@@ -71,6 +71,9 @@ struct MainView: View {
         .navigationSubtitle(subtitle)
         .onAppear {
             if model.needsSetup || model.sets.isEmpty || UserDefaults.standard.bool(forKey: "wizard") { openWindow(id: "wizard") }
+            // the first start after an update: what changed (not over a show started from the command line)
+            else if model.whatsNewAtLaunch && !UserDefaults.standard.bool(forKey: "startLive")
+                        && UserDefaults.standard.string(forKey: "play") == nil { openWindow(id: "whatsnew") }
             if let id = UserDefaults.standard.string(forKey: "openWindow") {  // -openWindow wizard (screenshots)
                 if id == "dmx" { model.section = .dmx } else { openWindow(id: id) }
             }

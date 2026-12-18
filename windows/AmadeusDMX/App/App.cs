@@ -39,6 +39,8 @@ public sealed partial class App : Application
     void Launch()
     {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
+        // no settings saved yet: a first start, nothing is "new" to this person (What's New stays away)
+        var isNewUser = !File.Exists(Defaults.FileFor("Amadeus DMX"));
         Defaults.Standard = new Defaults(Defaults.FileFor("Amadeus DMX"), Environment.GetCommandLineArgs());
         Strings.Start(Defaults.Standard.String(Strings.SettingKey));  // before any view: they take their words as they are built
         var updater = Updater.Create();  // NetSparkle, for a release with a feed (Settings/Updater.cs); nil in a development build
@@ -58,6 +60,11 @@ public sealed partial class App : Application
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         AppInstance.GetCurrent().Activated += (_, _) => queue.TryEnqueue(() => _window.Activate());
         _window.Activate();
+        // the first start after an update: what changed (not over a show started from the command line)
+        if (ReleaseNotes.Bundled() is { } notes
+            && WhatsNewLaunch.ReleasesToShow(notes, _model.Updates.Version, Defaults.Standard, isNewUser) is { Count: > 0 } news
+            && !Defaults.Standard.Bool("startLive") && Defaults.Standard.String("play") is null)
+            WhatsNewWindow.Open(_model, news);
     }
 
     bool _asking;
@@ -151,7 +158,10 @@ public static class AppCommands
         var help = new MenuBarItem { Title = L("Help") };
         help.Items.Add(Command(L("Amadeus DMX Help"), () => Dialogs.OpenURL(HelpLinks.Documentation), VirtualKey.F1, VirtualKeyModifiers.None));
         help.Items.Add(Command(L("System Requirements"), () => Dialogs.OpenURL(HelpLinks.SystemRequirements)));
-        help.Items.Add(Command(L("Release Notes"), () => Dialogs.OpenURL(HelpLinks.ReleaseNotes)));
+        help.Items.Add(new MenuFlyoutSeparator());
+        help.Items.Add(Command(L("What's New in Amadeus DMX"), () => WhatsNewWindow.OpenAll(model)));
+        help.Items.Add(Command(L("Send Feedback…"), () => FeedbackWindow.Open(model)));
+        help.Items.Add(Command(L("All Release Notes"), () => Dialogs.OpenURL(HelpLinks.ReleaseNotes)));
         help.Items.Add(new MenuFlyoutSeparator());
         if (model.Updates.IsAvailable)
             help.Items.Add(Command(L("Check for Updates…"), model.Updates.CheckForUpdates)

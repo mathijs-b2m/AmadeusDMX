@@ -1,0 +1,5 @@
+# the Mailgun key for `npx wrangler dev`: never committed
+.dev.vars
+.dev.vars.*
+.wrangler/
+node_modules/
