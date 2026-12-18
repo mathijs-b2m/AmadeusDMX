@@ -91,7 +91,11 @@ export default {
 
     let res;
     try { res = await send(env, feedback); } catch { return json(502, { error: "The mail service could not be reached." }); }
-    if (!res.ok) return json(502, { error: `The mail service refused it (${res.status}).` });
+    if (!res.ok) {
+      // Mailgun's reason, for `npx wrangler tail` (the app only hears the status)
+      console.error("mailgun", res.status, (await res.text()).slice(0, 300));
+      return json(502, { error: `The mail service refused it (${res.status}).` });
+    }
     return json(200, { ok: true });
   },
 };
