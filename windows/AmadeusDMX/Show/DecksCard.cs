@@ -66,11 +66,12 @@ public sealed class DecksCard(AppModel model)
 
     /// The playing track across the top of the card: its genre's picture (artwork/genres), the title in large type
     /// along its bottom edge, the genre in a corner.
-    static UIElement Banner(DeckInfo deck, string picture)
+    UIElement Banner(DeckInfo deck, string picture)
     {
         var (artist, title) = GenreArt.TitleParts(deck.Track);
         var grid = new Grid { Height = 124, CornerRadius = new CornerRadius(18, 18, 0, 0), RequestedTheme = ElementTheme.Dark };
         grid.Children.Add(new Image { Source = new BitmapImage(new Uri(picture)), Stretch = Stretch.UniformToFill });
+        grid.Children.Add(RigGlow());  // the picture in the colours the lights play, swelling and fading with them
         grid.Children.Add(new Border
         {
             Background = new LinearGradientBrush
@@ -135,6 +136,44 @@ public sealed class DecksCard(AppModel model)
             rows.Add(steps);
         }
         return UI.VStack(5, [.. rows]);
+    }
+
+    /// The rig's colours over the banner's picture: stage left's on the left, stage right's on the right, a tint
+    /// and a glow from below that follow the lights' brightness (CardGlow), redrawn with the display while shown.
+    UIElement RigGlow()
+    {
+        var glow = new CardGlow();
+        GradientStop Stop(double offset) => new() { Offset = offset };
+        var tintL = Stop(0); var tintR = Stop(1);
+        var tint = new Border { Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0), GradientStops = { tintL, tintR } } };
+        RadialGradientBrush Haze(double x, out GradientStop inner) {
+            inner = Stop(0);
+            return new RadialGradientBrush { Center = new(x, 1), GradientOrigin = new(x, 1), RadiusX = 0.7, RadiusY = 1.6, GradientStops = { inner, new GradientStop { Offset = 1, Color = Color.FromArgb(0, 0, 0, 0) } } };
+        }
+        var hazeL = new Border { Background = Haze(0.2, out var innerL) };
+        var hazeR = new Border { Background = Haze(0.8, out var innerR) };
+        var layer = new Grid { IsHitTestVisible = false };
+        layer.Children.Add(tint);
+        layer.Children.Add(hazeL);
+        layer.Children.Add(hazeR);
+        static Color C(CardGlow.Colour c, double a) => Color.FromArgb((byte)Math.Clamp(a * 255, 0, 255), (byte)(c.R * 255), (byte)(c.G * 255), (byte)(c.B * 255));
+        var last = DateTime.UtcNow;
+        void Tick(object? _, object __)
+        {
+            var now = DateTime.UtcNow;
+            var fresh = (now - model.Feed.LatestFrameArrival).TotalSeconds < 1;
+            var fx = fresh ? model.Feed.LatestFrame?.Fx : null;
+            glow.Step(fx is { Length: > 0 } ? fx : null, (now - last).TotalSeconds);
+            last = now;
+            // (no colour blend in WinUI: a lighter tint than the Mac's, the glow on top)
+            tintL.Color = C(glow.Left, 0.18 + 0.25 * glow.Level);
+            tintR.Color = C(glow.Right, 0.18 + 0.25 * glow.Level);
+            innerL.Color = C(glow.Left, 0.45 * glow.Level);
+            innerR.Color = C(glow.Right, 0.45 * glow.Level);
+        }
+        layer.Loaded += (_, _) => CompositionTarget.Rendering += Tick;
+        layer.Unloaded += (_, _) => CompositionTarget.Rendering -= Tick;
+        return layer;
     }
 
     /// A preparation step as its icon (static: a spinning icon would redraw the window every frame), explained on hover.

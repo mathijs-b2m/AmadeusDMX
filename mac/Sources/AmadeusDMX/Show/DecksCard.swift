@@ -57,6 +57,7 @@ private struct GenreBanner: View {
                 Image(nsImage: img).resizable().scaledToFill()
                     .frame(width: 330, height: 124).clipped()
             }
+            RigGlow()  // the picture in the colours the lights play, swelling and fading with them
             LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 1) {
@@ -84,6 +85,46 @@ private struct GenreBanner: View {
         let img = NSImage(contentsOf: url)
         loaded[url] = img
         return img
+    }
+}
+
+/// The rig's colours over the banner's picture: stage left's on the left, stage right's on the right, tinting it
+/// (colour blend) and glowing with the lights' brightness (CardGlow), redrawn with the display, the rest of the card not.
+private struct RigGlow: View {
+    @Environment(AppModel.self) private var model
+    @State private var glow = CardGlow()
+    @State private var clock = Clock()   // (a class: drawing changes it without a view update)
+
+    private final class Clock { var last = Date() }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { tick in
+            let (a, b, level) = step(tick.date)
+            ZStack {
+                // the picture takes on the lights' colours, more as they shine
+                LinearGradient(colors: [a.opacity(0.3 + 0.45 * level), b.opacity(0.3 + 0.45 * level)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .blendMode(.color)
+                // and glows with them, like haze lit from below
+                ZStack {
+                    RadialGradient(colors: [a.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.2, y: 1),
+                                   startRadius: 0, endRadius: 230)
+                    RadialGradient(colors: [b.opacity(0.5 * level), .clear], center: UnitPoint(x: 0.8, y: 1),
+                                   startRadius: 0, endRadius: 230)
+                }
+                .blendMode(.plusLighter)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func step(_ now: Date) -> (Color, Color, Double) {
+        let feed = model.feed
+        let fx = now.timeIntervalSince(feed.latestFrameArrival) < 1 ? feed.latestFrame?.fx : nil
+        glow.step(fx?.isEmpty == false ? fx : nil, dt: now.timeIntervalSince(clock.last))
+        clock.last = now
+        return (Color(red: glow.left.r, green: glow.left.g, blue: glow.left.b),
+                Color(red: glow.right.r, green: glow.right.g, blue: glow.right.b), glow.level)
     }
 }
 
