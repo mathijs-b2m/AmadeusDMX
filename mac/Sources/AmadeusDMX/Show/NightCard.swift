@@ -12,8 +12,6 @@ struct NightCard: View {
     @AppStorage("nightCardOpen") private var cardOpen = false
     private var open: Bool { docked || cardOpen }
     @AppStorage("nightCardKnobsOpen") private var knobsOpen = false
-    @AppStorage("nightCardPrefsOpen") private var prefsOpen = false
-    @AppStorage("nightCardShowOpen") private var showOpen = false
     @AppStorage("nightCardHazeOpen") private var hazeOpen = false
     /// The night's setup: nil follows the night (open until it starts, folded after); a click decides it.
     @State private var nightOpen: Bool?
@@ -62,11 +60,11 @@ struct NightCard: View {
 
     private var behaviour: NightBehaviour {
         NightBehaviour(arc: arc, notice: $notice, nightOpen: $nightOpen,
-                       keys: [open, knobsOpen, prefsOpen, showOpen, hazeOpen, nightOpen ?? arc.standingBy])
+                       keys: [open, knobsOpen, hazeOpen, nightOpen ?? arc.standingBy])
     }
 
     @ViewBuilder private var rows: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: docked ? 16 : 10) {
             // what is reached for most, there without opening the card: the stage and the intensity
             if arc.on { StageRow(arc: arc, open: open, send: send) }
             if let level = arc.level {
@@ -87,31 +85,16 @@ struct NightCard: View {
                 }
                 if arc.on { HeatRow(arc: arc) }
                 Divider()
-                // taste: set once, folded to one line each
+                // taste, changed now and then: open, a section each
                 if let prefs = arc.prefs, !prefs.isEmpty {
-                    Fold(title: "Preferences", symbol: "slider.horizontal.below.rectangle",
-                         summary: prefs.map { $0.value.capitalized }.joined(separator: " · "),
-                         accent: prefs.contains { !$0.isDefault }, open: $prefsOpen) {
-                        PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
-                    }
+                    PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
+                    Divider()
                 }
                 if arc.lightshow != nil {
-                    Fold(title: "Show", symbol: "star.circle", summary: showSummary,
-                         accent: arc.lightshow == true || arc.namedShow != nil, open: $showOpen) {
-                        TimecodeRow(on: arc.lightshow ?? false, send: send)
-                        if let shows = arc.namedShows, !shows.isEmpty {
-                            NamedShowRow(arc: arc, shows: shows, send: send)
-                        }
-                    }
-                }
-                if arc.on {
-                    KnobsHeader(arc: arc, open: $knobsOpen)
-                    if knobsOpen {
-                        ForEach(Knob.sections, id: \.title) { sec in
-                            Text(sec.title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.top, 2)
-                            ForEach(sec.knobs) { k in KnobRow(knob: k, arc: arc, send: send) }
-                        }
+                    SectionTitle(text: "Show")
+                    TimecodeRow(on: arc.lightshow ?? false, send: send)
+                    if let shows = arc.namedShows, !shows.isEmpty {
+                        NamedShowRow(arc: arc, shows: shows, send: send)
                     }
                 }
                 if (arc.uplighters ?? 0) > 0, let joe = arc.uncleJoe {
@@ -122,6 +105,17 @@ struct NightCard: View {
                 Fold(title: "Night", symbol: "calendar", summary: nightSummary, accent: false,
                      open: Binding(get: { nightOpen ?? arc.standingBy }, set: { nightOpen = $0 })) {
                     NightSettings(arc: arc, send: send)
+                }
+                // the arc's own knobs: hardly ever touched, last
+                if arc.on {
+                    KnobsHeader(arc: arc, open: $knobsOpen)
+                    if knobsOpen {
+                        ForEach(Knob.sections, id: \.title) { sec in
+                            Text(sec.title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.top, 2)
+                            ForEach(sec.knobs) { k in KnobRow(knob: k, arc: arc, send: send) }
+                        }
+                    }
                 }
             }
         }
@@ -179,11 +173,6 @@ struct NightCard: View {
         guard let h = arc.haze else { return "the show hazes by itself" }
         let pct = "\(Int((h.level * 100).rounded())) %"
         return h.mode == "push" ? "pushing \(pct), \(Int(h.left.rounded())) s" : "holding at \(pct)"
-    }
-
-    private var showSummary: String {
-        if arc.lightshow == true { return "Timecode show" }
-        return arc.namedShow.map(\.title) ?? "genre style"
     }
 
     private var nightSummary: String {
@@ -480,10 +469,11 @@ private struct PrefsRows: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if prefs.contains(where: { !$0.isDefault }) {
-                HStack {
-                    Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionTitle(text: "Preferences")
+                Spacer()
+                if prefs.contains(where: { !$0.isDefault }) {
                     Button("Back to Auto") {
                         send(["prefs": Dictionary(uniqueKeysWithValues: prefs.map { ($0.name, $0.steps.first ?? "auto") })])
                     }
@@ -669,6 +659,14 @@ private struct StageRow: View {
     }
 }
 
+/// A small capital heading over a part of the card.
+private struct SectionTitle: View {
+    var text: String
+    var body: some View {
+        Text(text.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+    }
+}
+
 /// A part of the card folded to one line (its title and what it is set to); an accessory (Push) stays reachable.
 private struct Fold<Accessory: View, Content: View>: View {
     var title: String
@@ -680,7 +678,7 @@ private struct Fold<Accessory: View, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Button { open.toggle() } label: {
                     HStack(spacing: 8) {
@@ -759,7 +757,7 @@ private struct NightSettings: View {
     var send: ([String: Any]) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("Event", selection: Binding(get: { arc.event }, set: { send(["event": $0]) })) {
                     ForEach(arc.events, id: \.self) { e in Text(e.last ?? "").tag(e.first ?? "") }
