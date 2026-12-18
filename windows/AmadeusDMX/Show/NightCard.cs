@@ -16,6 +16,11 @@ public sealed class NightCard(AppModel model)
 {
     bool _open = Defaults.Standard.Bool("nightCardOpen");
     bool _knobsOpen = Defaults.Standard.Bool("nightCardKnobsOpen");
+    bool _prefsOpen = Defaults.Standard.Bool("nightCardPrefsOpen");
+    bool _showOpen = Defaults.Standard.Bool("nightCardShowOpen");
+    bool _hazeOpen = Defaults.Standard.Bool("nightCardHazeOpen");
+    /// The night's setup: null follows the night (open until it starts, folded after); a click decides it.
+    bool? _nightOpen;
     Button? _header;
     string? _shape;
     readonly List<Action<ArcStatus>> _updates = [];
@@ -100,7 +105,8 @@ public sealed class NightCard(AppModel model)
     void Refresh()
     {
         if (Arc is not { } arc || _card is null) return;
-        var shape = $"{_open}|{_knobsOpen}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        if (_wasStandingBy is { } before && before != arc.StandingBy) _nightOpen = null;   // started or ended: the setup follows the night again
+        var shape = $"{_open}|{_knobsOpen}|{_prefsOpen}|{_showOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -156,17 +162,30 @@ public sealed class NightCard(AppModel model)
         _body.Children.Add(ReplanLine());
         _body.Visible(_body.Children.Count > 0);
         if (!_open) return;
-        if (arc.Prefs is { Count: > 0 } prefs) _body.Children.Add(PrefsRows(prefs));
-        _body.Children.Add(UI.Divider());
-        if (arc.Lightshow is not null)
+        // live: what is touched during the night
+        if (arc.Hazers > 0)
         {
-            _body.Children.Add(LightshowRow(arc));
-            if (arc.NamedShows is { Count: > 0 } shows) _body.Children.Add(NamedShowRow(shows));
-            _body.Children.Add(UI.Divider());
+            var push = UI.Button(L("Push"), PushHaze).Small()
+                .Tooltip(L("Run the hazers at the output set under Haze, then keep the room that hazy"));
+            _updates.Add(a => push.Content = a.Haze is null ? L("Push") : L("Push Again"));
+            _body.Children.Add(Fold(L("Haze"), "cloud.fog", Night.HazeSummary, a => a.Haze is not null,
+                _hazeOpen, () => { _hazeOpen = !_hazeOpen; Defaults.Standard.Set("nightCardHazeOpen", _hazeOpen); },
+                () => [HazeRow()], push));
         }
+        if (arc.On) _body.Children.Add(HeatRow());
+        _body.Children.Add(UI.Divider());
+        // taste: set once, folded to one line each
+        if (arc.Prefs is { Count: > 0 } prefs)
+            _body.Children.Add(Fold(L("Preferences"), "slider.horizontal.below.rectangle", a => Night.PrefsSummary(a.Prefs ?? []),
+                a => (a.Prefs ?? []).Any(p => !p.IsDefault),
+                _prefsOpen, () => { _prefsOpen = !_prefsOpen; Defaults.Standard.Set("nightCardPrefsOpen", _prefsOpen); },
+                () => [PrefsRows(prefs)]));
+        if (arc.Lightshow is not null)
+            _body.Children.Add(Fold(L("Show"), "star.circle", Night.ShowSummary, a => a.Lightshow == true || a.NamedShow is not null,
+                _showOpen, () => { _showOpen = !_showOpen; Defaults.Standard.Set("nightCardShowOpen", _showOpen); },
+                () => arc.NamedShows is { Count: > 0 } shows ? [LightshowRow(arc), NamedShowRow(shows)] : [LightshowRow(arc)]));
         if (arc.On)
         {
-            _body.Children.Add(HeatRow());
             _body.Children.Add(KnobsHeader());
             if (_knobsOpen)
                 foreach (var (title, knobs) in Knob.Sections)
@@ -174,22 +193,61 @@ public sealed class NightCard(AppModel model)
                     _body.Children.Add(UI.Text(title.ToUpperInvariant(), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
                     foreach (var k in knobs) _body.Children.Add(KnobRow(k));
                 }
-            _body.Children.Add(UI.Divider());
         }
-        if (arc.Uplighters > 0 && arc.UncleJoe is not null)
-        {
-            _body.Children.Add(UI.Text(L("UPLIGHTING"), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
-            _body.Children.Add(UncleJoeRow());
-            _body.Children.Add(UI.Divider());
-        }
-        if (arc.Hazers > 0)
-        {
-            _body.Children.Add(UI.Text(L("HAZE"), Font.Caption2).Bold().Secondary().Margin(0, 2, 0, 0).Leading());
-            _body.Children.Add(HazeRow());
-            _body.Children.Add(UI.Divider());
-        }
-        _body.Children.Add(NightSettings(arc));
+        if (arc.Uplighters > 0 && arc.UncleJoe is not null) _body.Children.Add(UncleJoeRow());
+        _body.Children.Add(UI.Divider());
+        // setup: open until the night starts, folded after
+        _body.Children.Add(Fold(L("Night"), "calendar", Night.NightSummary, _ => false,
+            NightOpen(arc), () => _nightOpen = !NightOpen(Arc ?? arc),
+            () => [NightSettings(arc)]));
     }
+
+    bool NightOpen(ArcStatus arc) => _nightOpen ?? arc.StandingBy;
+
+    // MARK: a part of the card folded to one line (its title and what it is set to); an accessory (Push) stays
+    // reachable folded
+
+    UIElement Fold(string title, string symbol, Func<ArcStatus, string> summary, Func<ArcStatus, bool> accent,
+                   bool open, Action toggle, Func<UIElement[]> content, FrameworkElement? accessory = null)
+    {
+        var icon = UI.Icon(symbol).Frame(width: 18);
+        var line = UI.Text("", Font.Caption).Lines(1);
+        line.TextTrimming = TextTrimming.CharacterEllipsis;
+        line.Visible(!open);
+        var chevron = UI.Icon("chevron.down", Theme.Size(Font.Caption)).Secondary();
+        chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        chevron.RenderTransform = new RotateTransform { Angle = open ? 180 : 0 };
+        var b = new Button
+        {
+            Content = UI.HStack(8, icon, UI.Text(title, Font.Callout).Bold(), line.Grow(), chevron),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        }.Borderless();
+        b.Padding = new Thickness(0);
+        b.Click += (_, _) => { toggle(); Refresh(); };
+        _updates.Add(a =>
+        {
+            var on = accent(a);
+            icon.Foreground(on ? Tint.Brush(Tint.Accent) : Theme.Brush("TextFillColorSecondaryBrush"));
+            line.Text = summary(a);
+            line.Foreground(on ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush"));
+        });
+        var stack = UI.VStack(8, accessory is null ? b : UI.HStack(8, b.Grow(), accessory));
+        if (open) foreach (var c in content()) stack.Children.Add(c);
+        return stack;
+    }
+
+    /// The haze push from the fold's header, at what is set under Haze (the same settings HazeRow keeps).
+    void PushHaze()
+    {
+        var (level, seconds, every) = HazeSettings();
+        Send(ArcMessage.Haze(level / 100, seconds, every));
+    }
+
+    static (double Level, int Seconds, int Every) HazeSettings() => (
+        Defaults.Standard.Contains("hazePushLevel") ? Defaults.Standard.Double("hazePushLevel") : 50,
+        Defaults.Standard.Contains("hazePushSeconds") ? Defaults.Standard.Integer("hazePushSeconds") : 30,
+        Defaults.Standard.Contains("hazePushEvery") ? Defaults.Standard.Integer("hazePushEvery") : 30);
 
     // MARK: a knob
 
@@ -320,16 +378,11 @@ public sealed class NightCard(AppModel model)
 
     UIElement PrefsRows(IReadOnlyList<ShowPref> prefs)
     {
-        var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 5, Height = 5, Fill = Theme.Brush("AccentFillColorDefaultBrush") };
+        // (the fold above carries the title; Back to Auto stands at the right while a preference is changed)
         var back = UI.Link(L("Back to Auto"), () => Send(ArcMessage.Prefs((Arc?.Prefs ?? prefs).ToDictionary(p => p.Name, p => p.Default))));
-        var header = UI.HStack(6, UI.Text(L("PREFERENCES"), Font.Caption2).Bold().Secondary(), dot, UI.Spacer(), back).Margin(0, 2, 0, 0);
+        var header = UI.HStack(6, UI.Spacer(), back);
         var stack = UI.VStack(6, header);
-        _updates.Add(a =>
-        {
-            var changed = (a.Prefs ?? []).Any(p => !p.IsDefault);
-            dot.Visible(changed);
-            back.Visible(changed);
-        });
+        _updates.Add(a => header.Visible((a.Prefs ?? []).Any(p => !p.IsDefault)));
         foreach (var pref in prefs)
         {
             var name = pref.Name;
@@ -408,18 +461,15 @@ public sealed class NightCard(AppModel model)
     }
 
     // MARK: the haze push: the hazers at a level for a while (to fill the room), then the room kept that hazy
-    // with bursts at that level until given back (Auto)
+    // with bursts at that level until given back (Auto). Push itself is on the Haze line, reachable folded.
 
     UIElement HazeRow()
     {
-        var level = Defaults.Standard.Contains("hazePushLevel") ? Defaults.Standard.Double("hazePushLevel") : 50;
-        var seconds = Defaults.Standard.Contains("hazePushSeconds") ? Defaults.Standard.Integer("hazePushSeconds") : 30;
-        var every = Defaults.Standard.Contains("hazePushEvery") ? Defaults.Standard.Integer("hazePushEvery") : 30;
+        var (level, seconds, every) = HazeSettings();
         var pct = UI.Text($"{Num.Round(level)} %", Font.Caption).Secondary().Frame(width: 40);
         pct.TextAlignment = TextAlignment.Right;
         var slider = UI.Slider(level, 5, 100, v =>
         {
-            level = v;
             pct.Text = $"{Num.Round(v)} %";
             Defaults.Standard.Set("hazePushLevel", v);
         }, step: 5);
@@ -430,7 +480,6 @@ public sealed class NightCard(AppModel model)
             pct).Tooltip(L("How hard the hazers run while you push: a level at which yours make haze"));
         var stepper = Form.Stepper(seconds, 5, 600, n => $"{n} s", n =>
         {
-            seconds = n;
             Defaults.Standard.Set("hazePushSeconds", n);
         }, step: 5);
         var time = UI.HStack(8,
@@ -439,23 +488,18 @@ public sealed class NightCard(AppModel model)
             stepper.Grow()).Tooltip(L("How long the push runs: long enough to fill the room"));
         var everyStepper = Form.Stepper(every, 10, 600, n => $"{n} s", n =>
         {
-            every = n;
             Defaults.Standard.Set("hazePushEvery", n);
         }, step: 5);
-        var push = UI.Button(L("Push"), () => Send(ArcMessage.Haze(level / 100, seconds, every))).Small()
-            .Tooltip(L("Run the hazers at this output this long, then keep the room that hazy"));
         var again = UI.HStack(8,
             UI.Icon("repeat").Secondary().Frame(width: 18),
             UI.Text(L("Then every"), Font.Callout).Frame(width: 110),
-            everyStepper.Grow(),
-            push).Tooltip(L("How often a short burst at this output tops the haze up: shorter when the room loses it fast"));
+            everyStepper.Grow()).Tooltip(L("How often a short burst at this output tops the haze up: shorter when the room loses it fast"));
         var status = UI.Text("", Font.Caption);
         var auto = UI.Button(L("Auto"), () => Send(ArcMessage.HazeAuto())).Borderless().Font(Font.Caption);
         _updates.Add(a =>
         {
             status.Text = Night.HazeStatus(a);
             status.Foreground(a.Haze is null ? Theme.Brush("TextFillColorSecondaryBrush") : Tint.Brush(Tint.Orange));
-            push.Content = a.Haze is null ? L("Push") : L("Push Again");
             auto.IsEnabled = a.Haze is not null;
             auto.Tooltip(a.Haze is null ? L("The show hazes by itself") : L("Give the haze back to the show"));
         });
@@ -584,6 +628,7 @@ public sealed class NightCard(AppModel model)
             plus.IsEnabled = Night.CanLengthen(a);
             on.IsChecked = a.On;
             allAuto.Visible(a.Manual.Count > 0);
+            newNight.Visible(!a.StandingBy);   // (Start Night stands by the stage, up top)
             newNight.Content = Night.NightButton(a);
             newNight.Tooltip(Night.NightButtonHelp(a));
         });

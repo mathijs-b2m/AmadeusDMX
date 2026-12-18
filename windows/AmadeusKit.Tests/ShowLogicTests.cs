@@ -162,6 +162,24 @@ public class ShowLogicTests
     }
 
     [Fact]
+    public void TheNightCardsFoldsSayWhatTheyAreSetTo()
+    {
+        var arc = Arc(ArcJson);
+        Assert.Equal("Club Night · 5:00", Night.NightSummary(arc));
+        Assert.Equal("Club Night · 5:00 · arc off", Night.NightSummary(Arc(ArcJson.Replace("\"on\": true", "\"on\": false"))));
+        Assert.Equal("the show hazes by itself", Night.HazeSummary(arc));
+        Assert.Equal("pushing 60 %, 12 s", Night.HazeSummary(Arc(ArcJson.Replace("\"hold\": 4}",
+            "\"hold\": 4, \"haze\": {\"level\": 0.6, \"seconds\": 30, \"mode\": \"push\", \"left\": 12.2}}"))));
+        Assert.Equal("holding at 40 %", Night.HazeSummary(Arc(ArcJson.Replace("\"hold\": 4}",
+            "\"hold\": 4, \"haze\": {\"level\": 0.4, \"seconds\": 30, \"every\": 20, \"mode\": \"hold\", \"left\": 0}}"))));
+        var prefs = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"prefs\": [{\"name\": \"movement\", \"steps\": [\"auto\", \"flowing\", \"beat\"], \"value\": \"auto\"}, "
+            + "{\"name\": \"sequencing\", \"steps\": [\"auto\", \"boost\"], \"value\": \"boost\"}]}"));
+        Assert.Equal("Auto · Boost", Night.PrefsSummary(prefs.Prefs!));
+        Assert.Equal("genre style", Night.ShowSummary(Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": false}"))));
+        Assert.Equal("Timecode show", Night.ShowSummary(Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": true}"))));
+    }
+
+    [Fact]
     public void TheIntensityLevelAsTheEngineSendsIt()
     {
         Assert.Null(Arc(ArcJson).Level);  // an engine without levels: no row

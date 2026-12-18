@@ -251,6 +251,30 @@ public static class Night
         return h.Mode == "push" ? L("Pushing at {0} %: {1} s left", pct, Num.Round(h.Left)) : L("Holding the haze: a burst at {0} % every {1} s", pct, Num.Round(h.Every ?? 0));
     }
 
+    // MARK: the night card's folds: one line each for what a folded part is set to
+
+    /// The Haze fold's line.
+    public static string HazeSummary(ArcStatus arc)
+    {
+        if (arc.Haze is not { } h) return L("the show hazes by itself");
+        var pct = Num.Round(h.Level * 100);
+        return h.Mode == "push" ? L("pushing {0} %, {1} s", pct, Num.Round(h.Left)) : L("holding at {0} %", pct);
+    }
+
+    /// The Preferences fold's line: the values, "Auto · Auto · Off".
+    public static string PrefsSummary(IReadOnlyList<ShowPref> prefs) => string.Join(" · ", prefs.Select(p => PrefStep(p.Value)));
+
+    /// The Show fold's line: the timecode show, the named show, or each track's genre style.
+    public static string ShowSummary(ArcStatus arc) =>
+        arc.Lightshow == true ? L("Timecode show") : arc.NamedShow?.Title ?? L("genre style");
+
+    /// The Night fold's line: the event and the length ("Club Night · 5:00"), and when the arc is off.
+    public static string NightSummary(ArcStatus arc)
+    {
+        var ev = arc.Events.FirstOrDefault(e => e.Count > 0 && e[0] == arc.Event) is { Count: > 0 } found ? found[^1] : arc.Event;
+        return arc.On ? $"{ev} · {Hm(arc.Length)}" : L("{0} · {1} · arc off", ev, Hm(arc.Length));
+    }
+
     /// A night is between half an hour and twelve hours, a quarter of an hour per click.
     public const double Step = 900, MinLength = 1800, MaxLength = 12 * 3600;
     public static bool CanShorten(ArcStatus arc) => arc.Length > MinLength;

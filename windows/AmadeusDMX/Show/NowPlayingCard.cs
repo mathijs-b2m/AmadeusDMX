@@ -81,7 +81,7 @@ public sealed class NowPlayingCard(AppModel model)
                 UI.Text(h.Title, Font.Headline).Lines(1),
                 GenreChip.Build(h.Genre, h.GenreSource, h.Style)),
             metrics.Leading(),
-            d is null ? null : IntensityPips.Build(d.Intensity).Leading(),
+            d is null ? null : MomentLine.Build(model, d, i, h.Plan.Count),
             _pads.Build(),  // a timecode show playing live: the feel dial and the expressive pads
             state.Kind == ShowStateKind.Playing ? TimecodeSwitch() : null,  // a track on its own (a live show: the night card)
             state.Kind == ShowStateKind.Playing && model.TimecodeNote is { } note  // writing it (step by step), or where it came from
@@ -127,6 +127,27 @@ public static class Metric
         if (color is not null) v.Foreground = color;
         if (bind is not null && feed is not null) v.Bind(feed, nameof(LiveFeed.Time), bind);
         return UI.VStack(1, v, UI.Text(label, Font.Caption).Secondary().Leading());
+    }
+}
+
+/// The moment the director is lighting (it used to head the inspector): intensity, palette, which phrase, and Why,
+/// which opens the director's reasoning for it.
+public static class MomentLine
+{
+    public static FrameworkElement Build(AppModel model, Decision decision, int phrase, int phrases)
+    {
+        var swatches = UI.HStack(3, [.. Palettes.Colors(decision.Palette).Select(c => (UIElement)new Border
+        {
+            Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = Tint.Brush(Tint.From(c)),
+        })]).Tooltip(L("Palette: {0}", Capitalized(decision.Palette)));
+        var why = UI.Button("", () => model.ShowInspector = !model.ShowInspector).Borderless().Font(Font.Caption)
+            .Bind(model, nameof(AppModel.ShowInspector), b =>
+            {
+                b.Content = model.ShowInspector ? L("Why ‹") : L("Why ›");
+                b.Tooltip(model.ShowInspector ? L("Close the director's reasoning") : L("What the director decided for this phrase, and how sure it was"));
+            });
+        var count = UI.Text(L("phrase {0}/{1}", phrase + 1, phrases), Font.Caption2).Secondary();
+        return UI.HStack(10, IntensityPips.Build(decision.Intensity), swatches, count, UI.Spacer(4), why);
     }
 }
 

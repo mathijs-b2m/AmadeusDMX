@@ -233,7 +233,9 @@ public sealed class AppModel : Observable
     public ShowMode? PendingMode { get => _pendingMode; set => Set(ref _pendingMode, value); }
     bool _runningWithDMX;
     string? _remoteCode;
-    bool _showInspector = true;
+    /// The director's reasoning (phrase by phrase): opened from the track card's Why, closed by default: the moment
+    /// itself (section, palette, intensity) is on the track card.
+    bool _showInspector = false;
     public bool ShowInspector { get => _showInspector; set => Set(ref _showInspector, value); }
     bool _cleanStage;
     /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
