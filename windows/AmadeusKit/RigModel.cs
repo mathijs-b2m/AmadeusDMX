@@ -639,7 +639,7 @@ public sealed class RigDocument
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
     public static readonly string[] RigKeys = ["stage", "trusses", "zones", "screen"];
     public static readonly string[] PlacementKeys = ["x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side",
-                                                     "mount_roll_deg", "reverse", "width", "group", "bar_aim"];
+                                                     "mount_roll_deg", "reverse", "width", "group", "bar_aim", "dj_spot"];
     public const string UnplacedKey = "_unplaced";
 
     /// Swift's `(v * k).rounded() / k` (halves away from zero).
@@ -790,6 +790,15 @@ public sealed class RigDocument
     {
         var a = aim ?? "";
         foreach (var id in BarRow(ids)) UpdateRaw(id, o => Put(o, "bar_aim", a.Length == 0 ? null : JSONValue.Of(a)));
+    }
+
+    /// A light that lights the DJ (amadeus/engine/djspot.py): in no look, aimed at the DJ, its level worked out.
+    public bool DjSpot(string id) => RawFixture(id).GetValueOrDefault("dj_spot")?.Bool == true;
+
+    /// These light the DJ, or play in the show again.
+    public void SetDjSpot(IEnumerable<string> ids, bool on)
+    {
+        foreach (var id in ids) UpdateRaw(id, o => Put(o, "dj_spot", on ? JSONValue.True : null));
     }
 
     public IReadOnlyDictionary<string, JSONValue> RawFixture(string id) =>

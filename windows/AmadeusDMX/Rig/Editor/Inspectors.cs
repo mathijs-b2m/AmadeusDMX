@@ -312,7 +312,9 @@ public sealed class MultiFixtureInspector(RigEditorModel editor, IRigEditorHost 
                 EditorUI.Segmented(editor, ["front", "left", "right", "back", "top"], () => Shared("front"),
                     FixtureInspector.SideName, v => editor.SetSide(ids, v))));
         }
-        var heads = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.IsMoving == true).Select(f => f.Id).ToList();
+        var lights = fixtures.Where(f => !f.Waiting && DjSpotSection.Can(editor.Definition(f.Key))).Select(f => f.Id).ToList();
+        if (lights.Count > 0) s.Children.Add(DjSpotSection.Build(editor, lights));
+        var heads = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.IsMoving == true && !editor.Doc.DjSpot(f.Id)).Select(f => f.Id).ToList();
         if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, heads));
         var bars = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.Kind == "moving_bar").Select(f => f.Id).ToList();
         if (bars.Count > 0) s.Children.Add(BarRowSection.Build(editor, bars));
@@ -380,6 +382,32 @@ public static class HeadGroupSection
         Follow();
         return EditorUI.Section(L("Head Group"), [rows],
             L("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor."));
+    }
+}
+
+/// The selected lights as DJ spots (amadeus/engine/djspot.py): they light the DJ all night and play in no look. Kept
+/// on the rig: the same light lights the DJ in one venue and plays in the show in another.
+public static class DjSpotSection
+{
+    /// A light that can light the DJ: a head, a par, a bar, a blinder (not a laser, a strobe or smoke).
+    public static bool Can(FixtureDefinition? def) =>
+        def is not null && def.ElementKind is FixtureKind.Head or FixtureKind.Par or FixtureKind.Blinder;
+
+    public static FrameworkElement Build(RigEditorModel editor, IReadOnlyCollection<string> ids)
+    {
+        int On() => ids.Count(editor.Doc.DjSpot);
+        var toggle = UI.Toggle(ids.Count == 1 ? L("Lights the DJ") : L("Light the DJ"), On() == ids.Count, on => editor.SetDjSpot(ids, on))
+            .Tooltip(L("A DJ spot takes no part in the show: it lights the DJ all night, with just enough light"));
+        var some = UI.Text("", Font.Caption).Secondary();
+        var rows = UI.VStack(10, toggle, some).Bind(editor, [nameof(RigEditorModel.Version)], _ =>
+        {
+            var n = On();
+            toggle.SetOn(n == ids.Count);
+            some.Text = n > 0 && n < ids.Count ? L("{0} of the {1} light the DJ.", n, ids.Count) : "";
+            some.Visibility = some.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        });
+        return EditorUI.Section(L("DJ Spot"), [rows],
+            L("A DJ spot lights the DJ all night, through blackouts, strobes and between tracks, in a soft warm white. Amadeus works out how much light it gives from how strong it is, how far it is from the DJ and how bright the stage is around them. A moving head aims at the DJ and zooms to frame them."));
     }
 }
 
@@ -716,7 +744,8 @@ public sealed class FixtureInspector(AppModel model, RigEditorModel editor, IRig
             orientation.Add(UI.Text(L("Moving fixtures aim themselves; the rotation tells the engine where their front is."), Font.Caption).Secondary().Wrap());
         }
         s.Children.Add(EditorUI.Section(L("Orientation"), orientation));
-        if (def?.IsMoving == true && !fixture.Waiting) s.Children.Add(HeadGroupSection.Build(editor, [id]));
+        if (!fixture.Waiting && DjSpotSection.Can(def)) s.Children.Add(DjSpotSection.Build(editor, [id]));
+        if (def?.IsMoving == true && !fixture.Waiting && !editor.Doc.DjSpot(id)) s.Children.Add(HeadGroupSection.Build(editor, [id]));
         if (def?.Kind == "moving_bar" && !fixture.Waiting) s.Children.Add(BarRowSection.Build(editor, [id]));
 
         s.Children.Add(EditorUI.Section(null, [

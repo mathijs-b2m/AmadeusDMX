@@ -44,7 +44,7 @@ KEPT_KEYS = (
 # a fixture's fields that say where it is on a rig (everything else is the gear: model, patch, calibration)
 PLACEMENT_KEYS = (
     "x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side", "mount_roll_deg",
-    "reverse", "width", "group", "bar_aim",
+    "reverse", "width", "group", "bar_aim", "dj_spot",
 )  # fmt: skip
 UNPLACED = "_unplaced"  # a fixture not mounted on this rig yet: the waiting spot it was given
 LOADED = "_loaded"  # on a combined dict a client read (get_rig): when, in ns; saving it back says how old it is

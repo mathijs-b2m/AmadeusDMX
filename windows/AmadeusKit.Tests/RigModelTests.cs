@@ -63,6 +63,19 @@ public class RigModelTests
     }
 
     [Fact]
+    public void ADjSpotIsSavedOnTheRigAndCanPlayInTheShowAgain()
+    {
+        var d = Document();
+        Assert.False(d.DjSpot("a"));
+        d.SetDjSpot(["a"], true);
+        var saved = new RigDocument("r", "s", d.Json());
+        Assert.True(saved.DjSpot("a") && !saved.DjSpot("b"));
+        Assert.Contains("dj_spot", RigDocument.PlacementKeys);  // (on the rig, not in the set)
+        saved.SetDjSpot(["a"], false);
+        Assert.False(Fixture(saved.Json(), "a").ContainsKey("dj_spot"));
+    }
+
+    [Fact]
     public void HeadsGroupedByHandAreSavedAndCanGoBackToAutomatic()
     {
         var d = Document();

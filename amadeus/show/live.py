@@ -23,6 +23,7 @@ from amadeus import aikey, paths
 from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
 from amadeus.engine.ambience import NAME as AMBIENCE
+from amadeus.engine.djspot import DjSpots
 from amadeus.engine.realism import Realism
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import group_settings
@@ -292,6 +293,7 @@ async def run(
     feed = feedlib.Feed(rig, real, period)
     mixer, bands = Mixer(rig), Bands()
     arc = ShowArc(rig)  # the night: its stages and the operator's knobs
+    dj_spots = DjSpots(rig)  # the lights on the DJ (engine/djspot.py)
     pad_taps = PadTaps(shows)  # the expressive pads: taps that train the song's show (show/padlive.py)
     looks = LookLog(listener=shows.repertoire.played)  # every phrase played, written down; the repertoire counts
 
@@ -503,6 +505,7 @@ async def run(
                 arc.joe(states)  # Uncle Joe: the uplighting stays lit, whatever plays (or nothing)
                 if engine is not None:
                     engine._caps(states)  # (again: nothing the night adds may lift a group past its ceiling)
+                dj_spots.light(states, wall)  # the DJ lit, whatever played or the night added (engine/djspot.py)
 
                 if sender:
                     unis: dict[int, bytearray] = {}

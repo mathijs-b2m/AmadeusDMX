@@ -287,7 +287,11 @@ private struct MultiFixtureInspector: View {
                 .pickerStyle(.segmented)
             }
         }
-        let heads = fixtures.filter { !$0.waiting && editor.definition($0.key)?.isMoving == true }
+        let lights = fixtures.filter { !$0.waiting && DjSpotSection.can(editor.definition($0.key)) }
+        if !lights.isEmpty {
+            DjSpotSection(editor: editor, ids: Set(lights.map(\.id)))
+        }
+        let heads = fixtures.filter { !$0.waiting && editor.definition($0.key)?.isMoving == true && !editor.doc.djSpot($0.id) }
         if !heads.isEmpty {
             HeadGroupSection(editor: editor, ids: Set(heads.map(\.id)))
         }
@@ -371,6 +375,39 @@ struct HeadGroupSection: View {
             Text("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each "
                  + "other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. "
                  + "Type a name to group heads that don't stand in a line, such as a scattered floor.")
+        }
+    }
+}
+
+/// The selected lights as DJ spots (amadeus/engine/djspot.py): they light the DJ all night and play in no look. Kept
+/// on the rig: the same light lights the DJ in one venue and plays in the show in another.
+struct DjSpotSection: View {
+    let editor: RigEditorModel
+    let ids: Set<String>
+
+    /// A light that can light the DJ: a head, a par, a bar, a blinder (not a laser, a strobe or smoke).
+    static func can(_ def: FixtureDefinition?) -> Bool {
+        guard let def else { return false }
+        return [.head, .par, .blinder].contains(def.elementKind)
+    }
+
+    var body: some View {
+        let on = ids.filter { editor.doc.djSpot($0) }
+        SwiftUI.Section {
+            Toggle(isOn: Binding(get: { !on.isEmpty && on.count == ids.count },
+                                 set: { editor.setDjSpot(ids, $0) })) {
+                Text(ids.count == 1 ? "Lights the DJ" : "Light the DJ")
+            }
+            .help("A DJ spot takes no part in the show: it lights the DJ all night, with just enough light")
+            if !on.isEmpty && on.count < ids.count {
+                Text("\(on.count) of the \(ids.count) light the DJ.").font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("DJ Spot")
+        } footer: {
+            Text("A DJ spot lights the DJ all night, through blackouts, strobes and between tracks, in a soft warm white. "
+                 + "Amadeus works out how much light it gives from how strong it is, how far it is from the DJ and how "
+                 + "bright the stage is around them. A moving head aims at the DJ and zooms to frame them.")
         }
     }
 }
@@ -713,7 +750,10 @@ struct FixtureInspector: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        if def?.isMoving == true && !fixture.waiting {
+        if !fixture.waiting && DjSpotSection.can(def) {
+            DjSpotSection(editor: editor, ids: [fixture.id])
+        }
+        if def?.isMoving == true && !fixture.waiting && !editor.doc.djSpot(fixture.id) {
             HeadGroupSection(editor: editor, ids: [fixture.id])
         }
         if def?.kind == "moving_bar" && !fixture.waiting {

@@ -559,7 +559,7 @@ public struct RigDocument: Equatable {
     /// (amadeus/rig/store.py: RIG_KEYS, PLACEMENT_KEYS).
     public static let rigKeys = ["stage", "trusses", "zones", "screen"]
     public static let placementKeys = ["x", "y_m", "z_m", "mount", "rot_deg", "aim", "truss", "truss_pos_m", "truss_lift", "truss_side",
-                                       "mount_roll_deg", "reverse", "width", "group", "bar_aim"]
+                                       "mount_roll_deg", "reverse", "width", "group", "bar_aim", "dj_spot"]
     public static let unplacedKey = "_unplaced"
 
     /// The set placed on the rig (amadeus/rig/store.py compose).
@@ -676,6 +676,14 @@ public struct RigDocument: Equatable {
     public mutating func setBarAim(_ ids: Set<String>, _ aim: String?) {
         let aim = aim ?? ""
         for id in barRow(ids) { updateRaw(id) { o in o["bar_aim"] = aim.isEmpty ? nil : .string(aim) } }
+    }
+
+    /// A light that lights the DJ (amadeus/engine/djspot.py): in no look, aimed at the DJ, its level worked out.
+    public func djSpot(_ id: String) -> Bool { if case .bool(true) = rawFixture(id)["dj_spot"] { true } else { false } }
+
+    /// These light the DJ, or play in the show again.
+    public mutating func setDjSpot(_ ids: Set<String>, _ on: Bool) {
+        for id in ids { updateRaw(id) { o in o["dj_spot"] = on ? .bool(true) : nil } }
     }
 
     public func rawFixture(_ id: String) -> [String: JSONValue] {

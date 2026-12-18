@@ -690,6 +690,10 @@ public sealed class RigEditorModel : Observable, IStageEditing
         if (f.Truss is { } tid && d.Trusses.FirstOrDefault(t => t.Id == tid) is { } t) Place(f, t, f.TrussPos ?? 0, d.Width);
     });
 
+    /// These fixtures light the DJ (DJ spots), or play in the show again.
+    public void SetDjSpot(IEnumerable<string> ids, bool on) =>
+        Change(on ? L("Make DJ Spot") : L("Stop Lighting the DJ"), d => d.SetDjSpot(ids, on));
+
     /// Where the row of these tilting bars points (null or blank: by where it stands).
     public void SetBarAim(IEnumerable<string> ids, string? aim) =>
         Change(L("Change Where the Row Points"), d => d.SetBarAim(ids, aim));
