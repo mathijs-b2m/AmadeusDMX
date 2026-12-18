@@ -169,7 +169,9 @@ final class AppModel {
     var pendingMode: ShowMode?
     @ObservationIgnored private var runningWithDMX = false
     @ObservationIgnored private var remoteCode: String?
-    var showInspector = true
+    /// The director's reasoning (phrase by phrase): opened from the track card's Why, closed by default:
+    /// the moment itself (section, palette, intensity) is on the track card.
+    var showInspector = false
     /// Clean Stage (for screen recordings): the stage alone in the window, no sidebar, toolbar, cards or inspector,
     /// Show Cam filming. View ▸ Clean Stage (⌃⌘C) or Escape to leave it.
     var cleanStage = false

@@ -60,7 +60,7 @@ struct NowPlayingCard: View {
                                    label: "→ \(next.section)")
                         }
                     }
-                    if let d { IntensityPips(level: d.intensity) }
+                    if let d { MomentLine(decision: d, phrase: i, phrases: h.plan.count) }
                     PadsCard()  // a timecode show playing live: the feel dial and the expressive pads
                     if state == .playing {  // a track on its own: the timecode show here (a live show: the night card)
                         Toggle(isOn: Binding(get: { model.playingAs == .timecode },
@@ -120,6 +120,32 @@ struct Metric: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(color ?? .primary)
             Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The moment the director is lighting (it used to head the inspector): intensity, palette, which phrase, and Why,
+/// which opens the director's reasoning for it.
+struct MomentLine: View {
+    @Environment(AppModel.self) private var model
+    var decision: Decision
+    var phrase: Int
+    var phrases: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IntensityPips(level: decision.intensity)
+            HStack(spacing: 3) {
+                ForEach(Array(Palettes.colors(decision.palette).enumerated()), id: \.offset) { _, c in
+                    RoundedRectangle(cornerRadius: 2).fill(Color(simd: c)).frame(width: 9, height: 9)
+                }
+            }
+            .help("Palette: \(decision.palette.capitalized)")
+            Text("phrase \(phrase + 1)/\(phrases)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button(model.showInspector ? "Why ‹" : "Why ›") { model.showInspector.toggle() }
+                .buttonStyle(.borderless).font(.caption)
+                .help(model.showInspector ? "Close the director's reasoning" : "What the director decided for this phrase, and how sure it was")
         }
     }
 }

@@ -9,6 +9,14 @@ struct NightCard: View {
     var arc: ArcStatus
     @AppStorage("nightCardOpen") private var open = false
     @AppStorage("nightCardKnobsOpen") private var knobsOpen = false
+    @AppStorage("nightCardPrefsOpen") private var prefsOpen = false
+    @AppStorage("nightCardShowOpen") private var showOpen = false
+    @AppStorage("nightCardHazeOpen") private var hazeOpen = false
+    /// The night's setup: nil follows the night (open until it starts, folded after); a click decides it.
+    @State private var nightOpen: Bool?
+    @AppStorage("hazePushLevel") private var hazeLevel = 50.0
+    @AppStorage("hazePushSeconds") private var hazeSeconds = 30.0
+    @AppStorage("hazePushEvery") private var hazeEvery = 30.0
     /// Said for a few seconds when the night starts (the stage it went to) and when the music moves the night on.
     @State private var notice: String?
 
@@ -33,6 +41,11 @@ struct NightCard: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .animation(.snappy(duration: 0.2), value: open)
         .animation(.snappy(duration: 0.2), value: knobsOpen)
+        .animation(.snappy(duration: 0.2), value: prefsOpen)
+        .animation(.snappy(duration: 0.2), value: showOpen)
+        .animation(.snappy(duration: 0.2), value: hazeOpen)
+        .animation(.snappy(duration: 0.2), value: nightOpen)
+        .onChange(of: arc.standingBy) { nightOpen = nil }   // started or ended: the setup follows the night again
         .animation(.snappy(duration: 0.2), value: notice)
         .onChange(of: arc.standingBy) { was, now in
             // the night started (here or from another screen): say where it went
@@ -62,19 +75,36 @@ struct NightCard: View {
             }
             if let replan = arc.replan { ReplanLine(replan: replan) }
             if open {
-                if let prefs = arc.prefs, !prefs.isEmpty {
-                    PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
-                }
-                Divider()
-                if arc.lightshow != nil {
-                    TimecodeRow(on: arc.lightshow ?? false, send: send)
-                    if let shows = arc.namedShows, !shows.isEmpty {
-                        NamedShowRow(arc: arc, shows: shows, send: send)
+                // live: what is touched during the night
+                if (arc.hazers ?? 0) > 0 {
+                    Fold(title: "Haze", symbol: "cloud.fog", summary: hazeSummary, accent: arc.haze != nil, open: $hazeOpen) {
+                        Button(arc.haze == nil ? "Push" : "Push Again") { pushHaze() }
+                            .controlSize(.small)
+                            .help("Run the hazers at the output set under Haze, then keep the room that hazy")
+                    } content: {
+                        HazeRow(haze: arc.haze, send: send)
                     }
-                    Divider()
+                }
+                if arc.on { HeatRow(arc: arc) }
+                Divider()
+                // taste: set once, folded to one line each
+                if let prefs = arc.prefs, !prefs.isEmpty {
+                    Fold(title: "Preferences", symbol: "slider.horizontal.below.rectangle",
+                         summary: prefs.map { $0.value.capitalized }.joined(separator: " · "),
+                         accent: prefs.contains { !$0.isDefault }, open: $prefsOpen) {
+                        PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
+                    }
+                }
+                if arc.lightshow != nil {
+                    Fold(title: "Show", symbol: "star.circle", summary: showSummary,
+                         accent: arc.lightshow == true || arc.namedShow != nil, open: $showOpen) {
+                        TimecodeRow(on: arc.lightshow ?? false, send: send)
+                        if let shows = arc.namedShows, !shows.isEmpty {
+                            NamedShowRow(arc: arc, shows: shows, send: send)
+                        }
+                    }
                 }
                 if arc.on {
-                    HeatRow(arc: arc)
                     KnobsHeader(arc: arc, open: $knobsOpen)
                     if knobsOpen {
                         ForEach(Knob.sections, id: \.title) { sec in
@@ -83,19 +113,16 @@ struct NightCard: View {
                             ForEach(sec.knobs) { k in KnobRow(knob: k, arc: arc, send: send) }
                         }
                     }
-                    Divider()
                 }
                 if (arc.uplighters ?? 0) > 0, let joe = arc.uncleJoe {
-                    Text("UPLIGHTING").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
                     UncleJoeRow(on: joe, send: send)
-                    Divider()
                 }
-                if (arc.hazers ?? 0) > 0 {
-                    Text("HAZE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
-                    HazeRow(haze: arc.haze, send: send)
-                    Divider()
+                Divider()
+                // setup: open until the night starts, folded after
+                Fold(title: "Night", symbol: "calendar", summary: nightSummary, accent: false,
+                     open: Binding(get: { nightOpen ?? arc.standingBy }, set: { nightOpen = $0 })) {
+                    NightSettings(arc: arc, send: send)
                 }
-                NightSettings(arc: arc, send: send)
             }
         }
     }
@@ -143,6 +170,26 @@ struct NightCard: View {
         }
         .buttonStyle(.plain)
         .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length")
+    }
+
+    private var hazeSummary: String {
+        guard let h = arc.haze else { return "the show hazes by itself" }
+        let pct = "\(Int((h.level * 100).rounded())) %"
+        return h.mode == "push" ? "pushing \(pct), \(Int(h.left.rounded())) s" : "holding at \(pct)"
+    }
+
+    private var showSummary: String {
+        if arc.lightshow == true { return "Timecode show" }
+        return arc.namedShow.map(\.title) ?? "genre style"
+    }
+
+    private var nightSummary: String {
+        let event = arc.events.first { $0.first == arc.event }?.last ?? arc.event
+        return "\(event) · \(hm(arc.length))\(arc.on ? "" : " · arc off")"
+    }
+
+    private func pushHaze() {
+        send(["haze": ["level": hazeLevel / 100, "seconds": hazeSeconds, "every": hazeEvery]])
     }
 
     private var clockText: String {
@@ -400,10 +447,8 @@ private struct PrefsRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("PREFERENCES").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                if prefs.contains(where: { !$0.isDefault }) {
-                    Circle().fill(Color.accentColor).frame(width: 5, height: 5)
+            if prefs.contains(where: { !$0.isDefault }) {
+                HStack {
                     Spacer()
                     Button("Back to Auto") {
                         send(["prefs": Dictionary(uniqueKeysWithValues: prefs.map { ($0.name, $0.steps.first ?? "auto") })])
@@ -411,7 +456,6 @@ private struct PrefsRows: View {
                     .buttonStyle(.link).font(.caption)
                 }
             }
-            .padding(.top, 2)
             ForEach(prefs) { p in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
@@ -489,7 +533,7 @@ private struct NamedShowRow: View {
 }
 
 /// The haze push: the hazers at a level for a while (to fill the room), then the room kept that hazy with
-/// bursts at that level until given back (Auto).
+/// bursts at that level until given back (Auto). Push itself is on the Haze line, reachable folded.
 private struct HazeRow: View {
     var haze: HazePush?
     var send: ([String: Any]) -> Void
@@ -523,12 +567,6 @@ private struct HazeRow: View {
                     Text("\(Int(every)) s").font(.callout.monospacedDigit())
                 }
                 .controlSize(.small)
-                Spacer()
-                Button(haze == nil ? "Push" : "Push Again") {
-                    send(["haze": ["level": level / 100, "seconds": seconds, "every": every]])
-                }
-                .controlSize(.small)
-                .help("Run the hazers at this output this long, then keep the room that hazy")
             }
             .help("How often a short burst at this output tops the haze up: shorter when the room loses it fast")
             HStack {
@@ -594,6 +632,49 @@ private struct StageRow: View {
                     .padding(.leading, 26)
             }
         }
+    }
+}
+
+/// A part of the card folded to one line (its title and what it is set to); an accessory (Push) stays reachable.
+private struct Fold<Accessory: View, Content: View>: View {
+    var title: String
+    var symbol: String
+    var summary: String
+    var accent: Bool
+    @Binding var open: Bool
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button { open.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: symbol).frame(width: 18).foregroundStyle(accent ? Color.accentColor : Color.secondary)
+                        Text(title).font(.callout.weight(.semibold))
+                        if !open {
+                            Text(summary).font(.caption).foregroundStyle(accent ? Color.orange : Color.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.down").font(.caption).rotationEffect(.degrees(open ? 180 : 0))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                accessory
+            }
+            if open { content }
+        }
+    }
+}
+
+extension Fold where Accessory == EmptyView {
+    init(title: String, symbol: String, summary: String, accent: Bool, open: Binding<Bool>,
+         @ViewBuilder content: () -> Content) {
+        self.init(title: title, symbol: symbol, summary: summary, accent: accent, open: open,
+                  accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -668,10 +749,7 @@ private struct NightSettings: View {
                 if !arc.manual.isEmpty {
                     Button("All Auto") { send(["auto": "all"]) }.controlSize(.small)
                 }
-                if arc.standingBy {
-                    Button("Start Night") { send(["start": true]) }.controlSize(.small)
-                        .help("Start the night: the show goes to its first stage and the clock starts. From there the music decides the stage")
-                } else {
+                if !arc.standingBy {   // (Start Night stands by the stage, up top)
                     Button(arc.running == true ? "End Night" : "New Night") { send(["reset": true]) }.controlSize(.small)
                         .help(arc.running == true ? "End the night: the clock stops and the show stays in one stage until you start a night again"
                               : "Start again: the clock waits for the music, the night begins with the warm-up")
