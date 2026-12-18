@@ -146,8 +146,8 @@ public static class AppCommands
             view.Items.Add(Command(s.Title(), () => model.Section = s, VirtualKey.Number0 + n++));
         view.Items.Add(Command(L("Edit Rig Layout"), model.EditLayout, VirtualKey.E));
         view.Items.Add(new MenuFlyoutSeparator());
-        view.Items.Add(Command(L("Hide Director"), () => model.ShowInspector = !model.ShowInspector, VirtualKey.I, Ctrl | Alt)
-            .Follow(model, [nameof(AppModel.ShowInspector)], i => i.Text = model.ShowInspector ? L("Hide Director") : L("Show Director")));
+        view.Items.Add(Command(L("Hide Night Panel"), () => model.ShowInspector = !model.ShowInspector, VirtualKey.I, Ctrl | Alt)
+            .Follow(model, [nameof(AppModel.ShowInspector)], i => i.Text = model.ShowInspector ? L("Hide Night Panel") : L("Show Night Panel")));
         // (its Ctrl+Shift+C is the window's own: the menu is hidden on a Clean Stage)
         var clean = Command(L("Clean Stage for Recording"), window.ToggleCleanStage);
         clean.KeyboardAcceleratorTextOverride = "Ctrl+Shift+C";

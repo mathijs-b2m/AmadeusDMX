@@ -495,6 +495,35 @@ public static class Director
 
     public static bool ShowsFeatured(Decision d) => d["featured"] != "–" && d["featured"].Length > 0;
 
+    /// The field is there and says something other than its resting value (a decision shown only when it applies).
+    public static bool Has(Decision d, string key, string besides) =>
+        d.Fields.GetValueOrDefault(key) is { } v && v.Text.Length > 0 && v.Text != besides;
+
+    /// The heads' clock as the night card's Movement says it.
+    public static string Clock(string v) => v switch
+    {
+        "flow" => L("glide"),
+        "flow_fast" => L("2× glide"),
+        "beat" => L("on the beat"),
+        _ => v.Replace('_', ' '),
+    };
+
+    /// The heads' pace when it isn't their own ("1.5×"); null at 1.
+    public static string? Pace(Decision d) =>
+        d.Fields.GetValueOrDefault("pace")?.Number is { } p && Math.Abs(p - 1) > 0.01 ? L("{0}×", Number(p, "0.#")) : null;
+
+    /// How much of a drop the phrase is ("82%"); null when it is hardly one.
+    public static string? Drop(Decision d) => d.DropScore > 0.05 ? Num.Pct(d.DropScore) : null;
+
+    /// The phrase's brightness level (the director's dimmer, 0..3); null when it leaves it (below 0 or not sent).
+    public static int? Brightness(Decision d) =>
+        d.Fields.GetValueOrDefault("brightness")?.Number is { } b && b >= 0 ? (int)b : null;
+
+    /// The rig has wall uplighters (its cells are a decision), or the director chose them anyway.
+    public static bool ShowsWallCells(Decision d, ArcStatus? arc) => (arc?.Uplighters ?? 0) > 0 || Has(d, "wall_cells", "auto");
+
+    public static bool Ambience(Decision d) => d.Fields.GetValueOrDefault("ambience")?.Bool == true;
+
     /// The phrase shown: the pinned one, else the one playing (always one of the plan's).
     public static int Shown(int? pinned, int playing, int count) => Math.Max(0, Math.Min(count - 1, pinned ?? playing));
 }

@@ -12,20 +12,22 @@ using Microsoft.UI.Xaml.Media;
 
 namespace AmadeusDMX;
 
-public sealed class NightCard(AppModel model)
+/// `docked`: in the show's side column (the Night tab): always open, as tall as the column, no glass of its own.
+public sealed class NightCard(AppModel model, bool docked = false)
 {
     bool _open = Defaults.Standard.Bool("nightCardOpen");
+    bool Open => docked || _open;
     bool _knobsOpen = Defaults.Standard.Bool("nightCardKnobsOpen");
     bool _prefsOpen = Defaults.Standard.Bool("nightCardPrefsOpen");
     bool _showOpen = Defaults.Standard.Bool("nightCardShowOpen");
     bool _hazeOpen = Defaults.Standard.Bool("nightCardHazeOpen");
     /// The night's setup: null follows the night (open until it starts, folded after); a click decides it.
     bool? _nightOpen;
-    Button? _header;
+    FrameworkElement? _header;
     string? _shape;
     readonly List<Action<ArcStatus>> _updates = [];
     readonly Stack _body = UI.VStack(10);
-    Border? _card;
+    FrameworkElement? _card;
     ScrollViewer? _scroll;
     double _room = double.PositiveInfinity;
     // said for a few seconds when the night starts: the stage it went to
@@ -53,25 +55,31 @@ public sealed class NightCard(AppModel model)
 
     public FrameworkElement Build()
     {
-        var header = new Button
+        var headerRow = UI.HStack(10,
+            _moon,
+            UI.VStack(1, UI.HStack(5, _title, _sparkles, _star, _joe, _fog, _hand).Leading(), _clock.Leading()),
+            UI.Spacer(8),
+            _countdown,
+            docked ? null : _chevron);
+        FrameworkElement header = headerRow;
+        if (!docked)  // docked, the card is always open: its header is no fold button
         {
-            Content = UI.HStack(10,
-                _moon,
-                UI.VStack(1, UI.HStack(5, _title, _sparkles, _star, _joe, _fog, _hand).Leading(), _clock.Leading()),
-                UI.Spacer(8),
-                _countdown,
-                _chevron),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        }.Borderless();
+            var button = new Button
+            {
+                Content = headerRow,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            }.Borderless();
+            button.Padding = new Thickness(0);
+            button.Click += (_, _) =>
+            {
+                _open = !_open;
+                Defaults.Standard.Set("nightCardOpen", _open);
+                Refresh();
+            };
+            header = button;
+        }
         _header = header;
-        header.Padding = new Thickness(0);
-        header.Click += (_, _) =>
-        {
-            _open = !_open;
-            Defaults.Standard.Set("nightCardOpen", _open);
-            Refresh();
-        };
         _chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         var noticeIcon = UI.Icon("play.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange);
         noticeIcon.VerticalAlignment = VerticalAlignment.Top;
@@ -81,6 +89,12 @@ public sealed class NightCard(AppModel model)
         // the header stays; what's under it scrolls when the page is shorter than the open card (a laptop screen):
         // the Show page says how tall the card may be (Room), the body gets what's left under the header
         _scroll = UI.Scroll(_body);
+        if (docked)  // the column's height: the body scrolls in what's under the header
+        {
+            _body.Padding = new Thickness(0, 0, 0, 14);
+            _card = UI.VStack(10, header, _notice, _scroll.Grow()).Padding(14, 0);
+            return _card.Bind(model.Feed, nameof(LiveFeed.Arc), _ => Refresh());
+        }
         header.SizeChanged += (_, _) => FitBody();
         _notice.SizeChanged += (_, _) => FitBody();
         _card = ShowUI.Glass(UI.VStack(10, header, _notice, _scroll));
@@ -96,7 +110,7 @@ public sealed class NightCard(AppModel model)
 
     void FitBody()
     {
-        if (_scroll is null || _header is null) return;
+        if (_scroll is null || _header is null || docked) return;
         // the glass's padding (14) and border (1) above and below, the header, the notice and the gaps (10)
         var used = 30 + _header.ActualHeight + 10 + (_notice is { Visibility: Visibility.Visible } n ? n.ActualHeight + 10 : 0);
         _scroll.MaxHeight = Math.Max(80, _room - used);
@@ -106,15 +120,18 @@ public sealed class NightCard(AppModel model)
     {
         if (Arc is not { } arc || _card is null) return;
         if (_wasStandingBy is { } before && before != arc.StandingBy) _nightOpen = null;   // started or ended: the setup follows the night again
-        var shape = $"{_open}|{_knobsOpen}|{_prefsOpen}|{_showOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        var shape = $"{Open}|{_knobsOpen}|{_prefsOpen}|{_showOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
             BuildBody(arc);
-            _card.Width = 340;
-            _header?.Tooltip(_open ? L("Close the night's card: the stage and the intensity stay")
-                : L("Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length"));
-            _chevron.RenderTransform = new RotateTransform { Angle = _open ? 180 : 0 };
+            if (!docked)
+            {
+                _card.Width = 340;
+                _header?.Tooltip(_open ? L("Close the night's card: the stage and the intensity stay")
+                    : L("Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length"));
+                _chevron.RenderTransform = new RotateTransform { Angle = _open ? 180 : 0 };
+            }
         }
         UpdateHeader(arc);
         foreach (var u in _updates) u(arc);
@@ -161,7 +178,7 @@ public sealed class NightCard(AppModel model)
         if (arc.Level is not null) _body.Children.Add(LevelRow(arc));
         _body.Children.Add(ReplanLine());
         _body.Visible(_body.Children.Count > 0);
-        if (!_open) return;
+        if (!Open) return;
         // live: what is touched during the night
         if (arc.Hazers > 0)
         {
@@ -348,7 +365,7 @@ public sealed class NightCard(AppModel model)
         var title = UI.Text(L("Intensity"), Font.Callout).Bold().Frame(width: 62);
         // one line, there in the closed card too; what the level does is said in the open card
         var row = UI.HStack(8, icon, title, picker.Grow());
-        status.Visible(_open);
+        status.Visible(Open);
         return UI.VStack(4, row, status.Wrap().Leading().Margin(26, 0, 0, 0)).Tooltip(Night.LevelHelp);
     }
 
@@ -520,7 +537,7 @@ public sealed class NightCard(AppModel model)
         hold.Click += (_, _) => Send(ArcMessage.Lock(hold.IsChecked == true));
         var start = UI.Button(L("Start Night"), () => Send(ArcMessage.Start()), "play.fill").Small().Prominent();
         var held = UI.Text("", Font.Caption);
-        held.Visible(_open);
+        held.Visible(Open);
         _updates.Add(a =>
         {
             picker.Select(stages.FirstOrDefault(s => s.Key == a.Stage));

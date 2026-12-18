@@ -45,6 +45,8 @@ public sealed class DirectorInspector(AppModel model)
         var d = h.Plan[i];
         var hasLasers = h.Fixtures.Any(f => f.Kind == FixtureKind.Laser);
         var hasGroups = d.Fields.ContainsKey("grouping") && h.Fixtures.Count(f => f.Kind == FixtureKind.Head) > 4;
+        var hasSmoke = h.Fixtures.Any(f => f.Kind == FixtureKind.Smoke);
+        var hasWallCells = Director.ShowsWallCells(d, model.Feed.Arc);
 
         var back = UI.IconButton("chevron.left", "", () => Pin(Math.Max(0, i - 1))).Borderless().Disabled(i == 0);
         var forward = UI.IconButton("chevron.right", "", () => Pin(Math.Min(h.Plan.Count - 1, i + 1))).Borderless().Disabled(i == h.Plan.Count - 1);
@@ -54,6 +56,8 @@ public sealed class DirectorInspector(AppModel model)
         title.Alignment = 0.5;
         var sections = new List<UIElement?>
         {
+            Director.Ambience(d) ? ShowUI.FormSection(null, UI.HStack(8, UI.Icon("moon.haze").Secondary(),
+                UI.Text(L("Ambience: slow light, only the atmosphere from the music"), Font.Callout).Secondary().Wrap().Grow())) : null,
             ShowUI.FormSection(null,
                 UI.HStack(back, title.Grow(), forward),
                 _pinned is null ? null : UI.Button(L("Follow the Show"), () => Pin(null)).Align(HorizontalAlignment.Stretch)),
@@ -70,6 +74,8 @@ public sealed class DirectorInspector(AppModel model)
                     {
                         Width = 12, Height = 12, CornerRadius = new CornerRadius(3), Background = Tint.Brush(Tint.From(c)),
                     })])),
+                Director.Brightness(d) is { } brightness ? ShowUI.Labeled(L("Brightness"), IntensityPips.Build(brightness, labelHidden: true)) : null,
+                Director.Drop(d) is { } drop ? ShowUI.Labeled(L("Drop"), drop) : null,
                 ShowUI.Labeled(L("Decided by"), Director.Source(d.Source))),
             ShowUI.FormSection(L("Pars"),
                 Row(L("Between hits"), d, "par_base"),
@@ -83,12 +89,17 @@ public sealed class DirectorInspector(AppModel model)
                 Row(L("Colour"), d, "head_color"),
                 Row(L("Beam"), d, "beam_fx"),
                 Row(L("Gobos"), d, "gobo_style"),
-                Row(L("Dynamics"), d, "dynamics")),
+                Row(L("Dynamics"), d, "dynamics"),
+                d.Fields.ContainsKey("move_clock") ? Row(L("Clock"), d, "move_clock", Director.Clock) : null,
+                Director.Pace(d) is { } pace ? ShowUI.Labeled(L("Pace"), pace) : null,
+                Director.Has(d, "head_trigger", "same") ? Row(L("Pulses on"), d, "head_trigger") : null),
         };
         if (hasGroups)
             sections.Add(ShowUI.FormSection(L("Groups"),
                 Row(L("Together"), d, "grouping"),
                 Director.ShowsFeatured(d) ? Row(L("Featured"), d, "featured") : null,
+                d["grouping"] == "split" ? Row(L("Others' path"), d, "movement2") : null,
+                d["grouping"] == "split" ? Row(L("Others' formation"), d, "formation2") : null,
                 Row(L("Layering"), d, "layer_split"),
                 Row(L("Base glow"), d, "base_glow")));
         if (hasLasers)
@@ -96,6 +107,14 @@ public sealed class DirectorInspector(AppModel model)
                 Row(L("Look"), d, "laser_look"),
                 d["laser_look"] != "off" ? Row(L("Movement"), d, "laser_move") : null,
                 d["laser_look"] != "off" ? Row(L("Colour"), d, "laser_color") : null));
+        var sequence = Director.Has(d, "sequence", "");
+        var special = Director.Has(d, "special", "off");
+        if (sequence || hasWallCells || hasSmoke || special)
+            sections.Add(ShowUI.FormSection(L("More"),
+                sequence ? Row(L("Sequencing"), d, "sequence") : null,
+                hasWallCells ? Row(L("Wall cells"), d, "wall_cells") : null,
+                hasSmoke ? Row(L("Smoke"), d, "fog") : null,
+                special ? Row(L("Special"), d, "special") : null));
         if (h.Screen)
             sections.Add(ShowUI.FormSection(L("LED Wall"), Row(L("Shows"), d, "screen")));
         if (Director.BestProbabilities(d) is { } probs)
@@ -117,8 +136,8 @@ public sealed class DirectorInspector(AppModel model)
     }
 
     /// A decision's value, and how sure the director was of it.
-    static Stack Row(string title, Decision d, string key) =>
-        ShowUI.Labeled(title, UI.HStack(6, UI.Text(Director.Value(d, key)).Secondary(), Confidence(d, key)));
+    static Stack Row(string title, Decision d, string key, Func<string, string>? label = null) =>
+        ShowUI.Labeled(title, UI.HStack(6, UI.Text(label is null ? Director.Value(d, key) : label(d[key])).Secondary(), Confidence(d, key)));
 
     static FrameworkElement? Confidence(Decision d, string key)
     {

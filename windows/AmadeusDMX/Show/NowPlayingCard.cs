@@ -140,11 +140,17 @@ public static class MomentLine
         {
             Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = Tint.Brush(Tint.From(c)),
         })]).Tooltip(L("Palette: {0}", Capitalized(decision.Palette)));
-        var why = UI.Button("", () => model.ShowInspector = !model.ShowInspector).Borderless().Font(Font.Caption)
-            .Bind(model, nameof(AppModel.ShowInspector), b =>
+        // the side column open on the Director tab: back to the night; else the Director tab, opening the column
+        bool Showing() => model.ShowInspector && model.SideTab == SideTab.Director;
+        var why = UI.Button("", () =>
             {
-                b.Content = model.ShowInspector ? L("Why ‹") : L("Why ›");
-                b.Tooltip(model.ShowInspector ? L("Close the director's reasoning") : L("What the director decided for this phrase, and how sure it was"));
+                if (Showing()) model.SideTab = SideTab.Night;
+                else { model.SideTab = SideTab.Director; model.ShowInspector = true; }
+            }).Borderless().Font(Font.Caption)
+            .Bind(model, [nameof(AppModel.ShowInspector), nameof(AppModel.SideTab)], b =>
+            {
+                b.Content = Showing() ? L("Why ‹") : L("Why ›");
+                b.Tooltip(Showing() ? L("Back to the night's controls") : L("What the director decided for this phrase, and how sure it was"));
             });
         var count = UI.Text(L("phrase {0}/{1}", phrase + 1, phrases), Font.Caption2).Secondary();
         return UI.HStack(10, IntensityPips.Build(decision.Intensity), swatches, count, UI.Spacer(4), why);
