@@ -11,6 +11,7 @@ public sealed class DecksCard(AppModel model)
     readonly List<(int Deck, ProgressBar Bar)> _volumes = [];
     TextBlock? _linkLine;
     static readonly string? Art = GenreArt.Folder();
+    Microsoft.UI.Xaml.Shapes.Rectangle? _bannerBar;   // the playing deck's volume along the banner's bottom edge
     bool Big => !model.Mode.Renders3D();
     double Width => Big ? 480 : 330;
 
@@ -40,6 +41,7 @@ public sealed class DecksCard(AppModel model)
 
     void Update()
     {
+        if (_bannerBar is { } bar && GenreArt.Active(model.Feed.Decks) is { } playing) bar.Width = Width * Math.Clamp(playing.Vol, 0, 1);
         foreach (var (deck, bar) in _volumes)
             if (model.Feed.Decks.FirstOrDefault(d => d.Deck == deck) is { } d) bar.Value = Math.Min(1, d.Vol);
         if (_linkLine is not null && model.Feed.Link is { } link) _linkLine.Text = Decks.LinkLine(link);
@@ -63,7 +65,10 @@ public sealed class DecksCard(AppModel model)
         }
         var active = GenreArt.Active(model.Feed.Decks);
         var picture = active is null ? null : GenreArt.Picture(active.Genre, active.Track, Art);
-        foreach (var d in model.Feed.Decks) rows.Add(DeckRow(d, inBanner: picture is not null && d.Deck == active!.Deck));
+        // the playing deck is on the banner: its number, steps and volume are there
+        _bannerBar = null;
+        foreach (var d in model.Feed.Decks)
+            if (picture is null || d.Deck != active!.Deck) rows.Add(DeckRow(d));
         var list = UI.VStack(10, [.. rows]);
         list.Margin = new Thickness(14);
         if (picture is null) return list;
@@ -113,48 +118,65 @@ public sealed class DecksCard(AppModel model)
             style.Length > 0 && style != genre ? UI.Text(L("in the {0} style", GenreArt.Title(style)), Big ? Font.Callout : Font.Caption2).Bold().Foreground(Tint.White) : null);
         head.HorizontalAlignment = HorizontalAlignment.Left;
         head.VerticalAlignment = VerticalAlignment.Top;
-        head.MaxWidth = Width * 0.75;
+        head.MaxWidth = Width * 0.6;  // (the deck's steps and number top right)
         head.Margin = Big ? new Thickness(18, 12, 18, 0) : new Thickness(14, 8, 14, 0);
         ToolTipService.SetToolTip(head, Genre.Chip(genre, style));
         grid.Children.Add(head);
+        // the deck: its steps (one mark once ready) and its number, top right
+        var corner = UI.HStack(6, deck.Status is { } st ? Steps(st, label: false) : null, Number(deck));
+        corner.HorizontalAlignment = HorizontalAlignment.Right;
+        corner.VerticalAlignment = VerticalAlignment.Top;
+        corner.Margin = new Thickness(Big ? 12 : 9);
+        grid.Children.Add(corner);
+        // its volume, a thin line along the bottom edge
+        _bannerBar = new Microsoft.UI.Xaml.Shapes.Rectangle
+        {
+            Height = 3, Width = Width * Math.Clamp(deck.Vol, 0, 1), Fill = Tint.Brush(Tint.Green),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+        };
+        grid.Children.Add(_bannerBar);
         ToolTipService.SetToolTip(grid, deck.Track);
         return grid;
     }
 
-    UIElement DeckRow(DeckInfo deck, bool inBanner)
+    UIElement DeckRow(DeckInfo deck)
     {
-        var number = new Border
-        {
-            Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
-            Background = deck.Play ? Tint.Brush(Tint.Accent) : ShowUI.Brush(Tone.Secondary, 0.3),
-            Child = UI.Text($"{deck.Deck}", Font.Caption).Bold().Foreground(Tint.White).Center(),
-        };
         var volume = UI.Progress(Math.Min(1, deck.Vol));
         volume.Foreground = Tint.Brush(deck.Play ? Tint.Green : Tint.Gray);
         _volumes.Add((deck.Deck, volume));
         var rows = new List<UIElement?>
         {
             UI.HStack(8,
-                number,
-                // its track on the banner above: no title or genre here
-                inBanner ? UI.Text(L("Playing"), Font.Callout).Secondary() : UI.Text(deck.Track, Font.Callout).Lines(1),
-                !inBanner && deck.Genre == "cinematic" ? UI.Icon("film.stack").Foreground(Tint.Orange).Tooltip(L("Cinematic program")) : null,  // a program of its own: say so
-                inBanner ? null : GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? ""),
+                Number(deck),
+                UI.Text(deck.Track, Font.Callout).Lines(1),
+                deck.Genre == "cinematic" ? UI.Icon("film.stack").Foreground(Tint.Orange).Tooltip(L("Cinematic program")) : null,  // a program of its own: say so
+                GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? ""),
                 UI.Spacer(),
                 UI.Icon(deck.Play ? "play.fill" : "pause.fill", Theme.Size(Font.Caption)).Secondary()),
             volume,
         };
-        if (deck.Status is { } s)
-        {
-            // the steps go on in a second line where they don't fit (Segoe UI is wider than the Mac's font)
-            var all = Decks.Steps(s);
-            var steps = GenreArt.Ready(all.Select(x => x.State))  // all prepared: one mark instead of the chips
-                ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "checkmark", "done")))
-                : UI.Flow(6, [.. all.Select(StepChip)]);
-            if (s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
-            rows.Add(steps);
-        }
+        if (deck.Status is { } s) rows.Add(Steps(s, label: true));
         return UI.VStack(5, [.. rows]);
+    }
+
+    /// The deck's number in a circle, blue while it plays.
+    static Border Number(DeckInfo deck) => new()
+    {
+        Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
+        Background = deck.Play ? Tint.Brush(Tint.Accent) : ShowUI.Brush(Tone.Secondary, 0.3),
+        Child = UI.Text($"{deck.Deck}", Font.Caption).Bold().Foreground(Tint.White).Center(),
+    };
+
+    /// How far a deck's track is prepared: the steps as icons, one mark once all are done; `label`: the kind of plan
+    /// beside them. (They go on in a second line where they don't fit: Segoe UI is wider than the Mac's font.)
+    static FlowPanel Steps(TrackStatus s, bool label)
+    {
+        var all = Decks.Steps(s);
+        var steps = GenreArt.Ready(all.Select(x => x.State))
+            ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "checkmark", "done")))
+            : UI.Flow(6, [.. all.Select(StepChip)]);
+        if (label && s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
+        return steps;
     }
 
     /// The rig's colours over the banner's picture: stage left's on the left, stage right's on the right, a tint

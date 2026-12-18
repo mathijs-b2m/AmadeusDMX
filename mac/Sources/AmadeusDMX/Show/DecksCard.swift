@@ -31,8 +31,9 @@ struct DecksCard: View {
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                ForEach(model.feed.decks) { d in
-                    DeckRow(deck: d, inBanner: picture != nil && d.deck == active?.deck)
+                // the playing deck is on the banner: its number, steps and volume are there
+                ForEach(model.feed.decks.filter { picture == nil || $0.deck != active?.deck }) { d in
+                    DeckRow(deck: d)
                 }
             }
             .padding(14)
@@ -79,6 +80,20 @@ private struct GenreBanner: View {
         }
         .frame(width: width, height: height)
         .overlay(alignment: .topLeading) { genreName }
+        .overlay(alignment: .topTrailing) {  // the deck: its steps (one mark once ready) and its number
+            HStack(spacing: 6) {
+                if let s = deck.status { DeckSteps(status: s, label: false) }
+                DeckBadge(deck: deck)
+            }
+            .environment(\.colorScheme, .dark)
+            .padding(big ? 12 : 9)
+        }
+        .overlay(alignment: .bottom) {  // its volume, a thin line along the bottom edge
+            GeometryReader { g in
+                Rectangle().fill(.green).frame(width: g.size.width * min(1, max(0, deck.vol)), height: 3)
+                    .frame(maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        }
         .help(deck.track)
     }
 
@@ -98,7 +113,7 @@ private struct GenreBanner: View {
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
         .padding(.horizontal, big ? 18 : 14).padding(.top, big ? 12 : 8)
-        .frame(maxWidth: width * 0.75, alignment: .leading)
+        .frame(maxWidth: width * 0.6, alignment: .leading)  // (the deck's steps and number top right)
         .help("Genre: \(genre)." + (!style.isEmpty && style != genre ? " Lit in the set's \(style) style, so the set looks like one show." : ""))
     }
 
@@ -157,62 +172,74 @@ private struct RigGlow: View {
 
 struct DeckRow: View {
     var deck: DeckInfo
-    /// Its track is on the banner above: the row leaves out the title and genre.
-    var inBanner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text("\(deck.deck)")
-                    .font(.caption.weight(.bold))
-                    .frame(width: 20, height: 20)
-                    .background(deck.play ? Color.accentColor : Color.secondary.opacity(0.3), in: .circle)
-                    .foregroundStyle(.white)
-                if inBanner {
-                    Text("Playing").font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                } else {
-                    Text(deck.track).font(.callout.weight(.medium)).lineLimit(1)
-                    if deck.genre == "cinematic" {  // a program of its own: say so
-                        Image(systemName: "film.stack").foregroundStyle(.orange).help("Cinematic program")
-                    }
-                    GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
+                DeckBadge(deck: deck)
+                Text(deck.track).font(.callout.weight(.medium)).lineLimit(1)
+                if deck.genre == "cinematic" {  // a program of its own: say so
+                    Image(systemName: "film.stack").foregroundStyle(.orange).help("Cinematic program")
                 }
+                GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
                 Spacer()
                 Image(systemName: deck.play ? "play.fill" : "pause.fill").font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: min(1, deck.vol)).progressViewStyle(.linear).tint(deck.play ? .green : .gray)
-            if let s = deck.status, GenreArt.ready(Self.states(s)) {  // all prepared: one mark instead of the chips
-                HStack(spacing: 6) {
-                    StepChip(title: "Ready", icon: "checkmark", state: "done",
-                             hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : "AI plan") done")
-                    Spacer()
-                    if let l = s.lights { Text(Self.lights(l)).font(.caption2).foregroundStyle(.secondary) }
+            if let s = deck.status { DeckSteps(status: s) }
+        }
+    }
+}
+
+/// The deck's number in a circle, blue while it plays.
+struct DeckBadge: View {
+    var deck: DeckInfo
+
+    var body: some View {
+        Text("\(deck.deck)")
+            .font(.caption.weight(.bold))
+            .frame(width: 20, height: 20)
+            .background(deck.play ? Color.accentColor : Color.secondary.opacity(0.3), in: .circle)
+            .foregroundStyle(.white)
+            .help("Deck \(deck.deck)\(deck.play ? ", playing" : "")")
+    }
+}
+
+/// How far a deck's track is prepared: the steps as icons, each explained on hover, one mark once all are done;
+/// `label`: the kind of plan written beside them.
+struct DeckSteps: View {
+    var status: TrackStatus
+    var label = true
+
+    var body: some View {
+        let s = status
+        HStack(spacing: 5) {
+            if GenreArt.ready(DeckRow.states(s)) {  // all prepared: one mark instead of the chips
+                StepChip(title: "Ready", icon: "checkmark", state: "done",
+                         hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan")) done")
+            } else {
+                if let stream = s.stream {
+                    StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
+                             state: s.copy == "waiting" ? "running" : s.copy)
                 }
-            } else if let s = deck.status {  // the steps as icons, each explained on hover
-                HStack(spacing: 5) {
-                    if let stream = s.stream {
-                        StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
-                                 state: s.copy == "waiting" ? "running" : s.copy)
-                    }
-                    StepChip(title: "Analysis", icon: "waveform", state: s.analysis)
-                    StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
-                             extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
-                    if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
-                        StepChip(title: "Timecode", icon: "metronome", state: s.timecode,
-                                 extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)" : nil,
-                                 hint: s.timecode == "running"
-                                     ? "Timecode: writing this track's show for this rig, \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
-                                     : s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
-                                     : "Timecode: written for this track on this rig and saved, played from it the next time")
-                    } else {
-                        StepChip(title: "AI", icon: "sparkles", state: s.ai,
-                                 extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
-                    }
-                    Spacer()
-                    if let l = s.lights {
-                        Text(Self.lights(l)).font(.caption2).foregroundStyle(.secondary)
-                    }
+                StepChip(title: "Analysis", icon: "waveform", state: s.analysis)
+                StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
+                         extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
+                if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
+                    StepChip(title: "Timecode", icon: "metronome", state: s.timecode,
+                             extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)" : nil,
+                             hint: s.timecode == "running"
+                                 ? "Timecode: writing this track's show for this rig, \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
+                                 : s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
+                                 : "Timecode: written for this track on this rig and saved, played from it the next time")
+                } else {
+                    StepChip(title: "AI", icon: "sparkles", state: s.ai,
+                             extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
                 }
+            }
+            if label {
+                Spacer()
+                if let l = s.lights { Text(DeckRow.lights(l)).font(.caption2).foregroundStyle(.secondary) }
             }
         }
     }
