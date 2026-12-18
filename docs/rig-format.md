@@ -191,6 +191,13 @@ uplighter. A standing row points low over the floor into the room or up over the
 `"up"` on a bar (the row takes its first bar's). Without it the row's place decides: in front of a DJ on the floor
 (`dj_floor`) it plays into the room, else up.
 
+**DJ spots.** `"dj_spot": true` on a fixture's placement makes it a light on the DJ (engine/djspot.py): it plays in
+no look and no group of heads, and lights the DJ all show long (blackouts, strobes, between tracks), steady, in a
+soft warm white. Its level is worked out from its output (`physical.lumens`, else its watts), its beam and its
+distance to the DJ, so that together the DJ spots give the DJ about 90 lux on a dark stage up to 320 lux on a bright
+one. A moving head aims at the DJ (where the apps draw the booth) and zooms to frame them; a fixture without motors
+shines where its `aim` points. The safety master and a ceiling on its group (`DJ spot`) still hold.
+
 A placement's fields: `x`, `y_m`, `z_m`, `mount` (`hang`, `stand`, `floor`), `rot_deg` (turned counter-clockwise
 seen from above), `aim` (`[azimuth°, elevation°]`, fixtures without motors), and on a truss `truss`,
 `truss_pos_m` (from its centre along it; from its base for a tower), `truss_side` (`under`, `top`, `front`,

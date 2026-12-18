@@ -52,7 +52,8 @@ def head_groups(rig: dict) -> list[dict]:
     its front middle), centre (x, y, z)}]."""
     heads = []
     for f in rig["fixtures"]:
-        if not fxlib.is_moving(fxlib.get(f["fixture"])) or is_uplight(rig, f):  # (wall uplighters: rig/uplights.py)
+        # (wall uplighters: rig/uplights.py; the lights on the DJ: engine/djspot.py)
+        if not fxlib.is_moving(fxlib.get(f["fixture"])) or is_uplight(rig, f) or f.get("dj_spot"):
             continue
         for e in fxlib.expand(f, geometry.stage(rig)["width_m"]):
             if e["kind"] == "head":

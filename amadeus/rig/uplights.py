@@ -84,7 +84,7 @@ def _par_uplight(rig: dict, fx: dict, defn: dict) -> bool:
 def is_uplight(rig: dict, fx: dict) -> bool:
     """A tilting bar on the floor next to a wall (and not one of a row of bars across the room), or a par on the
     floor by a wall, shining up."""
-    if fx.get("mount") != "floor":
+    if fx.get("mount") != "floor" or fx.get("dj_spot"):  # (a light on the DJ lights the DJ: engine/djspot.py)
         return False
     defn = fxlib.get(fx["fixture"])
     if defn.get("kind") != "moving_bar":

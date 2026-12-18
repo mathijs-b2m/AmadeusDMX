@@ -1900,5 +1900,13 @@
   "Show arc is off": "El arco del show está apagado",
   "Every track plays as the director made it, no night": "Cada tema suena como lo hizo el director, sin noche",
   "Want to add screenshots or files?": "¿Quieres añadir capturas o archivos?",
-  "Write a beta report on GitHub…": "Escribe un informe beta en GitHub…"
+  "Write a beta report on GitHub…": "Escribe un informe beta en GitHub…",
+  "Make DJ Spot": "Convertir en foco del DJ",
+  "Stop Lighting the DJ": "Dejar de iluminar al DJ",
+  "Lights the DJ": "Ilumina al DJ",
+  "Light the DJ": "Iluminar al DJ",
+  "A DJ spot takes no part in the show: it lights the DJ all night, with just enough light": "Un foco del DJ no participa en el show: ilumina al DJ toda la noche, con la luz justa",
+  "{0} of the {1} light the DJ.": "{0} de las {1} iluminan al DJ.",
+  "DJ Spot": "Foco del DJ",
+  "A DJ spot lights the DJ all night, through blackouts, strobes and between tracks, in a soft warm white. Amadeus works out how much light it gives from how strong it is, how far it is from the DJ and how bright the stage is around them. A moving head aims at the DJ and zooms to frame them.": "Un foco del DJ ilumina al DJ toda la noche, en apagones, estrobos y entre temas, con un blanco cálido y suave. Amadeus calcula cuánta luz da según su potencia, su distancia al DJ y lo iluminado que está el escenario a su alrededor. Una cabeza móvil apunta al DJ y ajusta el zoom para encuadrarlo."
 }

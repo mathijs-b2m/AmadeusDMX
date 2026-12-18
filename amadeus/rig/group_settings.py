@@ -22,6 +22,7 @@ from amadeus.library import fixtures as fxlib
 MIN_MAX = 0.05  # never fully dark: a group at 0 would look like a broken fixture
 KIND_GROUPS = {"par": "pars", "blinder": "blinders", "strobe": "strobes", "laser": "lasers", "head": "heads"}
 UPLIGHTERS = "uplighters"
+DJ_SPOTS = "DJ spot"  # the lights on the DJ (engine/djspot.py GROUP)
 
 _live: dict | None = None  # the rig's groups as last saved, while a show follows the file (show/live.py)
 _UNSET = object()
@@ -131,13 +132,16 @@ def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
         kind = fxlib.ELEMENT_KIND.get(defn["kind"], "par")
         if kind == "smoke":
             continue
-        name = f.get("group") or (UPLIGHTERS if is_uplight(rig, f) else KIND_GROUPS.get(kind, "pars"))
+        auto = DJ_SPOTS if f.get("dj_spot") else UPLIGHTERS if is_uplight(rig, f) else KIND_GROUPS.get(kind, "pars")
+        name = f.get("group") or auto
         rest.setdefault(name, []).append(f["id"])
         how_of.setdefault(
             name,
             "Grouped by hand"
             if f.get("group")
-            else ("Bars lighting a wall from beside it" if name == UPLIGHTERS else f"All {name} not grouped by hand"),
+            else {DJ_SPOTS: "Lighting the DJ", UPLIGHTERS: "Bars lighting a wall from beside it"}.get(
+                name, f"All {name} not grouped by hand"
+            ),
         )
     names = {g["name"] for g in out}
     for name, ids in rest.items():
@@ -191,7 +195,7 @@ def choices(rig: dict) -> list[dict]:
             defn = fxlib.get(f["fixture"])
         except (KeyError, ValueError, OSError):
             continue
-        if not fxlib.is_moving(defn) or is_uplight(rig, f):
+        if not fxlib.is_moving(defn) or is_uplight(rig, f) or f.get("dj_spot"):
             continue
         models.setdefault(plays_model(f), []).append(f["id"])
         if f.get("group"):

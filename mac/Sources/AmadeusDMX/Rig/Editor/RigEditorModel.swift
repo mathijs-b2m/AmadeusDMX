@@ -598,6 +598,11 @@ final class RigEditorModel: StageEditing {
         refresh()
     }
 
+    /// These fixtures light the DJ (DJ spots), or play in the show again.
+    func setDjSpot(_ ids: Set<String>, _ on: Bool) {
+        change(on ? "Make DJ Spot" : "Stop Lighting the DJ") { d in d.setDjSpot(ids, on) }
+    }
+
     /// Where the row of these tilting bars points (nil or blank: by where it stands).
     func setBarAim(_ ids: Set<String>, _ aim: String?) {
         change("Change Where the Row Points") { d in d.setBarAim(ids, aim) }

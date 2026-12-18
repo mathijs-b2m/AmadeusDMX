@@ -28,6 +28,7 @@ from amadeus.engine.ambience import AmbienceMixin
 from amadeus.engine.barrow import BarRowMixin
 from amadeus.engine.blinders import BlindersMixin
 from amadeus.engine.cinematic import CinematicMixin
+from amadeus.engine.djspot import DjSpots, without
 from amadeus.engine.fog import FogMixin
 from amadeus.engine.growl import GrowlMixin
 from amadeus.engine.interleave import InterleaveMixin
@@ -107,6 +108,10 @@ class Engine(
         """`real_output`: the DMX goes to real lights, so the laser guard insists on laser zones. `fog_carry`: a
         track in a live set: the room is already hazy from the one before (engine/fog.py). `level`: the operator's
         intensity level, for the programs that write their own show (the timecode show)."""
+        # the DJ spots light the DJ, whatever plays: in no look, lit last (engine/djspot.py)
+        self.full_rig = rig
+        self.dj_spots = DjSpots(rig)
+        rig = without(rig)
         self.a = analysis
         self.op_level = level  # the operator's intensity level (show/arc.py, 1..5; None: as designed)
         self.real_output = real_output
@@ -472,11 +477,13 @@ class Engine(
             s.dimmer, s.white = max(s.dimmer, s.white), 0.0
         if self.lasers and not peek:  # the very last word: nothing after this may light a laser again
             self._laser_guard(states, t)
+        if self.dj_spots:
+            self.dj_spots.light(states, t, update=not peek)
         return states
 
     def dmx(self, states: dict[str, State]) -> dict[int, bytearray]:
         """Patch element states into one 512-byte buffer per universe."""
         unis: dict[int, bytearray] = {}
-        for f in self.rig["fixtures"]:
+        for f in self.full_rig["fixtures"]:
             fxlib.patch(unis.setdefault(f["universe"], bytearray(512)), f, states)
         return unis
