@@ -139,7 +139,6 @@ public sealed partial class MainWindow : Window
         title.Lines(1);
         subtitle.Lines(1);
         var titles = UI.VStack(0, title, subtitle);
-        titles.MinWidth = 120;
         var pill = new StatusPill(_model).Build();
         var tools = UI.HStack(8,
             new LimiterButton(_model).Build(),
@@ -153,6 +152,7 @@ public sealed partial class MainWindow : Window
         GridLength Star(double w) => new(w, GridUnitType.Star);
         foreach (var width in new[] { Star(4), GridLength.Auto, Star(1), GridLength.Auto, Star(1), GridLength.Auto })
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        bar.ColumnDefinitions[0].MinWidth = 160;  // (a star column ignores its content's MinWidth)
         foreach (var (cell, column) in new (FrameworkElement, int)[] { (titles, 0), (showOnly, 1), (pill, 3), (tools, 5) })
         {
             Grid.SetColumn(cell, column);
