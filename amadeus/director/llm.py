@@ -35,8 +35,8 @@ HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged secti
 
 
 PROMPT_VERSION = (
-    32  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire);
-    # 32: the heads' clock (move_clock: glide or land on the beat)
+    33  # 28: interleave; 29: rule looks per track; 30: whole repertoire; 31: a song keeps few looks (night repertoire);
+    # 32: the heads' clock (move_clock: glide or land on the beat); 33: afrobeats/amapiano, a genre's own palette
 )
 
 
