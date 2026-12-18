@@ -10,6 +10,7 @@ public sealed class SidePanel(AppModel model)
         var feed = model.Feed;
         var tabs = UI.Segmented([SideTab.Night, SideTab.Director], model.SideTab,
             t => t == SideTab.Night ? L("Night") : L("Director"), t => model.SideTab = t).Padding(14, 10);
+        tabs.HorizontalAlignment = HorizontalAlignment.Center;
         tabs.Bind(model, nameof(AppModel.SideTab), s =>
         {
             // the Why on the track card switches it too
@@ -146,7 +147,7 @@ public sealed class ShowView(AppModel model)
     }
 
     /// The side column's width (the Mac's ideal; it ranges 300–440 there).
-    const double Inspector = 340;
+    const double Inspector = 380;   // wider than the Mac's 340: WinUI text and buttons run larger (Stage and Movement were cut)
 
     /// A recording: Show Cam films on a Clean Stage; leaving it, Show Cam is back as it was before.
     void CleanStageCam(bool clean)
