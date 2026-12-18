@@ -33,6 +33,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Nu-disco, disco house and French house, like Purple Disco Machine, get the disco show instead of house.
 - VirtualDJ: a Spotify track lights up as soon as it's loaded, also on a DJ laptop through Amadeus Link. It used to stay dark for minutes, until VirtualDJ saved its library. Update the AmadeusLink plugin in VirtualDJ to get this.
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
+- **Windows:** while a DJ plays, the *Start* button and the Test Bench's buttons no longer flicker.
 - The sidebar wears the Amadeus DMX name on its side, quietly, in the free space under the pages. On a short window it steps aside.
 
 ### Español
@@ -55,4 +56,5 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Al salir de *Solo luces* durante un show, los paneles de la noche y del director ya no dicen que no hay ningún show en curso.
 - VirtualDJ: una pista de Spotify se ilumina en cuanto se carga, también en la laptop de un DJ con Amadeus Link. Antes se quedaba oscura varios minutos, hasta que VirtualDJ guardaba su biblioteca. Actualiza el plugin AmadeusLink en VirtualDJ para tenerlo.
 - **Windows:** el aviso de brillo ya no aparece al 100 %, y Esc sale de Escenario limpio.
+- **Windows:** mientras un DJ toca, el botón *Iniciar* y los botones del Banco de pruebas ya no parpadean.
 - El nu-disco, el disco house y el French house, como Purple Disco Machine, reciben el show de disco en vez del de house.
