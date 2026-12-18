@@ -81,6 +81,12 @@ class Decision:
     # The operator's intensity level speeds the heads up (show/arc.py push_plan): their paths this many times as
     # fast as the intensity's own tempo (1: as designed). Beat-landed moves keep landing on a beat.
     pace: float = 1.0
+    # The heads' clock (engine/motion.py flows): "flow" runs a smooth path at a steady pace of its own, in seconds,
+    # whatever the tempo (the lights carry the rhythm); "flow_fast" the same at twice the pace; "beat" lands it on
+    # the beat. The director chooses it per
+    # phrase; "auto" (a plan made before it chose, other programs): default_clock. The operator's Movement
+    # preference can set it for the whole night (show/prefs.py).
+    move_clock: str = "auto"
     # Sequencing (engine/sequence.py): neighbouring lights taking turns, "<steps>x<size> <mode> <clock> <lines>",
     # e.g. "4x2 onoff 1/8 pars"; empty: none. Set by the show's sequencing preference (show/prefs.py).
     sequence: str = ""
@@ -116,6 +122,24 @@ class Decision:
                 + "]"
             )
         return f"{pars:<28} {heads:<56} {self.palette:<5}{dyn}{grp}"
+
+
+DRIVEN = ("groove", "chorus", "buildup", "drop")
+
+
+def default_clock(section: str, intensity: int, turn: int = 0) -> str:
+    """The heads' clock when no one chose it (the rules, a plan from before): on the beat only at the peak of a
+    drop; every other energetic phrase (`turn`: odd) glides twice as fast; else gliding."""
+    if section == "drop" and intensity >= 3:
+        return "beat"
+    return "flow_fast" if section in DRIVEN and intensity >= 2 and turn % 2 else "flow"
+
+
+def clock_of(d: Decision) -> str:
+    """A phrase's heads' clock: the director's, or the default for a plan that has none."""
+    if d.move_clock in ("flow", "flow_fast", "beat"):
+        return d.move_clock
+    return default_clock(d.section, d.intensity, d.phrase)
 
 
 def save_plan(decisions: list[Decision], path: Path):

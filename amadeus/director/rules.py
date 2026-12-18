@@ -8,7 +8,7 @@ from pathlib import Path
 from amadeus.audio import ramps
 from amadeus.audio.model import DROP_THRESHOLD, Analysis
 from amadeus.director.arc import apply_arc, laser_star, song_arc
-from amadeus.director.decision import Decision
+from amadeus.director.decision import Decision, default_clock
 from amadeus.director.style import Style
 from amadeus.director.vocabulary import DEFAULT_PALETTES
 
@@ -418,6 +418,7 @@ class RuleDirector:
             source=self.name,
             head_trigger=head_trigger,
         )
+        d.move_clock = default_clock(section, intensity, n_before)
         if self.style:
             self.style.adjust(d, n_before, history)
         if self.outdoor:

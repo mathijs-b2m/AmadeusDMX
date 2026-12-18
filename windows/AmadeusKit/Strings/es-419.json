@@ -1830,5 +1830,11 @@
   "Quit Amadeus DMX during the live show?": "¿Salir de Amadeus DMX durante el show en vivo?",
   "The track stops and the lights go dark.": "El track se detiene y las luces se apagan.",
   "The show stops and the lights go dark until you start it again.": "El show se detiene y las luces quedan apagadas hasta que lo vuelvas a iniciar.",
-  "Quit Anyway": "Salir de todos modos"
+  "Quit Anyway": "Salir de todos modos",
+  "Flowing": "Fluido",
+  "Beat": "Al ritmo",
+  "The director picks: mostly gliding, on the beat at peaks": "Elige el director: casi siempre fluido, al compás en los picos",
+  "Heads always glide, the lights play the rhythm": "Los cabezales siempre se deslizan, las luces marcan el ritmo",
+  "Heads move on the beat, the faster the music the faster": "Los cabezales se mueven al compás, más rápido cuanto más rápida la música",
+  "How the moving heads move with the music. Auto: the director chooses per part of a track: mostly smooth paths at a steady pace of their own, the same at any tempo, while the lights play the rhythm; now and then twice as fast; on the beat only where the music asks for it, like the peak of a drop (and moves that are steps by nature, like a swing or a bounce). Flowing: the heads always glide, never on the beat. Beat: every path lands on the beat and follows the tempo. Re-plans the tracks in a few seconds": "Cómo se mueven los cabezales con la música. Auto: el director elige en cada parte de la pista: casi siempre recorridos suaves a un ritmo propio y constante, igual a cualquier tempo, mientras las luces marcan el ritmo; de vez en cuando el doble de rápido; al compás solo donde la música lo pide, como el pico de un drop (y los movimientos que son pasos por naturaleza, como un vaivén o un rebote). Fluido: los cabezales siempre se deslizan, nunca al compás. Al ritmo: cada recorrido cae al compás y sigue el tempo. Vuelve a planear las pistas en unos segundos"
 }

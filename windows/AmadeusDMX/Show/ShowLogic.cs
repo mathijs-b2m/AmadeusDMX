@@ -202,6 +202,7 @@ public static class Night
     /// A show preference's name, a step's, the line under it and its tooltip (amadeus/show/prefs.py).
     public static string PrefTitle(string name) => name switch
     {
+        "movement" => L("Movement"),
         "sequencing" => L("Sequencing"),
         "ambience" => L("Ambience"),
         _ => Formatting.Capitalized(name),
@@ -211,6 +212,8 @@ public static class Night
     {
         "auto" => L("Auto"),
         "boost" => L("Boost"),
+        "flowing" => L("Flowing"),
+        "beat" => L("Beat"),
         "off" => L("Off"),
         "on" => L("On"),
         _ => Formatting.Capitalized(step),
@@ -220,6 +223,9 @@ public static class Night
         : ambience && pref.Name != "ambience" ? L("Rests while Ambience is on")
         : (pref.Name, pref.Value) switch
         {
+            ("movement", "auto") => L("The director picks: mostly gliding, on the beat at peaks"),
+            ("movement", "flowing") => L("Heads always glide, the lights play the rhythm"),
+            ("movement", "beat") => L("Heads move on the beat, the faster the music the faster"),
             ("sequencing", "auto") => L("Now and then neighbouring lights take turns"),
             ("sequencing", "boost") => L("Lots of lights taking turns, in smaller groups, faster"),
             ("ambience", "off") => L("The show plays the music's beat"),
@@ -229,6 +235,7 @@ public static class Night
 
     public static string PrefHelp(string name) => name switch
     {
+        "movement" => L("How the moving heads move with the music. Auto: the director chooses per part of a track: mostly smooth paths at a steady pace of their own, the same at any tempo, while the lights play the rhythm; now and then twice as fast; on the beat only where the music asks for it, like the peak of a drop (and moves that are steps by nature, like a swing or a bounce). Flowing: the heads always glide, never on the beat. Beat: every path lands on the beat and follows the tempo. Re-plans the tracks in a few seconds"),
         "sequencing" => L("How much of the music's rhythm runs through the lights as neighbours taking turns: lights next to each other alternate in colour or switch on and off, in 2 to 8 steps, alone or in groups. Auto: now and then, in a groove or a build-up. Boost: in every energetic part, faster and in smaller groups. Re-plans the tracks in a few seconds"),
         "ambience" => L("Slow, gentle light in place of the show on the beat: the heads glide, gobos, prisms and colours mix softly, and groups of lights take turns fading in and out. The music only sets the atmosphere, how full the light is and its colours: no hits, no drops, no strobes. The intensity level and the sequencing rest meanwhile. Best with a little haze. Re-plans the tracks in a few seconds"),
         _ => "",

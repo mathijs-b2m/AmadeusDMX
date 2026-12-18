@@ -27,11 +27,15 @@ def plan():
 
 
 def test_clean_and_key():
-    assert prefs.clean({"sequencing": "boost", "bogus": 1}) == {"sequencing": "boost", "ambience": "off"}
+    assert prefs.clean({"sequencing": "boost", "bogus": 1}) == {
+        "movement": "auto",
+        "sequencing": "boost",
+        "ambience": "off",
+    }
     assert prefs.clean({"sequencing": "high"})["sequencing"] == "boost"  # (its earlier name)
     assert prefs.clean({"sequencing": "low"})["sequencing"] == "auto"  # (no longer a step)
     assert prefs.clean({"sequencing": "wild", "ambience": "auto"}) == prefs.DEFAULT
-    assert prefs.key({}) == (("sequencing", "auto"), ("ambience", "off"))
+    assert prefs.key({}) == (("movement", "auto"), ("sequencing", "auto"), ("ambience", "off"))
 
 
 def test_auto_a_little(plan):
@@ -76,20 +80,21 @@ def test_arc_remembers_and_shapes(tmp_path):
     rig = {"fixtures": [], "elements": [], "stage": {}, "safety": {"master": 1.0}}
     path = tmp_path / "arc.json"
     arc = ShowArc(rig, path=path, now=1000.0)
-    assert arc.plan_shape()[5] == (("sequencing", "auto"), ("ambience", "off"))
+    assert arc.plan_shape()[5] == (("movement", "auto"), ("sequencing", "auto"), ("ambience", "off"))
     arc.control({"type": "arc", "prefs": {"sequencing": "boost"}}, now=1001.0)
-    assert arc.plan_shape()[5] == (("sequencing", "boost"), ("ambience", "off"))
+    assert arc.plan_shape()[5] == (("movement", "auto"), ("sequencing", "boost"), ("ambience", "off"))
     assert arc.snapshot(1001.0)["prefs"] == [
+        {"name": "movement", "steps": ["auto", "flowing", "beat"], "value": "auto"},
         {"name": "sequencing", "steps": ["auto", "boost"], "value": "boost"},
         {"name": "ambience", "steps": ["off", "on"], "value": "off"},
     ]
     arc.control({"type": "arc", "prefs": {"sequencing": "loud"}}, now=1002.0)  # (unknown: back to auto)
     arc.save(1002.0)
     again = ShowArc(rig, path=path, now=1e9)  # (another night: the taste stays)
-    assert again.prefs == {"sequencing": "auto", "ambience": "off"}
+    assert again.prefs == {"movement": "auto", "sequencing": "auto", "ambience": "off"}
     arc.control({"type": "arc", "prefs": {"sequencing": "boost"}}, now=1003.0)
     arc.save(1003.0)
-    assert ShowArc(rig, path=path, now=1e9).prefs == {"sequencing": "boost", "ambience": "off"}
+    assert ShowArc(rig, path=path, now=1e9).prefs == {"movement": "auto", "sequencing": "boost", "ambience": "off"}
     arc.control({"type": "arc", "lightshow": True}, now=1004.0)
     assert len(arc.plan_shape()) == 5  # (the lightshow plays its plan as made)
 

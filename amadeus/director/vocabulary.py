@@ -558,6 +558,28 @@ INTENSITY_LEVELS = [
 
 HEAD_TRIGGERS = [("same", "The same hits as the pars.")] + [(v, d) for v, d in TRIGGERS if v != "lead"]
 
+MOVE_CLOCKS = [  # how the heads' path keeps time (engine/motion.py flows)
+    (
+        "flow",
+        "The heads glide: the path runs smoothly at a steady pace of its own, slow when calm and medium at higher "
+        "energy, the same at any tempo; the lights play the rhythm on top. The base for most of the night: "
+        "intros, verses, grooves, builds, breakdowns, most choruses and many drops.",
+    ),
+    (
+        "flow_fast",
+        "The heads glide twice as fast: the same smooth path at its own steady pace, never on the beat, with more "
+        "drive. For energetic grooves, choruses, builds and drops that need life in the heads without them ticking "
+        "on the beat.",
+    ),
+    (
+        "beat",
+        "The heads dance with the music: the path lands on the beat and speeds up with the energy. For the moments "
+        "that call for it: the peak of a drop, a chorus at full energy, a groove that swings hard. Rare, so it "
+        "hits: about one phrase in five or six. (Moves that are steps by nature, like swing, bounce, sway or "
+        "step_on_beat, always land on the beat.)",
+    ),
+]
+
 # Look layers in question order: (field name, options, question shown to the model)
 SPECIALS = [  # a theme's own look (only offered when the track's title has the theme)
     ("off", "No special look: the layers above are the show."),
@@ -575,6 +597,7 @@ LAYERS = [
     ("trigger", TRIGGERS, "Which part of the music counts as a hit for the pars and heads?"),
     ("head_light", HEAD_LIGHT, "How should the moving heads' light behave?"),
     ("movement", MOVEMENTS, "Which path should the moving heads follow?"),
+    ("move_clock", MOVE_CLOCKS, "Should the heads' path glide at its own pace (or twice that), or land on the beat?"),
     ("formation", FORMATIONS, "How should the moving heads move relative to each other?"),
     ("aim", AIMS, "Where should the moving heads' beams go?"),
     ("head_color", HEAD_COLOR, "Which colour should the moving heads use?"),
