@@ -5,7 +5,8 @@ From strong to weak:
 2. the Decisions API: given the artist and the title, it picks one of GENRES (it knows Boris Brejcha plays
    techno and Hans Zimmer writes film scores). Used when there is an OPENAI_API_KEY and it is confident
    (more so with a title alone), and a beat-less genre only when the audio has no groove either;
-3. a genre tag in the file, when it maps onto a word we know;
+3. a genre tag in the file, when it maps onto a word we know (a calm or beat-less genre only when the audio agrees:
+   a club track tagged "Blues" is lit as a club track);
 4. the audio, as the fallback. Cumbia first, by its sound (amadeus/audio/cumbia.py): its tempo is hip-hop's
    and it is sung, so neither its beat nor its form tells it. Then amapiano, by its sound at its tempo
    (amadeus/audio/afro.py): deep house's sound at 110–116 BPM, where house never goes. Then reggaeton,
@@ -94,6 +95,12 @@ MIN_CONFIDENCE = 0.3  # the model less sure than this (with the artist known): t
 MIN_CONFIDENCE_TITLE_ONLY = 0.85  # no artist known: a title alone ("Symphony") is a weak clue, never asked
 # when the sound says hardcore, hardstyle, cumbia or dubstep
 BEATLESS = {"cinematic", "classical", "ambient"}  # the model may only say these when the audio agrees
+CALM = BEATLESS | {"jazz", "rnb", "chill"}  # genres whose show is calm: never for a track the audio hears as a club
+# track (a file tagged "Blues", ID3's genre 0 that some tools write when no genre was set, or "Nu Jazz" on a
+# festival track with big drops played it mellow)
+CLUB_GROOVE, CLUB_KICK = 0.5, 0.5  # not a song, this share of it grooves and the kick on this share of the beats
+# of its loud parts: a club track (measured on 496 cached tracks: 85% of house, techno, trance and hardstyle
+# tracks, none of 52 pop songs, 22 rock songs or 18 film scores)
 OVERRIDES = paths.CONFIG / "genres.json"
 CACHE = paths.CACHE / "genres"
 GROOVE_BAR_SIM = 0.5  # a bar whose rhythm shape matches the next bar this well grooves
@@ -210,6 +217,21 @@ def facts(a: Analysis) -> dict:
 
 ROCK_GUITAR = 0.7  # a song whose melodic part is a guitar this share of the time is rock
 HIPHOP_GUITAR, HIPHOP_BPM = 0.45, 100  # a song slower than this, with less guitar than this: hip-hop
+
+
+def is_club_track(f: dict) -> bool:
+    """Made for a club: not a song, it grooves bar after bar and the kick plays (nearly) every beat."""
+    return not f.get("song") and f.get("groove", 0.0) >= CLUB_GROOVE and f.get("kick_share", 0.0) >= CLUB_KICK
+
+
+def plausible(genre: str, f: dict) -> bool:
+    """Can a model's or a tag's genre be right for what the audio hears? A beat-less genre for a track that clearly
+    grooves can't (a sung one must hardly groove at all: a film song like Gladiator's "Now We Are Free" is sung,
+    with no beat; a pop ballad's slow beat still counts), nor a calm one for a club track."""
+    need = CINEMATIC_GROOVE * (SUNG_GROOVE_SHARE if f.get("song") else 1.0)
+    if genre in BEATLESS and f.get("groove", 0.0) >= need:
+        return False
+    return not (genre in CALM and is_club_track(f))
 
 
 def is_dembow(f: dict) -> bool:
@@ -389,15 +411,10 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
     if named:
         genre, confidence = named
         sure = confidence >= (MIN_CONFIDENCE if artist else MIN_CONFIDENCE_TITLE_ONLY)
-        # a beat-less genre for a track that clearly grooves is a wrong guess (and would change the show); a sung
-        # one must hardly groove at all (a film song: Gladiator's "Now We Are Free" is sung, with no beat; a
-        # pop ballad's slow beat still counts)
-        need = CINEMATIC_GROOVE * (SUNG_GROOVE_SHARE if f.get("song") else 1.0)
-        plausible = genre not in BEATLESS or f["groove"] < need
-        if sure and plausible:
+        if sure and plausible(genre, f):  # (a wrong guess would change the whole show)
             return GenreCall(_kind_of(genre, f), "ai", {**f, "confidence": round(confidence, 2)})
     tagged = from_tag(meta)
-    if tagged:
+    if tagged and plausible(tagged, f):
         return GenreCall(_kind_of(tagged, f), "tag", f)
     if heard:  # heard, not guessed from a tempo: the track keeps its own style in any set
         return GenreCall(from_audio(f), "sound", f)
