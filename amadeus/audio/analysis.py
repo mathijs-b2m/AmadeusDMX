@@ -45,7 +45,7 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis, Phrase
 from amadeus.audio.phrases import build_phrases
 from amadeus.audio.rolls import fine_envelopes, snare_rolls
 
-ANALYSIS_VERSION = 52
+ANALYSIS_VERSION = 53
 HARD_AGREE = 0.5  # a hard track takes the one-tempo grid when this share of the tracker's beats is on it
 
 
