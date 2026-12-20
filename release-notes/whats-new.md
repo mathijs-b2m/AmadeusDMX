@@ -44,7 +44,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Windows:** the brightness banner no longer shows at 100%, and Esc leaves Clean Stage.
 - **Windows:** while a DJ plays, the *Start* button and the Test Bench's buttons no longer flicker.
 - The sidebar wears the Amadeus DMX name on its side, quietly, in the free space under the pages. On a short window it steps aside.
-- **Windows:** in a narrow window the toolbar shortens the track's name instead of pushing its buttons out of view.
+- **Windows:** in a narrow window the toolbar shortens the track's name and shows the set, AI and mode menus as icons, instead of pushing its buttons out of view.
 - **Windows:** side-by-side choices, like *Night* and *Director* above the Night panel, are one joined switch with halves of the same size.
 
 ### Español
@@ -79,6 +79,6 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Windows:** el aviso de brillo ya no aparece al 100 %, y Esc sale de Escenario limpio.
 - **Windows:** mientras un DJ toca, el botón *Iniciar* y los botones del Banco de pruebas ya no parpadean.
 - El nu-disco, el disco house y el French house, como Purple Disco Machine, reciben el show de disco en vez del de house.
-- **Windows:** en una ventana estrecha, la barra de herramientas acorta el nombre del tema en vez de sacar sus botones de la vista.
+- **Windows:** en una ventana estrecha, la barra de herramientas acorta el nombre del tema y muestra los menús de set, IA y modo como íconos, en vez de sacar sus botones de la vista.
 - **Windows:** las opciones lado a lado, como *Noche* y *Director* sobre el panel de la noche, son un solo selector unido con mitades del mismo tamaño.
 - La barra lateral lleva el nombre Amadeus DMX de lado, discreto, en el espacio libre bajo las páginas. En una ventana baja se aparta.
