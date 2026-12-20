@@ -170,11 +170,13 @@ public sealed partial class MainWindow : Window
                 showOnly.Measure(inf);
                 tools.Measure(inf);
                 full = bar.Padding.Left + bar.Padding.Right + 3 * bar.ColumnSpacing
-                       + bar.ColumnDefinitions[0].MinWidth + 170   // the title's least, and room for the status and its time
+                       + 140 + 170   // the title's least, and room for the status and its time
                        + showOnly.DesiredSize.Width + tools.DesiredSize.Width;
             }
             var compact = bar.ActualWidth > 0 && bar.ActualWidth < full;
             if (compact != _model.CompactToolbar) _model.CompactToolbar = compact;
+            // folded, the title gives way too (on the Show page the status beside it names the track as well)
+            bar.ColumnDefinitions[0].MinWidth = compact ? 48 : 140;
         }
         bar.SizeChanged += (_, _) => Fit();
         tools.SizeChanged += (_, _) => Fit();      // Start becomes Stop, another mode's name
