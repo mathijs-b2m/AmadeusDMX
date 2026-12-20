@@ -88,6 +88,9 @@ private struct GenreBanner: View {
             .padding(.horizontal, big ? 18 : 14).padding(.bottom, big ? 14 : 10)
         }
         .frame(width: width, height: height)
+        // the title on the picture only: on the whole banner it would cover the genre's, the steps' and the deck's
+        // own hints (SwiftUI on the Mac shows the outer one there)
+        .help(deck.track)
         .overlay(alignment: .topLeading) { genreName }
         .overlay(alignment: .topTrailing) {  // the deck: its steps (one mark once ready) and its number
             HStack(spacing: 6) {
@@ -106,8 +109,8 @@ private struct GenreBanner: View {
                 Rectangle().fill(.green).frame(width: g.size.width * min(1, max(0, deck.vol)), height: 3)
                     .frame(maxHeight: .infinity, alignment: .bottomLeading)
             }
+            .allowsHitTesting(false)  // (the title's hint under it)
         }
-        .help(deck.track)
     }
 
     /// The genre, large, top left: the card says at a glance what plays (and in which style, when the set lights it
