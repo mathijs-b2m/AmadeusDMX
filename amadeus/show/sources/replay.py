@@ -2,11 +2,14 @@
 
 The recording is JSON lines, one per reading: {"t": seconds since the start, "master": n, "decks": [...]}
 with the decks as `amadeus probe --emit` sends them (the AmadeusLink plugin's format, plus title/artist).
+Without a `file` option it plays AMADEUS_REPLAY: an app started with it set plays a recorded night (a soak test of
+the app itself, tools/soak_night.py), since the apps pass no options to a DJ software's integration.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -38,8 +41,11 @@ def reading(msg: dict, now: float) -> list[Deck]:
 class Replay(Source):
     label = "Replay"
 
-    def __init__(self, file: str, loop: int = 0):
+    def __init__(self, file: str = "", loop: int = 0):
         super().__init__()
+        file = file or os.environ.get("AMADEUS_REPLAY", "")
+        if not file:
+            raise SystemExit("The replay source needs a recording: --opt file=NIGHT.jsonl (or AMADEUS_REPLAY)")
         self.lines = [json.loads(x) for x in Path(file).read_text(encoding="utf-8").splitlines() if x.strip()]
         self.name = f"replay of {Path(file).name}"
         self.loop = bool(loop)

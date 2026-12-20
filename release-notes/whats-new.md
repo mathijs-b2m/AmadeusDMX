@@ -23,6 +23,11 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 ### Español
 
 - Un track de club ya no se ilumina como jazz, R&B o chill porque la IA se equivocó o el archivo tiene una etiqueta de género incorrecta: cuando la música suena claramente como un track de club, con un bombo constante y sin canto de principio a fin, el show sigue a la música. Las canciones cantadas conservan su género.
+- Restarting the show no longer wipes its log: the last run's log is kept (the last 20 runs, in the data folder's `.cache/logs`), so after a problem at a gig you can still send it. The log now also holds the show's errors, and if the show ever hangs, where it got stuck.
+
+### Español
+
+- Reiniciar el show ya no borra su log: se guarda el log de la ejecución anterior (las últimas 20, en `.cache/logs` de la carpeta de datos), así que después de un problema en un evento todavía puedes enviarlo. El log ahora también guarda los errores del show y, si alguna vez se congela, dónde se quedó atorado.
 
 ## 1.12.0
 

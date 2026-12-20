@@ -255,9 +255,10 @@ instead of writing the same one again. You need a free GitHub account.
      the software to do.
 3. **Attach what helps us see it.** A short phone video of the lights with the music audible is gold. Add the
    app's version (Settings › General), your fixtures and DMX interface, and when it matters the files from your
-   data folder: your set and rig (`config/sets/`, `config/rigs/`) and the live show's log (`.cache/live.log`).
-   The data folder is `~/Library/Application Support/Amadeus DMX` on a Mac and `%LOCALAPPDATA%\Amadeus DMX` on
-   Windows. Drag the files into the issue.
+   data folder: your set and rig (`config/sets/`, `config/rigs/`) and the live show's log (`.cache/live.log`;
+   earlier runs, after a restart, are in `.cache/logs/`). The data folder is
+   `~/Library/Application Support/Amadeus DMX` on a Mac and `%LOCALAPPDATA%\Amadeus DMX` on Windows. Drag the
+   files into the issue.
 4. **We reply on the issue**, label it (`fixture`, `sync`, `windows`, `safety`, …) and may ask you to try
    something. Fixes ship in the next release and the app updates itself; when it's fixed, we close the issue
    with the version that has it.

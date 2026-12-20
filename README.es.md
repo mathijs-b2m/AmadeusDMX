@@ -272,8 +272,9 @@ formularios están en inglés.
 3. **Adjunta lo que nos ayude a verlo.** Un video corto con el celular de las luces, con la música audible, vale
    oro. Agrega la versión de la app (Configuración › General), tus fixtures y tu interfaz DMX y, cuando importe,
    los archivos de tu carpeta de datos: tu set y tu rig (`config/sets/`, `config/rigs/`) y el log del show en vivo
-   (`.cache/live.log`). La carpeta de datos es `~/Library/Application Support/Amadeus DMX` en una Mac y
-   `%LOCALAPPDATA%\Amadeus DMX` en Windows. Arrastra los archivos al issue.
+   (`.cache/live.log`; las ejecuciones anteriores, después de reiniciar, están en `.cache/logs/`). La carpeta de
+   datos es `~/Library/Application Support/Amadeus DMX` en una Mac y `%LOCALAPPDATA%\Amadeus DMX` en Windows.
+   Arrastra los archivos al issue.
 4. **Respondemos en el issue**, le ponemos una etiqueta (`fixture`, `sync`, `windows`, `safety`, …) y puede que
    te pidamos probar algo. Las correcciones salen en la siguiente versión y la app se actualiza sola; cuando está
    corregido, cerramos el issue con la versión que lo trae.
