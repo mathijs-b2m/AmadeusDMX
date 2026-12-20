@@ -102,8 +102,19 @@ def recording(tracks: list[Path], hours: float, path: Path) -> list[dict]:
     return plays
 
 
+_cpu_seen: dict[int, tuple[float, float]] = {}
+
+
 def proc_stats(pid: int) -> tuple[float, float, int]:
-    """(memory MB, CPU % since the last sample, threads) of a process, from ps."""
+    """(memory MB, CPU %, threads) of a process: ps on a Mac or Linux, the process's counters on Windows."""
+    if sys.platform == "win32":
+        from amadeus.system import process_stats
+
+        st = process_stats(pid)
+        now, cpu_s = time.monotonic(), st.get("cpu_s", 0.0)
+        t0, c0 = _cpu_seen.get(pid, (now, cpu_s))
+        _cpu_seen[pid] = (now, cpu_s)
+        return st.get("mem_mb", 0.0), round(100 * (cpu_s - c0) / max(now - t0, 1e-9), 1), st.get("threads", 0)
     try:
         r = subprocess.run(["ps", "-o", "rss=,%cpu=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
         rss, cpu = r.stdout.split()
@@ -192,7 +203,10 @@ def main():
             await watch(proc, a.ws_port, a.hours, a.out, a.level_every)
         finally:
             if proc.returncode is None:
-                proc.send_signal(2)
+                if sys.platform == "win32":
+                    proc.terminate()
+                else:
+                    proc.send_signal(2)
                 try:
                     await asyncio.wait_for(proc.wait(), 10)
                 except TimeoutError:
