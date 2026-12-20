@@ -158,6 +158,27 @@ public sealed partial class MainWindow : Window
             Grid.SetColumn(cell, column);
             bar.Children.Add(cell);
         }
+        // short on room (a narrow window): the menus fold to their icons, so the tools on the right keep their place.
+        // What the bar needs is measured with the menus' names showing; folded, the last such measure decides when
+        // there is room to unfold again.
+        double full = 0;
+        void Fit()
+        {
+            if (!_model.CompactToolbar)
+            {
+                var inf = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+                showOnly.Measure(inf);
+                tools.Measure(inf);
+                full = bar.Padding.Left + bar.Padding.Right + 3 * bar.ColumnSpacing
+                       + bar.ColumnDefinitions[0].MinWidth + 170   // the title's least, and room for the status and its time
+                       + showOnly.DesiredSize.Width + tools.DesiredSize.Width;
+            }
+            var compact = bar.ActualWidth > 0 && bar.ActualWidth < full;
+            if (compact != _model.CompactToolbar) _model.CompactToolbar = compact;
+        }
+        bar.SizeChanged += (_, _) => Fit();
+        tools.SizeChanged += (_, _) => Fit();      // Start becomes Stop, another mode's name
+        showOnly.SizeChanged += (_, _) => Fit();   // another set or rig, the Show page and back
         bar.BindAll(_model, Titles);
         bar.Bind(_model.Feed, nameof(LiveFeed.Hello), Titles);
         return bar;
