@@ -11,7 +11,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
-## Unreleased
+## 1.12.0
 
 - **DJ Spot:** mark one or more lights on a rig as a DJ spot (*Lights the DJ* in the rig editor). They leave the show and light the DJ all night, through blackouts, strobes and between tracks, in a soft warm white: Amadeus works out how much light each gives from how strong it is, how far it is from the DJ and how bright the stage is. A moving head aims at the DJ and zooms to frame them.
 - The track card shows the playing track on a picture of its genre, with the genre and the title in large type (three pictures for every genre). The picture takes on the colours the lights play and glows with them, in *Perform Only* too, where the card is larger. The preparation steps are small icons, explained when you hover; once a track is ready they fold into one *Ready* mark.
@@ -22,9 +22,16 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Movement:** moving heads glide at a steady pace of their own while the lights play the rhythm, and go on the beat where the music asks for it, like the peak of a drop. Pick *Flowing* or *Beat* in the Night panel to keep one.
 - **Ambience mode:** slow gobos, prisms and colour melts with no beat, for dinners, entrances and the room before the doors open. Its banner has a *Turn Off*.
 - **Show Cam:** the visualiser cuts and dissolves between camera angles by itself, and *Clean Stage* hides everything but the stage for recording.
-- **Test Bench:** try several lights side by side by hand, a hazer too; a light can follow another as its clone or its mirror.
+- **Test Bench:** try several lights side by side by hand, a hazer too; a light can follow another as its clone or its mirror. Trying values on a light no longer drops it to black in between.
 - **DMX Output** has its own set picker, with *Save* and *Revert* in the page.
 - **GigBARs and party bars** play as their separate lights: pars, derbies, strobes and lasers.
+- **Linked fixtures:** one light can be in several sets. Change its name, address, mode or calibration in one set and the others follow, and it hangs in the same place on every rig they share. Duplicate a set as the same lights or as separate ones, *Combine* several sets into one, and *Lights Copied Between Sets* finds lights you copied by hand and links them.
+- Right-click a set or a rig in its list for its menu: duplicate, rename, show in Finder or File Explorer, delete.
+- Heads with an animation wheel or a second gobo wheel, like the MAC 700, lay a slowly moving texture over their gobo in Ambience mode, calm parts and build-ups.
+- A laser hung high may lie flat over the crowd, and a laser aimed by hand keeps its pattern on its aim instead of fanning up to the ceiling. Timecode shows take a named show's colours.
+- Reading a manual with AI (*Add Fixtures › From Manual*, *Import Manual* in the mapper) shows a spinner and the time so far.
+- A track's title alone no longer overrules a genre clearly heard in its sound.
+- **Mac:** big rigs, around a hundred lights with lasers, no longer crash the visualiser.
 - Quitting or closing the window during a show asks first: the lights go dark the moment the show stops.
 - Wall uplighters strike full in every phrase, and a light asked to shine strikes full: calm parts lower only the glow.
 - Mirrored lights play alike again.
@@ -50,9 +57,16 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Movimiento:** los cabezales se deslizan a un ritmo propio y constante mientras las luces marcan el ritmo, y van al compás donde la música lo pide, como el pico de un drop. Elige *Fluido* o *Al ritmo* en el panel de la noche para quedarte con uno.
 - **Modo Ambiente:** gobos lentos, prismas y colores que se funden sin ritmo, para cenas, entradas y la sala antes de abrir. Su aviso tiene *Apagar*.
 - **Show Cam:** el visualizador corta y funde entre ángulos de cámara por sí solo, y *Escenario limpio* oculta todo menos el escenario para grabar.
-- **Banco de pruebas:** prueba varias luces lado a lado a mano, también una máquina de haze; una luz puede seguir a otra como su clon o su espejo.
+- **Banco de pruebas:** prueba varias luces lado a lado a mano, también una máquina de haze; una luz puede seguir a otra como su clon o su espejo. Probar valores en una luz ya no la deja a oscuras entre uno y otro.
 - **Salida DMX** tiene su propio selector de set, con *Guardar* y *Revertir* en la página.
 - **GigBARs y barras de fiesta** tocan como sus luces por separado: pares, derbys, estrobos y láseres.
+- **Fixtures vinculados:** una luz puede estar en varios sets. Cambia su nombre, dirección, modo o calibración en un set y los demás la siguen, y cuelga en el mismo lugar en cada rig que comparten. Duplica un set como las mismas luces o como luces separadas, *Combinar* une varios sets en uno, y *Luces copiadas entre sets* encuentra las luces que copiaste a mano y las vincula.
+- Haz clic derecho en un set o un rig de su lista para ver su menú: duplicar, renombrar, mostrar en el Finder o el Explorador de archivos, eliminar.
+- Los cabezales con rueda de animación o una segunda rueda de gobos, como el MAC 700, ponen una textura que se mueve despacio sobre su gobo en el modo Ambiente, las partes tranquilas y las subidas.
+- Un láser colgado alto puede quedar plano sobre el público, y un láser apuntado a mano mantiene su figura en su punto en vez de abrirse hasta el techo. Los shows de timecode toman los colores de un show con nombre.
+- Leer un manual con IA (*Agregar fixtures › Desde el manual*, *Importar manual* en el mapeador) muestra un indicador de progreso y el tiempo transcurrido.
+- El título de un tema por sí solo ya no se impone a un género que se oye claramente en su sonido.
+- **Mac:** los rigs grandes, de unas cien luces con láseres, ya no hacen fallar el visualizador.
 - Salir o cerrar la ventana durante un show pregunta primero: las luces se apagan en cuanto el show se detiene.
 - Los uplights de pared golpean a fondo en cada frase, y una luz que debe brillar golpea a fondo: las partes tranquilas solo bajan el brillo de fondo.
 - Las luces en espejo vuelven a tocar igual.
