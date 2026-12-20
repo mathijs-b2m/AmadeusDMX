@@ -14,10 +14,12 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 ## Unreleased
 
 - When a groove ends and the music calms down, the lights now calm down with it: they no longer go soft a bar or two while the beat is still going, or stay busy after it has stopped. Tracks are analysed again the first time they play after the update.
+- **Mac:** On the playing track's picture in the decks card, hovering the step icons, the pause sign or the deck number shows what they mean again, instead of the track's title.
 
 ### Español
 
 - Cuando un groove termina y la música se calma, las luces ahora se calman con ella: ya no se suavizan uno o dos compases antes mientras el ritmo sigue, ni siguen agitadas después de que se detuvo. Los tracks se vuelven a analizar la primera vez que suenan después de la actualización.
+- **Mac:** En la imagen del track que suena en la tarjeta de decks, al pasar el puntero sobre los íconos de los pasos, la pausa o el número del deck se vuelve a ver qué significan, en vez del título del track.
 
 ## 1.12.1
 
