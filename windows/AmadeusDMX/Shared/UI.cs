@@ -234,16 +234,26 @@ public static partial class UI
     public static void Select<T>(this ComboBox c, T value) => Quietly(c, () =>
         c.SelectedIndex = c.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => i.Tag is T t && EqualityComparer<T>.Default.Equals(t, value)));
 
-    /// Side-by-side choices (SwiftUI's segmented Picker): toggle buttons of which one is on.
+    /// Side-by-side choices (SwiftUI's segmented Picker): toggle buttons of which one is on, joined into one
+    /// control (rounded at its two ends only), every segment as wide as the others.
     public static Stack Segmented<T>(IReadOnlyList<T> items, T selected, Func<T, string> title, Action<T> changed)
     {
-        var row = HStack(2);
+        var row = HStack(0);
         var buttons = new List<ToggleButton>();
-        foreach (var item in items)
+        for (var i = 0; i < items.Count; i++)
         {
+            var item = items[i];
             // the title wraps ("Front 90°" on two lines) when the row is too narrow, instead of being cut off
             var label = new TextBlock { Text = title(item), TextWrapping = TextWrapping.WrapWholeWords, TextAlignment = TextAlignment.Center };
-            var b = new ToggleButton { Content = label, HorizontalContentAlignment = HorizontalAlignment.Center, IsChecked = EqualityComparer<T>.Default.Equals(item, selected), Tag = item };
+            double left = i == 0 ? 4 : 0, right = i == items.Count - 1 ? 4 : 0;
+            var b = new ToggleButton
+            {
+                Content = label, HorizontalContentAlignment = HorizontalAlignment.Center, IsChecked = EqualityComparer<T>.Default.Equals(item, selected), Tag = item,
+                // fills its share of the row: no gaps between the segments, whatever the row's width
+                HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                CornerRadius = new CornerRadius(left, right, right, left),
+                Margin = new Thickness(i == 0 ? 0 : -1, 0, 0, 0),   // neighbours share one border line
+            };
             b.Click += (_, _) =>
             {
                 foreach (var o in buttons) o.IsChecked = ReferenceEquals(o, b);

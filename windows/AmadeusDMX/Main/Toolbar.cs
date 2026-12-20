@@ -5,6 +5,13 @@ using static AmadeusDMX.Formatting;
 
 namespace AmadeusDMX;
 
+static class ToolbarLabel
+{
+    /// A menu's face: icon and name, or the icon alone when the toolbar is short on room (the name is in its tooltip).
+    public static UIElement Make(AppModel model, string symbol, string title) =>
+        model.CompactToolbar ? UI.Icon(symbol) : UI.Label(symbol, title);
+}
+
 /// The rig and the set the show runs with: "showcase on club". Most people have one set, and a rig per venue.
 public sealed class SetMenu(AppModel model)
 {
@@ -26,12 +33,15 @@ public sealed class SetMenu(AppModel model)
             }, "square.split.bottomrightquarter"));
             return UI.Menu([.. items]);
         });
-        return button.Bind(model, [nameof(AppModel.Combinations), nameof(AppModel.ShowLabel), nameof(AppModel.EngineRunning)], b =>
+        return button.Bind(model, [nameof(AppModel.Combinations), nameof(AppModel.ShowLabel), nameof(AppModel.EngineRunning),
+                                   nameof(AppModel.CompactToolbar)], b =>
         {
-            b.Content = UI.Label("square.split.bottomrightquarter", model.Combinations.Count == 0 ? L("No Combination") : model.ShowLabel);
+            var name = model.Combinations.Count == 0 ? L("No Combination") : model.ShowLabel;
+            b.Content = ToolbarLabel.Make(model, "square.split.bottomrightquarter", name);
             b.IsEnabled = !model.EngineRunning;
-            b.Tooltip(model.EngineRunning ? L("A show runs with this set on this rig; stop it to switch")
-                : L("The set on the rig the show runs with: the combinations made on the Rigs page"));
+            var tip = model.EngineRunning ? L("A show runs with this set on this rig; stop it to switch")
+                : L("The set on the rig the show runs with: the combinations made on the Rigs page");
+            b.Tooltip(model.CompactToolbar ? $"{name}. {tip}" : tip);
         });
     }
 }
@@ -121,13 +131,14 @@ public sealed class DirectorMenu(AppModel model)
         });
         Show();
         // the set's director: read again whenever the show's set or rig changes (SwiftUI's .task(id:))
+        _button.Bind(model, [nameof(AppModel.CompactToolbar)], _ => Show());
         return _button.Bind(model, [nameof(AppModel.SelectedRig), nameof(AppModel.SelectedSet)], b => { _ = Load(); });
     }
 
     void Show()
     {
         if (_button is null) return;
-        _button.Content = UI.Label(_current is "rules" or "" ? "list.bullet.rectangle" : "sparkles", Short);
+        _button.Content = ToolbarLabel.Make(model, _current is "rules" or "" ? "list.bullet.rectangle" : "sparkles", Short);
         _button.IsEnabled = model.SelectedSet.Length > 0;
         _button.Tooltip(L("Decision model of this set: {0}", _options.FirstOrDefault(o => o.Value == _current)?.Label ?? _current));
     }
@@ -173,9 +184,9 @@ public sealed class ModeMenu(AppModel model)
     {
         var button = UI.MenuButton(new Border(), () => UI.Menu([.. ShowModes.All.Select(m =>
             (MenuFlyoutItemBase)UI.Choice(m.Title(), "mode", model.Mode == m, () => model.SetMode(m), m.Symbol()).Tooltip(m.Detail()))]));
-        return button.Bind(model, nameof(AppModel.Mode), b =>
+        return button.Bind(model, [nameof(AppModel.Mode), nameof(AppModel.CompactToolbar)], b =>
         {
-            b.Content = UI.Label(model.Mode.Symbol(), model.Mode.Title());
+            b.Content = ToolbarLabel.Make(model, model.Mode.Symbol(), model.Mode.Title());
             b.Tooltip($"{model.Mode.Title()}: {model.Mode.Detail()}");
         });
     }

@@ -237,6 +237,10 @@ public sealed class AppModel : Observable
     /// reasoning phrase by phrase (the moment itself is on the track card; its Why opens the Director tab).
     bool _showInspector = true;
     public bool ShowInspector { get => _showInspector; set => Set(ref _showInspector, value); }
+    /// The toolbar is short on room (a narrow window): the set, AI and mode menus show their icon only, so Start/Stop
+    /// and the Night Panel button never fall off its edge. Set by the toolbar itself (MainWindow.Toolbar).
+    bool _compactToolbar;
+    public bool CompactToolbar { get => _compactToolbar; set => Set(ref _compactToolbar, value); }
     SideTab _sideTab = SideTab.Night;
     public SideTab SideTab { get => _sideTab; set => Set(ref _sideTab, value); }
     bool _cleanStage;
