@@ -142,12 +142,41 @@ def test_a_tempo_glide_builds_one_at_a_time_and_keeps_few(monkeypatch):
     ins._builder(2)  # it builds what the deck asks for now, not every tempo it passed
     assert built == [(157.9, "groove")]
     assert 2 not in ins.builders
-    for i in range(20):
-        deck.bpm = deck.bpm0 = 100.0 + i
+    for i in range(20):  # (other tracks: a step, no glide)
+        deck.bpm = deck.bpm0 = 100.0 + 2 * i
         ins.get(deck)
         ins._builder(2)
     assert len([k for k in ins.shows if k[0] == 2]) <= standin.KEEP
     assert ins.get(deck) is not None
+
+
+def test_a_tempo_glide_never_goes_dark(monkeypatch, capsys):
+    """The stand-in for the tempo of now is never ready while it glides: the one before plays on (a synced mix of
+    streamed tracks was dark for its whole length), and a deck that comes in meanwhile gets the nearest."""
+    started, clock = _no_threads(monkeypatch), [100.0]
+    monkeypatch.setattr(standin.time, "monotonic", lambda: clock[0])
+    show = lambda bpm: (type("A", (), {"bpm": bpm})(),)  # noqa: E731
+    ins = standin.StandIns({}, False)
+    deck = Deck(1, "", 10.0, 300.0, True, 122.0, 122.0, 1.0, 0.0, title="x")
+    first = ins.shows[(1, 122.0, "", "groove")] = show(122.0)
+    assert ins.get(deck) is first
+    ins.shows[(1, 125.0, "", "groove")] = show(125.0)  # (one that is ready on the way: no fade to it and off again)
+    for i in range(61):  # 122 → 128 BPM
+        clock[0] += 0.25
+        deck.bpm = deck.bpm0 = 122.0 + i / 10
+        assert ins.get(deck) is first
+    assert started == []
+    clock[0] += 2 * standin.SETTLE_S
+    assert ins.get(deck) is first and started == [1]  # settled: its own is built, the old one plays on meanwhile
+    settled = ins.shows[(1, 128.0, "", "groove")] = show(128.0)
+    assert ins.get(deck) is settled
+    assert capsys.readouterr().out.count("not prepared yet") == 2  # (said per stand-in, not per step of the glide)
+
+    coming = Deck(2, "", 0.0, 300.0, True, 126.0, 126.0, 1.0, 0.0, title="y")
+    assert ins.get(coming) is None  # (its own engine: never the other deck's)
+    ins.shows[(2, 124.0, "", "groove")], near = show(124.0), show(125.8)
+    ins.shows[(2, 125.8, "", "groove")] = near
+    assert ins.get(coming) is near
 
 
 def test_a_failed_build_is_not_retried_in_a_loop(monkeypatch):

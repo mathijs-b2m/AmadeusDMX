@@ -11,7 +11,9 @@ crossfades).
 from __future__ import annotations
 
 import dataclasses
+import math
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +26,8 @@ FPS = 46.875
 BARS = 8  # per phrase
 DEFAULT_BPM = 120.0  # the DJ software doesn't say the tempo (rare)
 LOOP_PHRASES = 4  # the groove repeats after this many phrases
+SETTLE_S = 1.0  # a tempo that moved this recently still glides: the stand-in that plays is kept until it settles
+GLIDE_BPM = 1.0  # a bigger step than this at once is another track or a jump, not a glide
 KEEP = 6  # stand-ins kept per deck (a tempo glide asks for a new one every 0.1 BPM)
 
 # What the groove plays as, when the DJ software says which part of the track plays (djay Pro 6's OSC: its own
@@ -178,13 +182,15 @@ class StandIns:
         self.playing: dict[int, tuple] = {}  # deck → (kind, show) it last got: kept while the next kind builds
         self.wanted: dict[int, list] = {}  # deck → the stand-ins it asked for last, most needed first
         self.builders: set[int] = set()  # decks with a build running: one at a time each, never a thread per ask
+        self.tempo: dict[int, tuple] = {}  # deck → (its tempo at the last ask, when it last moved a little)
         self.said: set[tuple] = set()  # (deck, file, bpm) already logged
         self.last_bpm = 0.0  # the tempo the night last played at: for a track whose own tempo nobody knows
         self.lock = threading.Lock()
 
     def get(self, deck):
-        """The stand-in show for this deck's tempo (None while it is being built). Ask early, as soon as an
-        unprepared track is on a deck, so it is there when the DJ presses play."""
+        """The stand-in show for this deck's tempo; while that one is being built, the one it played last or the
+        nearest in tempo (None only before the deck's first). Ask early, as soon as an unprepared track is on a
+        deck, so it is there when the DJ presses play."""
         bpm, style = round(track_bpm(deck, self.last_bpm), 1), self.style_genre()
         kind, after = kind_of(getattr(deck, "section", "")), kind_of(getattr(deck, "upcoming", ""))
         slow = self.ambient()  # the operator's Ambience: the same slow light whatever part plays
@@ -192,21 +198,34 @@ class StandIns:
         if slow:
             kind = after = plain
         with self.lock:  # its part; a plain groove first-aid; the next part
+            now, was = time.monotonic(), self.playing.get(deck.deck)
+            before, moved = self.tempo.get(deck.deck, (bpm, -math.inf))
+            if bpm != before:
+                moved = now if abs(bpm - before) <= GLIDE_BPM else -math.inf
+            self.tempo[deck.deck] = (bpm, moved)
+            if was and now - moved < SETTLE_S:  # a glide (a mix on sync): no build, and no fade, for every step of it
+                bpm = was[1][0].bpm
             wanted = [(deck.deck, bpm, style, k) for k in dict.fromkeys((kind, plain, after))]
             self.wanted[deck.deck] = wanted
             if deck.deck not in self.builders and any(k not in self.shows for k in wanted):
                 self.builders.add(deck.deck)
                 threading.Thread(target=self._builder, args=(deck.deck,), daemon=True).start()
             show = self.shows.get((deck.deck, bpm, style, kind))
-            was = self.playing.get(deck.deck)
             if show is None and was and was[1][0].bpm == bpm:
                 show = was[1]  # the part before plays on while this one builds
             elif show is None:
                 show = self.shows.get((deck.deck, bpm, style, plain))
+            if show is None and was:  # the new tempo's is being built: waiting for it would be dark
+                show = was[1]
+            elif show is None:  # a deck that comes in while it glides: the nearest one that is ready
+                ready = [v for k, v in self.shows.items() if k[0] == deck.deck]
+                show = min(ready, key=lambda v: abs(v[0].bpm - bpm), default=None)
             if show is not None:
                 if was and was[1] is not show and kind != plain and deck.play:
                     print(f"  ♩ deck {deck.deck}: {deck.section} by the DJ software: the groove plays a {kind}")
                 self.playing[deck.deck] = (kind, show)
+        if show is not None:
+            bpm = round(show[0].bpm, 1)  # (the one that plays: not a line for every step of a glide)
         if show is not None and deck.play and (deck.deck, deck.file, bpm) not in self.said:
             self.said.add((deck.deck, deck.file, bpm))
             title = f"{deck.artist} – {deck.title}".strip(" –")
@@ -252,6 +271,6 @@ class StandIns:
             keep = set(self.wanted.get(n, ()))
             playing = self.playing.get(n)
             mine = [k for k in self.shows if k[0] == n]
-            for k in mine[: max(0, len(mine) - KEEP)]:  # the oldest go, never one asked for or playing
-                if k not in keep and not (playing and self.shows[k] is playing[1]):
-                    del self.shows[k]
+            spare = [k for k in mine if k not in keep and not (playing and self.shows[k] is playing[1])]
+            for k in spare[: max(0, len(mine) - KEEP)]:  # the oldest go, never one asked for or playing
+                del self.shows[k]
