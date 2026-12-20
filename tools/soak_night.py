@@ -10,6 +10,13 @@ gap between two feed frames. The engine's own log (with its health lines) is the
     python tools/soak_night.py --hours 3 --set concert60 --rig concert60 --out /tmp/soak
 
 Stop it with Ctrl+C; the CSV and the log stay.
+
+`--app PATH` soaks an app instead: the sandbox becomes an engine folder of its own (this checkout's code linked in)
+and the app starts on it with launch options that last that one run (`-engineRoot`, `-djSource replay`,
+`-startLive YES`; nothing it saves changes), playing the night from AMADEUS_REPLAY. The CSV then has the app's
+memory, CPU and threads next to the engine's.
+
+    python tools/soak_night.py --hours 3 --out /tmp/soak-app --app ~/Applications/"Amadeus DMX (dev).app"
 """
 
 from __future__ import annotations
@@ -33,10 +40,11 @@ PLAY_S = 200.0  # how long a track plays before the next one is mixed in, at mos
 OVERLAP_S = 16.0
 READ_HZ = 20  # readings a second in the recording (djay sends 50; the show interpolates between them)
 TRACK_FILES = re.compile(r"\.(wav|npz|json)$")
+CODE = ("amadeus", "web", "examples", "pyproject.toml", ".venv")  # what an engine folder needs (--app)
 SUBDIRS = ("stems", "streamed", "genres", "labels", "notes", "styles", "trajectories")
 
 
-def sandbox(data: Path, out: Path) -> Path:
+def sandbox(data: Path, out: Path, engine: bool = False) -> Path:
     """out/data: the config copied, the cache's track files and track caches linked (read, and new files land in
     the sandbox); no logs, no look counter, no night memory, no .env."""
     box = out / "data"
@@ -50,8 +58,13 @@ def sandbox(data: Path, out: Path) -> Path:
         if p.is_dir() and p.name in SUBDIRS or p.is_file() and TRACK_FILES.search(p.name) and "plan" not in p.name:
             (cache / p.name).symlink_to(p)
     fixtures = data / "fixtures"
-    if fixtures.is_dir() and fixtures.resolve() != (ROOT / "fixtures").resolve():
+    if engine or fixtures.is_dir() and fixtures.resolve() != (ROOT / "fixtures").resolve():
         (box / "fixtures").symlink_to(fixtures)
+    if engine:  # an engine folder: this checkout's code (its .venv may be a link to the main checkout's)
+        for name in CODE:
+            src = (ROOT / name) if (ROOT / name).exists() else (data / name)
+            if src.exists():
+                (box / name).symlink_to(src.resolve())
     return box
 
 
@@ -124,7 +137,20 @@ def proc_stats(pid: int) -> tuple[float, float, int]:
         return 0.0, 0.0, 0
 
 
-async def watch(proc, ws_port: int, hours: float, out: Path, level_every: float):
+def child_engine(app_pid: int) -> int | None:
+    """The engine an app started: its child running `amadeus live`."""
+    try:
+        r = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in r.stdout.splitlines():
+        pid, ppid, cmd = line.strip().split(None, 2)
+        if int(ppid) == app_pid and "amadeus" in cmd and " live" in cmd:
+            return int(pid)
+    return None
+
+
+async def watch(proc, ws_port: int, hours: float, out: Path, level_every: float, app: bool = False):
     from websockets.asyncio.client import connect
 
     gaps = {"worst": 0.0, "frames": 0, "last": None}
@@ -132,8 +158,9 @@ async def watch(proc, ws_port: int, hours: float, out: Path, level_every: float)
     rows = out / "soak.csv"
     with rows.open("w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["elapsed_min", "mem_mb", "cpu_pct", "threads", "frames", "worst_gap_ms"])
-        for _ in range(120):  # the engine starts its feed
+        head = ["elapsed_min", "mem_mb", "cpu_pct", "threads", "frames", "worst_gap_ms"]
+        w.writerow(head + (["app_mem_mb", "app_cpu_pct", "app_threads"] if app else []))
+        for _ in range(240):  # the engine starts its feed
             try:
                 ws = await connect(f"ws://127.0.0.1:{ws_port}", max_size=None)
                 break
@@ -159,10 +186,14 @@ async def watch(proc, ws_port: int, hours: float, out: Path, level_every: float)
                 await ws.send(json.dumps({"type": "arc", "level": levels[k % len(levels)]}))
                 next_level += level_every
             if now >= next_sample:
-                mem, cpu, th = proc_stats(proc.pid)
-                w.writerow(
-                    [round((now - t0) / 60, 1), round(mem), cpu, th, gaps["frames"], round(gaps["worst"] * 1000)]
-                )
+                engine = child_engine(proc.pid) if app else proc.pid
+                mem, cpu, th = proc_stats(engine) if engine else (0.0, 0.0, 0)
+                worst = round(gaps["worst"] * 1000)
+                row = [round((now - t0) / 60, 1), round(mem), cpu, th, gaps["frames"], worst]
+                if app:
+                    amem, acpu, ath = proc_stats(proc.pid)
+                    row += [round(amem), acpu, ath]
+                w.writerow(row)
                 fh.flush()
                 gaps.update(worst=0.0, frames=0)
                 next_sample += SAMPLE_S
@@ -182,9 +213,10 @@ def main():
     ap.add_argument("--port", type=int, default=18080)
     ap.add_argument("--ws-port", type=int, default=18765)
     ap.add_argument("--level-every", type=float, default=900.0, help="seconds between intensity changes")
+    ap.add_argument("--app", type=Path, help="soak this app (Amadeus DMX.app, or AmadeusDMX.exe) instead")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    box = sandbox(a.data.resolve(), a.out)
+    box = sandbox(a.data.resolve(), a.out, engine=bool(a.app))
     tracks = pick_tracks(box / ".cache", a.tracks, a.seed)
     if not tracks:
         raise SystemExit("no decoded tracks in the cache to play")
@@ -195,14 +227,29 @@ def main():
            "--source", "replay", "--opt", f"file={a.out / 'night.jsonl'}", "--dmx", a.dmx,
            "--port", str(a.port), "--ws-port", str(a.ws_port), "--health", "30"]  # fmt: skip
 
+    if a.app:  # the app starts the engine itself, on its own ports, with the set and rig made active here
+        (box / "config" / "active-set").write_text(a.set, encoding="utf-8")
+        (box / "config" / "active-rig").write_text(a.rig, encoding="utf-8")
+        exe = a.app / "Contents" / "MacOS" / "AmadeusDMX" if a.app.suffix == ".app" else a.app
+        cmd = [str(exe), "-engineRoot", str(box), "-djSource", "replay", "-startLive", "YES"]
+        env = {**env, "AMADEUS_REPLAY": str(a.out / "night.jsonl")}
+        env.pop("AMADEUS_DATA")
+        a.ws_port = 8765
+
     async def run():
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
         try:
-            await watch(proc, a.ws_port, a.hours, a.out, a.level_every)
+            await watch(proc, a.ws_port, a.hours, a.out, a.level_every, app=bool(a.app))
         finally:
-            if proc.returncode is None:
+            engine = child_engine(proc.pid) if a.app and sys.platform != "win32" else None
+            if engine:  # stop the show first: the app asks before quitting while one plays
+                os.kill(engine, 2)
+                await asyncio.sleep(5)
+            if proc.returncode is None and a.app:
+                proc.kill()
+            elif proc.returncode is None:
                 if sys.platform == "win32":
                     proc.terminate()
                 else:
