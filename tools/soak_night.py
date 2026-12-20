@@ -255,6 +255,9 @@ async def watch(proc, ws_port: int, hours: float, out: Path, level_every: float,
 
 
 def main():
+    from amadeus.system import utf8_output
+
+    utf8_output()  # (a Windows console's code page has no arrows)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--hours", type=float, default=3.0)
     ap.add_argument("--set", default="concert60")
