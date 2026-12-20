@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- The lights no longer go dark while the tempo glides in a mix of streamed tracks that aren't prepared yet: the light show that plays carries on until the new tempo settles.
+
+### Español
+
+- Las luces ya no se apagan mientras el tempo cambia poco a poco en una mezcla de tracks en streaming que todavía no están preparados: el show de luces en curso continúa hasta que el nuevo tempo se estabiliza.
+
 ## 1.12.0
 
 - **DJ Spot:** mark one or more lights on a rig as a DJ spot (*Lights the DJ* in the rig editor). They leave the show and light the DJ all night, through blackouts, strobes and between tracks, in a soft warm white: Amadeus works out how much light each gives from how strong it is, how far it is from the DJ and how bright the stage is. A moving head aims at the DJ and zooms to frame them.
