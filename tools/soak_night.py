@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # (amadeus from this checkout)
 SAMPLE_S = 30.0
 PLAY_S = 200.0  # how long a track plays before the next one is mixed in, at most
 OVERLAP_S = 16.0
@@ -44,7 +45,18 @@ CODE = ("amadeus", "web", "examples", "pyproject.toml", ".venv")  # what an engi
 SUBDIRS = ("stems", "streamed", "genres", "labels", "notes", "styles", "trajectories")
 
 
-def sandbox(data: Path, out: Path, engine: bool = False) -> Path:
+def link(target: Path, at: Path):
+    """A symlink; on Windows without the right to make one, a junction for a folder and a copy for a file."""
+    try:
+        at.symlink_to(target)
+    except OSError:
+        if target.is_dir():
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(target)], check=True, capture_output=True)
+        else:
+            shutil.copy2(target, at)
+
+
+def sandbox(data: Path, out: Path, engine: bool = False, tracks: bool = True) -> Path:
     """out/data: the config copied, the cache's track files and track caches linked (read, and new files land in
     the sandbox); no logs, no look counter, no night memory, no .env."""
     box = out / "data"
@@ -54,18 +66,60 @@ def sandbox(data: Path, out: Path, engine: bool = False) -> Path:
     (box / "config" / "show-arc.json").unlink(missing_ok=True)  # a night of its own
     cache = box / ".cache"
     cache.mkdir(parents=True)
-    for p in (data / ".cache").iterdir():
+    for p in (data / ".cache").iterdir() if tracks else ():
         if p.is_dir() and p.name in SUBDIRS or p.is_file() and TRACK_FILES.search(p.name) and "plan" not in p.name:
-            (cache / p.name).symlink_to(p)
+            link(p, cache / p.name)
     fixtures = data / "fixtures"
     if engine or fixtures.is_dir() and fixtures.resolve() != (ROOT / "fixtures").resolve():
-        (box / "fixtures").symlink_to(fixtures)
+        link(fixtures, box / "fixtures")
     if engine:  # an engine folder: this checkout's code (its .venv may be a link to the main checkout's)
         for name in CODE:
             src = (ROOT / name) if (ROOT / name).exists() else (data / name)
             if src.exists():
-                (box / name).symlink_to(src.resolve())
+                link(src.resolve(), box / name)
     return box
+
+
+TEMPOS = (None, "half")  # an analysis per tempo (a half-time track has both)
+
+
+def export(cache: Path, n: int, seed: int, dest: Path):
+    """For a soak on another computer (the Windows VM): n tracks with their analyses, which are keyed by the file's
+    own path there, so they go as `<track>.<tempo>.analysis.npz/json`; --tracks-from puts them in place."""
+    from amadeus.audio.analysis import cache_paths
+
+    dest.mkdir(parents=True, exist_ok=True)
+    done = 0
+    for f in pick_tracks(cache, 10 * n, seed):
+        found = [(t, *cache_paths(f, cache, t)) for t in TEMPOS]
+        found = [x for x in found if x[1].exists() and x[2].exists()]
+        if not found or done >= n:
+            continue
+        shutil.copy2(f, dest / f.name)
+        for t, npz, js in found:
+            shutil.copy2(npz, dest / f"{f.name}.{t or 'full'}.analysis.npz")
+            shutil.copy2(js, dest / f"{f.name}.{t or 'full'}.analysis.json")
+        done += 1
+    print(f"{done} tracks with their analyses → {dest}")
+
+
+def prime(src: Path, cache: Path):
+    """The tracks an export holds, in this sandbox's cache, with their analyses under this computer's keys."""
+    from amadeus.audio.analysis import cache_paths
+
+    for f in sorted(src.glob("*.decoded.wav")):
+        dest = cache / f.name
+        if dest.is_symlink() or dest.exists():
+            dest.unlink()
+        shutil.copy2(f, dest)
+        for t in TEMPOS:
+            npz, js = src / f"{f.name}.{t or 'full'}.analysis.npz", src / f"{f.name}.{t or 'full'}.analysis.json"
+            if npz.exists() and js.exists():
+                to_npz, to_js = cache_paths(dest, cache, t)
+                shutil.copy2(npz, to_npz)
+                meta = json.loads(js.read_text(encoding="utf-8"))
+                meta["path"] = str(dest)
+                to_js.write_text(json.dumps(meta), encoding="utf-8")
 
 
 def pick_tracks(cache: Path, n: int, seed: int) -> list[Path]:
@@ -214,9 +268,20 @@ def main():
     ap.add_argument("--ws-port", type=int, default=18765)
     ap.add_argument("--level-every", type=float, default=900.0, help="seconds between intensity changes")
     ap.add_argument("--app", type=Path, help="soak this app (Amadeus DMX.app, or AmadeusDMX.exe) instead")
+    ap.add_argument(
+        "--export", type=Path, metavar="DIR", help="only write --tracks tracks + analyses here, for --tracks-from"
+    )
+    ap.add_argument(
+        "--tracks-from", type=Path, metavar="DIR", help="play the tracks an --export wrote (another computer)"
+    )
     a = ap.parse_args()
+    if a.export:
+        export(a.data.resolve() / ".cache", a.tracks, a.seed, a.export)
+        return
     a.out.mkdir(parents=True, exist_ok=True)
-    box = sandbox(a.data.resolve(), a.out, engine=bool(a.app))
+    box = sandbox(a.data.resolve(), a.out, engine=bool(a.app), tracks=not a.tracks_from)
+    if a.tracks_from:  # only the exported tracks play
+        prime(a.tracks_from, box / ".cache")
     tracks = pick_tracks(box / ".cache", a.tracks, a.seed)
     if not tracks:
         raise SystemExit("no decoded tracks in the cache to play")
