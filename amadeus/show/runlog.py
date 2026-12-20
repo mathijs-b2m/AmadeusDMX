@@ -13,9 +13,10 @@ in native code (a segfault in a library) writes its stack there too.
 
 from __future__ import annotations
 
+import ctypes
 import faulthandler
+import os
 import shutil
-import subprocess
 import time
 from pathlib import Path
 
@@ -57,11 +58,7 @@ class Tee:
         self.out, self.file, self.fresh = out, file, True
 
     def write(self, text: str) -> int:
-        try:
-            self.out.write(text)
-        except (OSError, ValueError):  # the app closed its end of the pipe: the log still gets it
-            pass
-        try:
+        try:  # the log first: when the app is gone, writing to its pipe fails and stops the show, as it should
             for line in text.splitlines(keepends=True):
                 if self.fresh:
                     now = time.time()
@@ -70,14 +67,15 @@ class Tee:
                 self.fresh = line.endswith("\n")
         except (OSError, ValueError):  # a full disk: the show plays on
             pass
+        self.out.write(text)
         return len(text)
 
     def flush(self):
-        for s in (self.out, self.file):
-            try:
-                s.flush()
-            except (OSError, ValueError):
-                pass
+        try:
+            self.file.flush()
+        except (OSError, ValueError):
+            pass
+        self.out.flush()
 
     def __getattr__(self, name):
         return getattr(self.out, name)
@@ -119,18 +117,17 @@ class RunLog:
 
 
 def memory_mb() -> float:
-    """This process's memory now (MB): resident set; 0 when it can't be read."""
-    import os
+    """This process's memory now (MB): resident set; 0 when it can't be read. Read straight from the system, never by
+    starting a program: the light loop asks."""
+    from amadeus.system import MACOS, WINDOWS, process_stats
 
-    from amadeus.system import WINDOWS, process_stats
-
-    if WINDOWS:
-        return process_stats(os.getpid()).get("mem_mb", 0.0)
     try:
-        statm = Path("/proc/self/statm")
-        if statm.exists():
-            return int(statm.read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
-        out = subprocess.run(["ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True, text=True, timeout=2)
-        return int(out.stdout.strip() or 0) / 1024
-    except (OSError, ValueError, subprocess.SubprocessError):
+        if WINDOWS:
+            return process_stats(os.getpid()).get("mem_mb", 0.0)
+        if MACOS:
+            info = (ctypes.c_uint64 * 64)()  # rusage_info_v0: a uuid (2 words), then …, the resident size (word 8)
+            ok = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage(os.getpid(), 0, ctypes.byref(info)) == 0
+            return info[8] / 2**20 if ok else 0.0
+        return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, ValueError, AttributeError):
         return 0.0

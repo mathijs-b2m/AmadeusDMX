@@ -8,6 +8,8 @@ import textwrap
 import time
 from pathlib import Path
 
+import pytest
+
 from amadeus.show import runlog
 
 
@@ -47,7 +49,7 @@ def test_two_restarts_in_one_second_keep_both(tmp_path):
     assert sorted(p.read_text(encoding="utf-8") for p in (tmp_path / "logs").glob("live-*.log")) == ["first", "second"]
 
 
-def test_tee_stamps_lines_and_survives_a_closed_pipe():
+def test_tee_stamps_lines_and_logs_before_a_closed_pipe_stops_the_show():
     out, file = io.StringIO(), io.StringIO()
     t = runlog.Tee(out, file)
     t.write("one\ntw")
@@ -55,8 +57,9 @@ def test_tee_stamps_lines_and_survives_a_closed_pipe():
     assert out.getvalue() == "one\ntwo\n"
     lines = file.getvalue().splitlines()
     assert [ln[13:] for ln in lines] == ["one", "two"] and lines[0][2] == ":" and lines[0][8] == "."
-    out.close()  # the app went away: the log still gets the line
-    t.write("three\n")
+    out.close()  # the app went away: the show stops, as before, but the log still gets the line
+    with pytest.raises(ValueError):
+        t.write("three\n")
     assert file.getvalue().endswith("three\n")
 
 
@@ -120,7 +123,7 @@ def test_a_running_loop_writes_no_stack(tmp_path):
 
 
 def test_memory_is_read():
-    assert runlog.memory_mb() > 1
+    assert 5 < runlog.memory_mb() < 100_000
 
 
 def test_restart_in_one_process_order(tmp_path):
