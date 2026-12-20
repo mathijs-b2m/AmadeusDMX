@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- A club track is no longer lit as jazz, R&B or chill because the AI guessed wrong or its file has a wrong genre tag: when the music clearly plays like a club track, with a steady kick and no singing all the way through, the show follows the music. Sung songs keep their genre.
+
+### Español
+
+- Un track de club ya no se ilumina como jazz, R&B o chill porque la IA se equivocó o el archivo tiene una etiqueta de género incorrecta: cuando la música suena claramente como un track de club, con un bombo constante y sin canto de principio a fin, el show sigue a la música. Las canciones cantadas conservan su género.
+
 ## 1.12.0
 
 - **DJ Spot:** mark one or more lights on a rig as a DJ spot (*Lights the DJ* in the rig editor). They leave the show and light the DJ all night, through blackouts, strobes and between tracks, in a soft warm white: Amadeus works out how much light each gives from how strong it is, how far it is from the DJ and how bright the stage is. A moving head aims at the DJ and zooms to frame them.

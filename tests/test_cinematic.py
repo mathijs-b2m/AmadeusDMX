@@ -49,6 +49,50 @@ def test_a_sung_film_score_without_a_beat_is_cinematic(monkeypatch):
     assert genre.detect(a, song={"song": True}).genre != "cinematic"
 
 
+CLUB = {"groove": 0.9, "kick_share": 0.85, "bpm": 128.0}
+
+
+@pytest.mark.parametrize("call", ["jazz", "rnb", "chill"])
+@pytest.mark.parametrize("source", ["tag", "ai"])
+def test_a_club_track_is_never_lit_calm(monkeypatch, call, source):
+    """A festival track with big drops tagged "Blues" (ID3's genre 0, written when no genre was set) or called jazz
+    by the model gets the audio's club genre, not a mellow show; a sung track keeps the calm call."""
+    a = synthetic_analysis()
+    base = genre.facts(a)
+    monkeypatch.setattr(genre, "overrides", lambda: {})
+    monkeypatch.setattr(genre, "facts", lambda a: {**base, **CLUB})
+    if source == "tag":
+        monkeypatch.setattr(genre, "from_model", lambda artist, title: None)
+        monkeypatch.setattr(
+            genre, "tags", lambda path: {"genre": {"jazz": "Blues", "rnb": "R&B", "chill": "Future Bass"}[call]}
+        )
+    else:
+        monkeypatch.setattr(genre, "from_model", lambda artist, title: (call, 0.9))
+    club = genre.detect(a)
+    assert club.genre not in genre.CALM and club.source in ("audio", "sound")
+    assert genre.detect(a, song={"song": True}).genre == call  # (a sung song: the tag or the model is right)
+
+
+def test_a_loose_groove_keeps_the_calm_call(monkeypatch):
+    """A jazz trio swings without a kick on every beat: not a club track, the tag holds."""
+    a = synthetic_analysis()
+    base = genre.facts(a)
+    monkeypatch.setattr(genre, "overrides", lambda: {})
+    monkeypatch.setattr(genre, "from_model", lambda artist, title: None)
+    monkeypatch.setattr(genre, "tags", lambda path: {"genre": "Jazz"})
+    monkeypatch.setattr(genre, "facts", lambda a: {**base, **CLUB, "kick_share": 0.3})
+    assert genre.detect(a).genre == "jazz"
+
+
+def test_a_tag_may_not_call_a_grooving_track_beatless(monkeypatch):
+    """ "Chill House" maps onto ambient by its first word: on a track that grooves, the audio decides."""
+    a = synthetic_analysis()
+    monkeypatch.setattr(genre, "overrides", lambda: {})
+    monkeypatch.setattr(genre, "from_model", lambda artist, title: None)
+    monkeypatch.setattr(genre, "tags", lambda path: {"genre": "Chill House"})
+    assert genre.detect(a).genre != "ambient"
+
+
 def cinematic_analysis(seed: int = 3):
     """The synthetic track, as a film score: hits at irregular times in eight voices, a few impacts."""
     a = synthetic_analysis()
