@@ -494,7 +494,16 @@ public sealed class AppModel : Observable
     // MARK: show state
 
     /// The engine or the feed changed: so did what follows from them.
-    void ShowChanged() => Changed(nameof(ShowState), nameof(ShowTitle), nameof(EngineRunning), nameof(DjWaiting));
+    /// EngineRunning only when it really changed: the DJ's decks report many times a second, and pages that rebuild on
+    /// it (the Test Bench's bar) flickered with every report.
+    void ShowChanged()
+    {
+        Changed(nameof(ShowState), nameof(ShowTitle), nameof(DjWaiting));
+        if (EngineRunning == _engineWasRunning) return;
+        _engineWasRunning = EngineRunning;
+        Changed(nameof(EngineRunning));
+    }
+    bool _engineWasRunning;
 
     public ShowState ShowState => Engine.State.Kind switch
     {
