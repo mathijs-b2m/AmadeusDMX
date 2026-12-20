@@ -11,6 +11,7 @@ public sealed class SidePanel(AppModel model)
         var tabs = UI.Segmented([SideTab.Night, SideTab.Director], model.SideTab,
             t => t == SideTab.Night ? L("Night") : L("Director"), t => model.SideTab = t).Padding(14, 10);
         tabs.HorizontalAlignment = HorizontalAlignment.Center;
+        tabs.Width = 260;   // one compact switch at the top of the column, its two halves alike
         tabs.Bind(model, nameof(AppModel.SideTab), s =>
         {
             // the Why on the track card switches it too
