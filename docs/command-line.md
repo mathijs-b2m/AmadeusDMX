@@ -89,8 +89,10 @@ speakers and room included), with the light lead (`artnet.lead_ms`) taken out. I
 offset, its spread and any drift per minute. The analysis gets this track exactly (a test checks tempo, beats,
 bar lines and drops), so an offset here is the live timing, not the analysis.
 
-The live show also writes `.cache/live.log`: everything it prints with clock times, and at every phrase change
-the position the DJ software reported next to the position the show plays.
+The live show also writes `.cache/live.log`: everything it prints with clock times, its errors, and at every phrase
+change the position the DJ software reported next to the position the show plays. Starting the show again never
+wipes it: the last run's log moves to `.cache/logs/` first (the last 20 runs are kept). If the light loop stops
+for 10 seconds, every thread's stack goes into the log, to show where it hung.
 
 ## Other DJ software
 

@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- Restarting the show no longer wipes its log: the last run's log is kept (the last 20 runs, in the data folder's `.cache/logs`), so after a problem at a gig you can still send it. The log now also holds the show's errors, and if the show ever hangs, where it got stuck.
+
+### Español
+
+- Reiniciar el show ya no borra su log: se guarda el log de la ejecución anterior (las últimas 20, en `.cache/logs` de la carpeta de datos), así que después de un problema en un evento todavía puedes enviarlo. El log ahora también guarda los errores del show y, si alguna vez se congela, dónde se quedó atorado.
+
 ## 1.12.0
 
 - **DJ Spot:** mark one or more lights on a rig as a DJ spot (*Lights the DJ* in the rig editor). They leave the show and light the DJ all night, through blackouts, strobes and between tracks, in a soft warm white: Amadeus works out how much light each gives from how strong it is, how far it is from the DJ and how bright the stage is. A moving head aims at the DJ and zooms to frame them.

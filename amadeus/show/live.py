@@ -34,6 +34,7 @@ from amadeus.show.clock import light_lead
 from amadeus.show.looklog import LookLog
 from amadeus.show.mixer import Mixer
 from amadeus.show.padlive import PadTaps
+from amadeus.show.runlog import RunLog, Tee, memory_mb
 from amadeus.show.sources.base import PhaseLock
 from amadeus.show.standin import NAME as STANDIN
 from amadeus.show.standin import StandIns
@@ -187,37 +188,13 @@ def _health_line(hs: dict, listener: Listener, shows: TrackShows):
     print(
         f"  ♥ {time.strftime('%H:%M:%S')} {dj} {pkts / dt:4.1f} pkt/s (last {min(silent, 999):.1f}s ago) "
         f"decks [{decks}] · loop {hs['frames'] / dt:4.1f} fps, worst late {hs['worst'] * 1000:.0f} ms · "
-        f"shows {len(shows.shows)} · threads {threading.active_count()} · peak mem {rss:.0f} MB{flag}",
+        f"shows {len(shows.shows)} · threads {threading.active_count()} · "
+        f"mem {memory_mb():.0f} MB (peak {rss:.0f}){flag}",
         flush=True,
     )
     if hasattr(listener, "health"):  # VirtualDJ on another computer: the link's own vital signs
         print(f"    {listener.health()}", flush=True)
     hs.update(t0=now, frames=0, worst=0.0, packets=listener.packets)
-
-
-class _Tee:
-    """Everything the live show prints also goes to .cache/live.log, each line with its clock time (to the
-    millisecond): what happened when, to look back at after a show (the app only keeps it on screen)."""
-
-    def __init__(self, out, path: Path):
-        self.out, self.file, self.fresh = out, open(path, "w", buffering=1, encoding="utf-8"), True  # noqa: SIM115 (open for the run)
-
-    def write(self, text: str) -> int:
-        self.out.write(text)
-        for line in text.splitlines(keepends=True):
-            if self.fresh:
-                now = time.time()
-                self.file.write(time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d} ")
-            self.file.write(line)
-            self.fresh = line.endswith("\n")
-        return len(text)
-
-    def flush(self):
-        self.out.flush()
-        self.file.flush()
-
-    def __getattr__(self, name):
-        return getattr(self.out, name)
 
 
 def next_phrase(plan: list, t: float) -> float:
@@ -264,8 +241,9 @@ async def run(
 
     from amadeus.rig import store
 
-    if not isinstance(sys.stdout, _Tee):
-        sys.stdout = _Tee(sys.stdout, cache / "live.log")
+    runlog = None if isinstance(sys.stdout, Tee) else RunLog(cache)
+    if runlog and runlog.previous:
+        print(f"The last run's log: {runlog.previous}")
     show = show or store.current()
     listener = open_listener(remote, code, cache, source, source_opts)
     dj = getattr(listener, "label", "VirtualDJ")
@@ -325,6 +303,8 @@ async def run(
         try:
             while True:
                 next_tick += period
+                if runlog:
+                    runlog.alive(time.monotonic())
                 if health:
                     late = time.monotonic() - next_tick + period  # > 0: this frame started late
                     hs["worst"], hs["frames"] = max(hs["worst"], late), hs["frames"] + 1
@@ -542,3 +522,5 @@ async def run(
                 sender.close()
             httpd.shutdown()
             print("Stopped" + (" (DMX blacked out)" if sender else ""))
+            if runlog:
+                runlog.close()
