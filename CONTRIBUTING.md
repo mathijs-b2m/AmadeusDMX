@@ -6,6 +6,12 @@ beta report, a bug or an idea through GitHub Issues.
 
 For code, a few things make reviews quick.
 
+## License
+
+Amadeus DMX is under the PolyForm Shield License 1.0.0 (`LICENSE`). By sending a contribution you agree that it
+is licensed under those terms, and that the maintainer may also license it under other terms. Don't add GPL or
+other copyleft code or packages to what the apps ship: it can't be combined with this license.
+
 ## Set up
 
 ```bash

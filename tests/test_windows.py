@@ -129,9 +129,10 @@ def test_requirements_pick_each_systems_packages():
         return {r.name for r in reqs if r.marker is None or r.marker.evaluate(env)}
 
     win, mac = wanted("win32"), wanted("darwin")
-    assert {"comtypes", "zeroconf", "aalink"} <= win and not {"python-rtmidi", "pyobjc-core"} & win
-    assert {"python-rtmidi", "pyobjc-core", "pyobjc-framework-ApplicationServices", "aalink"} <= mac
+    assert {"comtypes", "zeroconf"} <= win and not {"python-rtmidi", "pyobjc-core"} & win
+    assert {"python-rtmidi", "pyobjc-core", "pyobjc-framework-ApplicationServices"} <= mac
     assert not {"comtypes", "zeroconf"} & mac
+    assert "aalink" not in win | mac  # GPL: never shipped inside the apps (PolyForm Shield, see LICENSE)
     assert all("==" in str(r.specifier) for r in reqs)  # pinned, as the apps ship them
 
 

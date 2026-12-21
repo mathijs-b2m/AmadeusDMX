@@ -12,7 +12,7 @@ or a whole folder of genre-named subfolders with `python tools/artwork.py --from
 To have an image generator make them, give it [AGENT-BRIEF.md](AGENT-BRIEF.md).
 
 It shrinks the picture to 960 pixels wide as a JPEG and gives it the next number. Commit only pictures we may
-publish: this repository is open source and the apps ship them.
+publish: this repository is public and the apps ship them.
 
 Genre folders (`amadeus/audio/genre.py`): cinematic, classical, ambient, edm, chill, house, techno, trance,
 psytrance, hardstyle, hardcore, dnb, dubstep, hiphop, rnb, pop, rock, metal, reggaeton, cumbia, afrobeats,

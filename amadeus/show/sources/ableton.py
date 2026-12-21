@@ -1,7 +1,8 @@
 """Ableton Link: the shared beat clock of DJ software that syncs to it (djay, Serato, Traktor, rekordbox, …).
 
 Link carries tempo and beat phase, never which track or where in it: a source uses it to sharpen a position it
-already roughly knows (see base.PhaseLock). Needs aalink (pip install aalink).
+already roughly knows (see base.PhaseLock). Needs aalink (pip install aalink): it is GPL, so the apps
+don't ship it (see LICENSE); only a checkout run from source can have it.
 """
 
 from __future__ import annotations

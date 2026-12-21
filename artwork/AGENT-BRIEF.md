@@ -88,4 +88,4 @@ Then, in the repository:
 
 Every picture becomes `artwork/genres/<genre>/NN.jpg` (960 wide), and the originals move to
 `~/Downloads/amadeus-art/imported/`, so running it again adds only new ones. Look at them in the app before you
-commit: this repository is open source, so commit only pictures we may publish.
+commit: this repository is public, so commit only pictures we may publish.

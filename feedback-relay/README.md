@@ -1,7 +1,7 @@
 # Feedback relay
 
 Help › Send Feedback… in the Mac and Windows apps posts the message here; this Cloudflare Worker mails it through
-Mailgun to the feedback address. The Mailgun key lives only in Cloudflare, never in the apps (they are open source).
+Mailgun to the feedback address. The Mailgun key lives only in Cloudflare, never in the apps (their source is public).
 
 What keeps it from being abused: the recipient is fixed (`FEEDBACK_TO`), every message is checked (it must look like
 Amadeus DMX feedback, 5,000 characters at most) and each address may send 3 messages a minute. The relay's URL being
