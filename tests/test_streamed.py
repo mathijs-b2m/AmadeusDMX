@@ -384,6 +384,9 @@ def test_virtualdj_streamed_deck(tmp_path, monkeypatch):
         def file(self, s):
             return f"/cache/streamed/{s.name} [spotify-{s.id}].opus"
 
+        def standing_in(self, s):
+            return False
+
         def status(self, s):
             return "done"
 

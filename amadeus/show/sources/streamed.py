@@ -418,6 +418,11 @@ class Fetcher:
         self._queue(s)
         return str(self.stand_in[s.id]) if s.id in self.stand_in else ""
 
+    def standing_in(self, s: Stream) -> bool:
+        """Is another version lighting s while its exact copy is fetched? Then ask file() again: it gives the exact
+        copy once it is in (a caller that keeps the stand-in's path would light the wrong version all track)."""
+        return s.id in self.stand_in
+
     def _queue(self, s: Stream):
         with self.lock:
             if s.id in self.offline_at and time.monotonic() - self.offline_at[s.id] > OFFLINE_RETRY_S:

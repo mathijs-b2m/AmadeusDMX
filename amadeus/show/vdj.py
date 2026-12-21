@@ -88,7 +88,7 @@ class Listener(Source):
             return
         d.file = self.copies.get(path) or self.fetcher.file(s)
         d.copy = "done" if d.file else self.fetcher.status(s)
-        if d.file:
+        if d.file and not self.fetcher.standing_in(s):  # another version meanwhile: asked again for the exact copy
             self.copies[path] = d.file
         else:
             self._say(path, f"deck {d.deck}: {s.name} streams from {s.service.title()}: fetching a copy to light it")

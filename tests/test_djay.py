@@ -139,6 +139,9 @@ def test_a_streamed_track_is_fetched_as_soon_as_it_is_loaded(capsys):
         def status(self, s):
             return "done" if len(self.asked) > 1 else "waiting"
 
+        def standing_in(self, s):
+            return False
+
     d = djay.Djay.__new__(djay.Djay)
     d.window = FakeWindow({"Title, Deck 1": "Toxic", "Artist, Deck 1": "Britney Spears", "Elapsed time, Deck 1":
                            "00:00", "Remaining time, Deck 1": "-03:20", "Play / Pause, Deck 1": None})  # fmt: skip
@@ -161,6 +164,52 @@ def test_a_streamed_track_is_fetched_as_soon_as_it_is_loaded(capsys):
     d._window_tracks()  # played: djay's library knows it now
     assert d.fetcher.asked[-1] is real and d.info[1]["stream"] is real and d.info[1]["length"] == 198.8
     assert "looking for a copy by artist and title" in capsys.readouterr().out
+
+
+def test_a_stand_in_copy_gives_way_to_the_exact_one():
+    """A copy of another version lights a streamed track while its exact copy is fetched: the deck asks again
+    until the exact one is in, instead of lighting the other version all track (it was 5-7 s late)."""
+    import threading
+
+    from amadeus.show.sources import djay
+    from amadeus.show.sources.streamed import Stream
+
+    real = Stream("spotify", "6EG", "Santa Claus", "DVLM", "BEG1", 163.6)
+
+    class Library:
+        def find(self, title, artist):
+            return ""
+
+    class Resolver:
+        ready = threading.Event()
+
+        def find(self, path, artist, title):
+            return ""
+
+    class Streams:
+        def find(self, title, artist):
+            return real
+
+    class Fetcher:  # as streamed.Fetcher: the stand-in goes once file() hands out the exact copy
+        exact_in, standing = False, True
+
+        def file(self, s):
+            self.standing = not self.exact_in
+            return "/cache/streamed/exact.m4a" if self.exact_in else "/cache/streamed/other-version.m4a"
+
+        def status(self, s):
+            return "done"
+
+        def standing_in(self, s):
+            return self.standing
+
+    d = djay.Djay.__new__(djay.Djay)
+    d.library, d.resolver, d.streams, d.fetcher = Library(), Resolver(), Streams(), Fetcher()
+    d.streamed, d.info = True, {}
+    assert d._track(1, "Santa Claus", "DVLM", lambda: None)["file"] == "/cache/streamed/other-version.m4a"
+    assert d._track(1, "Santa Claus", "DVLM", lambda: None)["file"] == "/cache/streamed/other-version.m4a"
+    d.fetcher.exact_in = True
+    assert d._track(1, "Santa Claus", "DVLM", lambda: None)["file"] == "/cache/streamed/exact.m4a"
 
 
 def test_streamed_tracks_switched_on_in_settings_get_their_fetcher(monkeypatch):
