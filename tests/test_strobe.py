@@ -140,7 +140,7 @@ def test_a_drops_head_strobe_gates_the_dimmer_exactly_on_the_beat(track, monkeyp
 
 def test_a_dark_light_does_not_strobe(monkeypatch):
     buf = _patch(monkeypatch, _defn({"attr": "dimmer"}, CHAN), {"h": State(dimmer=0.0, strobe_hz=4.0)})
-    assert (buf[DIM], buf[SHUTTER]) == (0, 40)  # (the eye-band and high-risk guards darken `dimmer`)
+    assert (buf[DIM], buf[SHUTTER]) == (0, 40)  # (the eye-band guard darkens `dimmer`)
 
 
 def test_the_limiter_holds_a_strobing_light(monkeypatch):

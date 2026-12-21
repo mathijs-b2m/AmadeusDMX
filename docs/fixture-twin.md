@@ -45,8 +45,8 @@ http://127.0.0.1:8790 with the DMX target, the visualiser's prediction and the t
 From the Mac app: point the set's Art-Net output at 127.0.0.1 for the session and start the twin with
 `--forward` and your node's IP.
 
-The show then sends to this computer, which it counts as "not real lights": risk group 2/3 fixtures are
-not darkened and the laser guard doesn't insist on laser zones. Calibrate a set without lasers.
+The show then sends to this computer, which it counts as "not real lights": the laser guard doesn't insist on
+laser zones. Calibrate a set without lasers.
 
 ### Calibrating
 

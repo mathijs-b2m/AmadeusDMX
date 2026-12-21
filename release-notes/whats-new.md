@@ -13,12 +13,16 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ## Unreleased
 
+- Powerful beam heads (a Sharpy, a 10R beam and the like) now play on your lights: they used to be kept dark whenever the DMX went to real lights, in *Perform + Visualise* and *Perform Only*, so most of the show stayed dark. They play the show you see in the visualiser.
+- The **SHEHDS Beam 275W 10R** is in the fixture library (16 channels): its lamp is struck when the show starts.
 - When a groove ends and the music calms down, the lights now calm down with it: they no longer go soft a bar or two while the beat is still going, or stay busy after it has stopped. Tracks are analysed again the first time they play after the update.
 - Lights that can't change colour, like tungsten PAR cans on a dimmer, now take their turn when neighbouring lights alternate in colour (*Sequencing*, more often on *Boost*), instead of all staying on in white.
 - **Mac:** On the playing track's picture in the decks card, hovering the step icons, the pause sign or the deck number shows what they mean again, instead of the track's title.
 
 ### Español
 
+- Las cabezas móviles de beam potentes (una Sharpy, un beam 10R y similares) ahora se encienden: antes se quedaban apagadas cada vez que el DMX iba a luces reales, en *Luces + visualizar* y *Solo luces*, así que la mayor parte del show quedaba a oscuras. Ahora tocan el mismo show que ves en el visualizador.
+- La **SHEHDS Beam 275W 10R** está en la biblioteca de fixtures (16 canales): su lámpara se enciende al empezar el show.
 - Cuando un groove termina y la música se calma, las luces ahora se calman con ella: ya no se suavizan uno o dos compases antes mientras el ritmo sigue, ni siguen agitadas después de que se detuvo. Los tracks se vuelven a analizar la primera vez que suenan después de la actualización.
 - Las luces que no pueden cambiar de color, como los PAR de tungsteno en un dimmer, ahora toman su turno cuando las luces vecinas alternan de color (*Secuencias*, más seguido en *Boost*), en vez de quedarse todas prendidas en blanco.
 - **Mac:** En la imagen del track que suena en la tarjeta de decks, al pasar el puntero sobre los íconos de los pasos, la pausa o el número del deck se vuelve a ver qué significan, en vez del título del track.
