@@ -15,7 +15,8 @@ A phrase's `sequence` (director/decision.py) says how: "<steps>x<size> <mode> <c
 - **Mode.** "onoff": the step on turn is lit (on with the tick, held, let go: a note, no blip), the others completely
   dark. "colour": every light stays lit, each group in its step's colour of the palette, the colours moving on a
   group a tick. A head with a colour wheel never turns it in the light (engine/wheels.py): in a colour sequence it
-  keeps its group's colour and plays on and off.
+  keeps its group's colour and plays on and off. A light with no colour at all (a tungsten PAR 64 on a dimmer)
+  plays a colour sequence on and off too: held lit, a line of them would be one white wash.
 - **Clock.** Notes per beat: 1/4, 1/8, 1/16, 1/32, every tick on the beat grid (a tempo ramp carries the steps with
   it); "build" climbs the build's ladder into a drop (engine/strobing.py: the snare roll's own steps, else the bars
   left), from 1/4. A light is lit once every `steps` ticks: the clock is halved until no light comes on faster than
@@ -224,11 +225,11 @@ class SequenceMixin:
             f = defs[e["fixture"]]
             if f["fixture"] not in mixes:
                 mixes[f["fixture"]] = self._has_colour(e)
-        self.seq_wheel = {
-            e["id"]
-            for e in rig["elements"]
-            if e["id"] in getattr(self, "wheels", {}) and not mixes[defs[e["fixture"]]["fixture"]]
-        }
+        wheels = getattr(self, "wheels", {})
+        # Lights that can't mix colour play a colour sequence on and off: a wheel in its group's colour, a light
+        # with no colour at all (a tungsten PAR 64 on a dimmer) just its turn. Held lit, they'd be one white wash.
+        self.seq_onoff = {e["id"] for e in rig["elements"] if not mixes[defs[e["fixture"]]["fixture"]]}
+        self.seq_wheel = {eid for eid in self.seq_onoff if eid in wheels}
         self.seq_free = bool(rig["safety"].get("strobe_free"))  # (a strobe-free set: a light lit once a beat at most)
         cap = strobe.flash_hz(rig["safety"])
         self.seq_cap = min(cap if cap > 0 else 1.0 / MIN_GAP_S, 1.0 / MIN_GAP_S)  # (a light lit, at most this often)
@@ -300,12 +301,12 @@ class SequenceMixin:
                 pos = (beat + phase) * div
                 tick = int(math.floor(pos + 1e-9))
                 dt = (pos - tick) * period / div
-                if spec.mode == "colour" and eid not in self.seq_wheel:
+                if spec.mode == "colour" and eid not in self.seq_onoff:
                     c = order[((step + tick) % steps) % len(order)]
                     st.r, st.g, st.b = c
                     st.dimmer = max(st.dimmer, COLOUR_LEVEL)
                     continue
-                if spec.mode == "colour":  # a wheel: its group's colour, on and off
+                if spec.mode == "colour" and eid in self.seq_wheel:  # a wheel: its group's colour, on and off
                     st.r, st.g, st.b = order[step % len(order)]
                 tick_s = period / div
                 hold, rel = HOLD_SHARE * tick_s, min(RELEASE_SHARE * tick_s, RELEASE_MAX_S)
