@@ -579,6 +579,8 @@ class Djay(Source):
         it yet. Looked up again while there's no file, or the stream is a guess."""
         info = self.info.setdefault(n, {})
         guessing = getattr(info.get("stream"), "guess", False)  # until djay's library knows it: asked again
+        if self.fetcher and info.get("stream") and self.fetcher.standing_in(info["stream"]):
+            guessing = True  # another version lights it: asked again until the exact copy is in
         if (title, artist) != (info.get("title"), info.get("artist")) or (title and not info.get("file")) or guessing:
             known = self.library.find(title, artist) if title else ""
             file = self.resolver.find(known, artist, title)
