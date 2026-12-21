@@ -11,33 +11,29 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
-## Unreleased
-
-- Powerful beam heads (a Sharpy, a 10R beam and the like) now play on your lights: they used to be kept dark whenever the DMX went to real lights, in *Perform + Visualise* and *Perform Only*, so most of the show stayed dark. They play the show you see in the visualiser.
-- The **SHEHDS Beam 275W 10R** is in the fixture library (16 channels): its lamp is struck when the show starts.
-- When a groove ends and the music calms down, the lights now calm down with it: they no longer go soft a bar or two while the beat is still going, or stay busy after it has stopped. Tracks are analysed again the first time they play after the update.
-- Lights that can't change colour, like tungsten PAR cans on a dimmer, now take their turn when neighbouring lights alternate in colour (*Sequencing*, more often on *Boost*), instead of all staying on in white.
-- **Mac:** On the playing track's picture in the decks card, hovering the step icons, the pause sign or the deck number shows what they mean again, instead of the track's title.
-
-### Español
-
-- Las cabezas móviles de beam potentes (una Sharpy, un beam 10R y similares) ahora se encienden: antes se quedaban apagadas cada vez que el DMX iba a luces reales, en *Luces + visualizar* y *Solo luces*, así que la mayor parte del show quedaba a oscuras. Ahora tocan el mismo show que ves en el visualizador.
-- La **SHEHDS Beam 275W 10R** está en la biblioteca de fixtures (16 canales): su lámpara se enciende al empezar el show.
-- Cuando un groove termina y la música se calma, las luces ahora se calman con ella: ya no se suavizan uno o dos compases antes mientras el ritmo sigue, ni siguen agitadas después de que se detuvo. Los tracks se vuelven a analizar la primera vez que suenan después de la actualización.
-- Las luces que no pueden cambiar de color, como los PAR de tungsteno en un dimmer, ahora toman su turno cuando las luces vecinas alternan de color (*Secuencias*, más seguido en *Boost*), en vez de quedarse todas prendidas en blanco.
-- **Mac:** En la imagen del track que suena en la tarjeta de decks, al pasar el puntero sobre los íconos de los pasos, la pausa o el número del deck se vuelve a ver qué significan, en vez del título del track.
-
 ## 1.12.1
 
 - The lights no longer go dark while the tempo glides in a mix of streamed tracks that aren't prepared yet: the light show that plays carries on until the new tempo settles.
 - A club track is no longer lit as jazz, R&B or chill because the AI guessed wrong or its file has a wrong genre tag: when the music clearly plays like a club track, with a steady kick and no singing all the way through, the show follows the music. Sung songs keep their genre.
 - Restarting the show no longer wipes its log: the logs of the last 20 runs are kept (in the data folder's `.cache/logs`), so after a problem at a gig you can still send it. The log now also holds the show's errors, and if the show ever hangs, where it got stuck.
+- Powerful beam heads (a Sharpy, a 10R beam and the like) now play on your lights: they used to be kept dark whenever the DMX went to real lights, in *Perform + Visualise* and *Perform Only*, so most of the show stayed dark. They play the show you see in the visualiser.
+- The **SHEHDS Beam 275W 10R** is in the fixture library (16 channels): its lamp is struck when the show starts.
+- When a groove ends and the music calms down, the lights now calm down with it: they no longer go soft a bar or two while the beat is still going, or stay busy after it has stopped. Tracks are analysed again the first time they play after the update.
+- Lights that can't change colour, like tungsten PAR cans on a dimmer, now take their turn when neighbouring lights alternate in colour (*Sequencing*, more often on *Boost*), instead of all staying on in white.
+- **Mac:** On the playing track's picture in the decks card, hovering the step icons, the pause sign or the deck number shows what they mean again, instead of the track's title.
+- Thanks to @Dj_Grantz and Richard for reporting these problems.
 
 ### Español
 
 - Las luces ya no se apagan mientras el tempo cambia poco a poco en una mezcla de tracks en streaming que todavía no están preparados: el show de luces en curso continúa hasta que el nuevo tempo se estabiliza.
 - Un track de club ya no se ilumina como jazz, R&B o chill porque la IA se equivocó o el archivo tiene una etiqueta de género incorrecta: cuando la música suena claramente como un track de club, con un bombo constante y sin canto de principio a fin, el show sigue a la música. Las canciones cantadas conservan su género.
 - Reiniciar el show ya no borra su log: se guardan los logs de las últimas 20 ejecuciones (en `.cache/logs` de la carpeta de datos), así que después de un problema en un evento todavía puedes enviarlo. El log ahora también guarda los errores del show y, si alguna vez se congela, dónde se quedó atorado.
+- Las cabezas móviles de beam potentes (una Sharpy, un beam 10R y similares) ahora se encienden: antes se quedaban apagadas cada vez que el DMX iba a luces reales, en *Luces + visualizar* y *Solo luces*, así que la mayor parte del show quedaba a oscuras. Ahora tocan el mismo show que ves en el visualizador.
+- La **SHEHDS Beam 275W 10R** está en la biblioteca de fixtures (16 canales): su lámpara se enciende al empezar el show.
+- Cuando un groove termina y la música se calma, las luces ahora se calman con ella: ya no se suavizan uno o dos compases antes mientras el ritmo sigue, ni siguen agitadas después de que se detuvo. Los tracks se vuelven a analizar la primera vez que suenan después de la actualización.
+- Las luces que no pueden cambiar de color, como los PAR de tungsteno en un dimmer, ahora toman su turno cuando las luces vecinas alternan de color (*Secuencias*, más seguido en *Boost*), en vez de quedarse todas prendidas en blanco.
+- **Mac:** En la imagen del track que suena en la tarjeta de decks, al pasar el puntero sobre los íconos de los pasos, la pausa o el número del deck se vuelve a ver qué significan, en vez del título del track.
+- Gracias a @Dj_Grantz y a Richard por reportar estos problemas.
 
 ## 1.12.0
 
