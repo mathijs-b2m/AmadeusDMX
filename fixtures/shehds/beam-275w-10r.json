@@ -1,0 +1,217 @@
+{
+  "manufacturer": "SHEHDS",
+  "model": "Beam 275W 10R",
+  "kind": "moving_head",
+  "source": "Made from the fixture files SHEHDS gives out for this light (Avolites, grandMA2, FreeStyler and others agree on this 16-channel layout; their QLC+ file leaves the shutter out and is wrong): check it once with `amadeus test`",
+  "qlc": {
+    "key": "SHEHDS-Beam-275W-10R.qxf",
+    "type": "Moving Head",
+    "converter": 15
+  },
+  "physical": {
+    "pan_deg": 540,
+    "tilt_deg": 270,
+    "beam_deg": 2.0,
+    "watts": 275,
+    "lumens": 5500,
+    "_lumens_note": "estimated from the power (20 lm/W)"
+  },
+  "modes": {
+    "16ch": [
+      {
+        "attr": "pan"
+      },
+      {
+        "attr": "tilt"
+      },
+      {
+        "attr": "pan_fine"
+      },
+      {
+        "attr": "tilt_fine"
+      },
+      {
+        "attr": "pan_tilt_speed",
+        "default": 0
+      },
+      {
+        "attr": "frost",
+        "default": 0
+      },
+      {
+        "attr": "shutter",
+        "default": 25,
+        "strobe_range": [
+          51,
+          240
+        ]
+      },
+      {
+        "attr": "dimmer"
+      },
+      {
+        "attr": "color_wheel"
+      },
+      {
+        "attr": "split_colour",
+        "default": 0
+      },
+      {
+        "attr": "gobo",
+        "default": 0
+      },
+      {
+        "attr": "gobo_indexing",
+        "default": 0
+      },
+      {
+        "attr": "focus",
+        "default": 128
+      },
+      {
+        "attr": "prism",
+        "default": 15
+      },
+      {
+        "attr": "prism_rotation",
+        "default": 0
+      },
+      {
+        "attr": "lamp_and_reset",
+        "default": 0,
+        "lamp_on": 202
+      }
+    ]
+  },
+  "color_wheel": {
+    "verified": true,
+    "_note": "Slot colours from the QLC+ library.",
+    "slots": [
+      {
+        "name": "open",
+        "from": 0,
+        "to": 13,
+        "rgb": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "name": "red",
+        "from": 14,
+        "to": 27,
+        "rgb": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "name": "light blue",
+        "from": 28,
+        "to": 41,
+        "rgb": [
+          0.361,
+          0.784,
+          1.0
+        ]
+      },
+      {
+        "name": "green",
+        "from": 42,
+        "to": 55,
+        "rgb": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "name": "yellow",
+        "from": 56,
+        "to": 69,
+        "rgb": [
+          1.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "name": "magenta",
+        "from": 70,
+        "to": 83,
+        "rgb": [
+          1.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "name": "orange",
+        "from": 84,
+        "to": 97,
+        "rgb": [
+          1.0,
+          0.502,
+          0.0
+        ]
+      },
+      {
+        "name": "purple",
+        "from": 98,
+        "to": 111,
+        "rgb": [
+          0.502,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "name": "pink",
+        "from": 112,
+        "to": 127,
+        "rgb": [
+          1.0,
+          0.502,
+          0.753
+        ]
+      }
+    ]
+  },
+  "beam_fx": {
+    "open": {},
+    "frost": {
+      "frost": 119
+    },
+    "gobo": {
+      "gobo": [
+        14,
+        24,
+        34,
+        44,
+        54,
+        64
+      ]
+    },
+    "prism": {
+      "prism": 47
+    }
+  },
+  "gobo_names": [
+    "Gobo 1",
+    "Gobo 2",
+    "Gobo 3",
+    "Gobo 4",
+    "Gobo 5",
+    "Gobo 6"
+  ],
+  "motion": {
+    "estimated": true,
+    "pan_speed_dps": 200,
+    "tilt_speed_dps": 160,
+    "accel_dps2": 800,
+    "_note": "Estimated; measure with `amadeus motion`."
+  },
+  "key": "shehds/beam-275w-10r"
+}

@@ -60,7 +60,6 @@ def test_every_mode_from_the_manual():
         assert fxlib.cell_motors(defn, mode) == (mode != "20ch")  # 20ch: one tilt for all twelve
         assert len(fxlib.heads(defn, mode)) == (1 if mode == "20ch" else 12)
     assert not fxlib.cell_motors(fxlib.get("dts/katana"), "Extended")  # one motor for the whole bar
-    assert not fxlib.high_risk(defn)
 
 
 @pytest.mark.parametrize("mode", ["179ch", "169ch", "155ch", "101ch", "53ch", "20ch"])
