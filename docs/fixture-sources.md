@@ -30,7 +30,7 @@ This isn't legal advice: where a licence is unclear, ask the source before shipp
     authors agreed to the licence isn't documented.
   - Shipping means:
     - it becomes its own catalogue file, `fixtures/catalog/ddf.json.gz`, marked CC BY-SA 4.0. The app code
-      stays MIT.
+      keeps its own license.
     - each fixture keeps its DDF ids and authors (the converter already writes them).
     - the source and licence go into `THIRD_PARTY_NOTICES.md`, with the licence text in `licenses/`.
     - a user's copy of a converted fixture stays CC BY-SA, and the copy says so.

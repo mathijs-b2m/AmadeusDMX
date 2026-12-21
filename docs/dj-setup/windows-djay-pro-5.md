@@ -19,16 +19,13 @@
 
 djay Pro has no plugin interface or API. Amadeus DMX **reads** the labels of djay's deck controls (title,
 artist, elapsed time, play button, tempo, volume, crossfader) through UI Automation. It never clicks, types or
-changes anything in djay, and reads no other window. With **Ableton Link** on in djay and a deck on **SYNC**, the
-beat timing comes from Link. Nothing leaves the computer.
+changes anything in djay, and reads no other window. Nothing leaves the computer.
 
 ## Install
 
 Nothing to install in djay.
 
 1. Start djay Pro.
-2. Optional, for the tightest timing: switch on **Ableton Link** in djay's settings and press **SYNC** on the
-   decks you play.
 
 ## Play
 

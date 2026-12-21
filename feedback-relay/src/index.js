@@ -1,5 +1,5 @@
 // The feedback relay: the apps' Send Feedback window posts here, this sends the mail through Mailgun.
-// The Mailgun key lives only here (a Worker secret), never in the apps: they are open source.
+// The Mailgun key lives only here (a Worker secret), never in the apps: their source is public.
 //
 // POST /send  JSON {app, kind, message, details[], version, platform, replyTo?}
 //   200 {ok: true}            sent

@@ -47,8 +47,7 @@ Accessibility. It never clicks, types or changes anything in djay, reads no othe
    (macOS uses this same wording for every app that asks; Amadeus DMX only *reads* djay's deck labels with it.
    What exactly it does and doesn't do: [the Accessibility permission](../dj-software.md#the-accessibility-permission).)
 3. Stop the show and start it again, so it runs with the permission.
-4. For tighter timing: switch on **Ableton Link** in djay's settings and press **SYNC** on the decks you play.
-5. Keep djay's decks visible in its window. djay 6's clock can show elapsed or remaining (click it): either works.
+4. Keep djay's decks visible in its window. djay 6's clock can show elapsed or remaining (click it): either works.
 
 Started the show from a terminal instead of the app? Then macOS asks the permission for your terminal app
 (Terminal, iTerm, …), not for Amadeus DMX.

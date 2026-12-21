@@ -7,7 +7,7 @@ name = "amadeus-dmx"
 version = "0.1.0"
 description = "AI-directed sound-to-light: analyses a DJ's tracks, decides a light show per phrase, drives DMX."
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
@@ -23,13 +23,11 @@ dependencies = [
 openai = ["openai>=2"]
 usb = ["pyserial>=3.5", "ftd2xx>=1.3.8; sys_platform == 'win32'"]
 mixxx = ["python-rtmidi>=1.5; sys_platform != 'win32'"]  # Mixxx: its controller script talks MIDI (Windows: WinMM)
-djay = [  # djay: its window (Accessibility / UI Automation), and Ableton Link
+djay = [  # djay: its window (Accessibility / UI Automation)
     "pyobjc-framework-ApplicationServices>=10; sys_platform == 'darwin'",
     "comtypes>=1.4; sys_platform == 'win32'",
-    "aalink>=0.2",
 ]
 streamed = ["yt-dlp[default]>=2026.8.19"]  # streamed tracks (Spotify in djay): a local copy to analyse
-link = ["aalink>=0.2"]  # Ableton Link: beat phase from DJ software synced to it
 remote = ["zeroconf>=0.130; sys_platform == 'win32'"]  # Amadeus Link by name without Bonjour (macOS: dns-sd)
 ml = ["beat-this>=1.1", "demucs>=4.1", "torch>=2.6", "torchaudio>=2.6", "onnxruntime>=1.24"]
 dev = ["pytest>=8", "pytest-xdist>=3.8", "ruff>=0.9"]

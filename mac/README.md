@@ -271,7 +271,8 @@ When the DJ and the lighting operator use different computers:
    - **djay Pro:** Link reads djay's window itself, like the engine does (`Sources/AmadeusLink/DJ/Djay.swift`):
      it needs the **Accessibility** permission for Amadeus Link (its menu opens the setting). A deck on SYNC
      is marked so, and the lighting computer reads the exact beat from **Ableton Link** on the network itself
-     (it needs aalink there; both computers on the same network).
+     (only when the engine runs from source with aalink installed: the app doesn't ship it, it is GPL;
+     both computers on the same network).
    - **Mixxx:** Link creates the MIDI device "Amadeus DMX" and puts the "Amadeus DMX" mapping in Mixxx's
      controllers folder (`Sources/AmadeusLink/DJ/Mixxx.swift`). In Mixxx: Preferences › Controllers ›
      Amadeus DMX, mapping "Amadeus DMX", enabled. **Start Mixxx after Amadeus Link**: Mixxx looks for MIDI

@@ -1,6 +1,7 @@
 # Third-party notices
 
-Amadeus DMX is MIT licensed (see `LICENSE`). It includes or uses the following.
+Amadeus DMX is licensed under the PolyForm Shield License 1.0.0 (see `LICENSE`; versions up to 1.12.1 are
+MIT). It includes or uses the following.
 
 ## Included in this repository
 
@@ -36,7 +37,7 @@ license text in `licenses/CC-BY-SA-4.0.txt`): every DMXControl 3 device definiti
 project's format and modified (channel roles mapped, safe defaults added, lasers and fixtures without a dimmable
 light kept dark, smoke machines' output channels mapped). Each fixture names its DDF ids and authors (`"ddf"`,
 `"source"`). This data file, and any fixture copied from it into your library, stays under CC BY-SA 4.0: share
-changes to it under the same licence. The project's code stays MIT. `tools/build_catalog.py` rebuilds it.
+changes to it under the same licence. The project's own code stays under its own license. `tools/build_catalog.py` rebuilds it.
 
 **Gobo pictures** (`fixtures/catalog/gobos.json.gz`): the gobo images of the QLC+ fixture library
 (`resources/gobos/`, Apache License 2.0, © the QLC+ authors) and of the Open Fixture Library
@@ -65,7 +66,8 @@ MilkDrop-style visuals in the web visualiser. License texts: `licenses/butterchu
   the AmadeusLink plugin; not redistributable, so not included.
 - **Python packages** (`pyproject.toml`): numpy, scipy (BSD), soundfile, sounddevice, websockets, pyserial
   (BSD / MIT), pypdf (BSD); optional openai (Apache-2.0), demucs (MIT), beat-this (MIT), torch / torchaudio (BSD). The apps'
-  built-in Python also has aalink (GPL-3.0-or-later, as PyPI lists it; it wraps Ableton Link), on macOS
+  built-in Python also has, on macOS
   python-rtmidi (MIT) and pyobjc (MIT), on Windows comtypes (MIT), zeroconf (LGPL-2.1-or-later, unmodified, as its
-  own package) and ifaddr (MIT). Windows decodes M4A with its own Media Foundation, so no FFmpeg is shipped
+  own package) and ifaddr (MIT). **Not in the apps:** aalink (GPL-3.0-or-later, it wraps Ableton Link), which
+  a checkout run from source may install for Ableton Link (`pip install aalink`). Windows decodes M4A with its own Media Foundation, so no FFmpeg is shipped
   unless the Windows build is given one (`FFMPEG_EXE`): then that build's license applies (use an LGPL build).

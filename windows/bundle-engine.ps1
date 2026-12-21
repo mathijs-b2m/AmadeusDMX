@@ -71,7 +71,7 @@ if ($env:FFMPEG_EXE) {
 # (-f: the runtime's own come with date-checked ones, which Python would otherwise rewrite in the program folder)
 & $Python -m compileall -q -f -j 0 --invalidation-mode unchecked-hash $Lib (Join-Path $Engine 'amadeus') | Out-Null
 
-& $Python -c 'import numpy, scipy, soundfile, sounddevice, websockets, openai, serial, aalink, comtypes, zeroconf'
+& $Python -c 'import numpy, scipy, soundfile, sounddevice, websockets, openai, serial, comtypes, zeroconf'
 # the Open DMX's D2XX wrapper: there, not imported (that loads FTDI's driver, which this computer may not have)
 & $Python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('ftd2xx') is None)"
 # djay's UI Automation wrapper, generated now: at first use comtypes would write it into %APPDATA%

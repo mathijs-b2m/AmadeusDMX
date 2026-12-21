@@ -51,5 +51,5 @@ find "$RES/runtime" -type f \( -name "*.so" -o -name "*.dylib" -o -perm -u+x \) 
     if file -b "$f" | grep -q "Mach-O"; then codesign --force --sign - --timestamp=none "$f" 2>/dev/null; fi
   done
 
-"$RES/runtime/bin/python3" -c "import numpy, scipy, soundfile, sounddevice, websockets, openai, serial, rtmidi, aalink"
+"$RES/runtime/bin/python3" -c "import numpy, scipy, soundfile, sounddevice, websockets, openai, serial, rtmidi"
 echo "Bundled the engine ($(du -sh "$RES/runtime" | cut -f1) runtime, $(du -sh "$RES/engine" | cut -f1) engine, Python $("$RES/runtime/bin/python3" -c 'import platform; print(platform.python_version())'))"

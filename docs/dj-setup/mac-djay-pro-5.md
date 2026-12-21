@@ -1,7 +1,7 @@
 # djay Pro 5 on macOS
 
-> ✅ **Tested** with djay Pro 5.6.8 on macOS. On SYNC with Ableton Link the lights land within 6 ms of the beat;
-> without SYNC, from djay's clock alone, typically within 12–17 ms (at worst about 70 ms).
+> ✅ **Tested** with djay Pro 5.6.8 on macOS. From djay's clock the lights land typically within 12–17 ms of the
+> beat (at worst about 70 ms). djay Pro 6 sends its decks itself and is exact: [its guide](mac-djay-pro-6.md).
 
 [All DJ software guides](README.md) · Using djay Pro 6? [See its guide](mac-djay-pro-6.md).
 
@@ -17,9 +17,6 @@ VoiceOver: per deck the title, artist, elapsed time, play button, tempo and volu
 **reads** those labels about 200 times a second through macOS Accessibility. It never clicks, types or changes
 anything in djay, reads no other app, and takes no screenshots. Nothing leaves the computer.
 
-With **Ableton Link** on in djay and a deck on **SYNC**, the timing gets tighter still: djay's window says which
-beat a deck is on, Link says exactly when.
-
 ## Install
 
 1. Start djay Pro.
@@ -31,8 +28,6 @@ beat a deck is on, Link says exactly when.
    (macOS uses this same wording for every app that asks; Amadeus DMX only *reads* djay's deck labels with it.
    What exactly it does and doesn't do: [the Accessibility permission](../dj-software.md#the-accessibility-permission).)
 4. Stop the show and start it again (**▶ Start › Start Live Show (djay Pro)**), so it runs with the permission.
-5. For the tightest timing: switch on **Ableton Link** in djay's settings, and press **SYNC** on the decks you
-   play. Optional: without it the lights still follow djay, a little looser.
 
 Started the show from a terminal instead of the app? Then macOS asks the permission for your terminal app
 (Terminal, iTerm, …), not for Amadeus DMX.

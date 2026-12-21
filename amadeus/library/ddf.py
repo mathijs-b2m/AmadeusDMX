@@ -493,7 +493,7 @@ CACHE_DIR = paths.CACHE / "ddf"
 
 
 def _get(url: str, tries: int = 4) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "AmadeusDMX fixture catalogue (open source)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "AmadeusDMX fixture catalogue"})
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:

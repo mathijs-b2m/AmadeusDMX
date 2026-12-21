@@ -408,7 +408,11 @@ class RemoteListener:
             print("  ⇄ joined Ableton Link: synced decks follow its beat", flush=True)
         except ImportError:
             self.ableton = False
-            print("  a deck on SYNC: no Ableton Link here (pip install aalink): positions without it", flush=True)
+            print(
+                "  a deck on SYNC: no Ableton Link here (not in the apps, it is GPL; from source: pip install aalink):"
+                " positions without it",
+                flush=True,
+            )
 
     def alive(self) -> bool:
         return self.connected and time.monotonic() - self.last < STALE_S

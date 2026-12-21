@@ -25,7 +25,7 @@ the Music folder Windows knows, and `;` between folders). For Windows, see [On W
 |---|---|---|---|---|
 | **VirtualDJ** | our plugin (`vdj/`), UDP | exact, from VirtualDJ | the plugin as master effect | verified, live on a real rig |
 | **Mixxx** | its official controller scripting, over a virtual MIDI port | p95 10 ms from Mixxx's playhead, 51 readings/s | the "Amadeus DMX" controller mapping (copied for you), `python-rtmidi` | verified, Mixxx 2.5.6 (macOS) |
-| **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: Start Sending in djay (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
+| **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link when run from source | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: Start Sending in djay (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` (GPL: from source only, not in the app) | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
 | **Serato DJ Pro** | the protocol of its Serato Remote app (OSC over TCP, Bonjour) | exact, from Serato (per its protocol notes) | nothing in Serato | branch `integrations/serato`, tested against a simulated Serato only |
 | **Engine DJ / Denon** | StageLinQ (community-documented) | exact, per the protocol | a Denon player on the network | not started: needs hardware |
 | **rekordbox / Pioneer** | PRO DJ LINK (Beat Link, community-documented) | exact on CDJ-3000, beat-precise on older players | Pioneer players on the network | not started: needs hardware |
@@ -93,7 +93,8 @@ labels, about 200 times a second, through the macOS Accessibility API.
   only tempo and beat phase, so it can't say where in a track a deck is; but djay's own position says which
   beat it is, and Link says exactly when. Live mode locks the deck there (`PhaseLock` in
   `sources/base.py`); the fixed offset between the two (about 145 ms here, djay's audio latency) is learnt as
-  it plays. Any DJ software that syncs to Link can use the same lock.
+  it plays. Any DJ software that syncs to Link can use the same lock. **Only from source:** Link comes
+  through aalink, which is GPL, so the apps don't include it (the project is PolyForm Shield, see `LICENSE`).
 - **Files:** djay's library (`~/Music/djay/…/MediaLibrary.db`, read only) gives the file of a local track.
   djay only records a newly added file there once it *plays*, so a track loaded for the first time is looked
   up by its title in the folders of the tracks djay already knows (and the music folders): its show is
@@ -174,7 +175,7 @@ each entry's `"windows"` block, which the engine applies there and the Windows a
 |---|---|---|
 | **VirtualDJ** | the same plugin as a 64-bit DLL: `vdj\build.ps1` (Visual Studio's C++ tools) builds `vdj\build\AmadeusLink.dll`; `-Install` copies it into `Documents\VirtualDJ\Plugins64\SoundEffect` | streamed tracks: `database.xml` in VirtualDJ's home, `Documents\VirtualDJ` (also when Documents moved into OneDrive), else `%LOCALAPPDATA%\VirtualDJ` or `%APPDATA%\VirtualDJ` |
 | **Mixxx** | the same mapping and script, over an existing MIDI port called **Amadeus DMX** (WinMM, through ctypes) | the mapping is copied into `%LOCALAPPDATA%\Mixxx\controllers`; the library is `%LOCALAPPDATA%\Mixxx\mixxxdb.sqlite` |
-| **djay Pro for Windows** | its window through UI Automation (what Narrator reads), `comtypes`; plus Ableton Link (`aalink`) | `Music\djay\djay Media Library\MediaLibrary.db` (or the macOS bundle name), read only |
+| **djay Pro for Windows** | its window through UI Automation (what Narrator reads), `comtypes`; plus Ableton Link (`aalink`, GPL: from source only, not in the app) | `Music\djay\djay Media Library\MediaLibrary.db` (or the macOS bundle name), read only |
 
 ### Mixxx's MIDI port
 

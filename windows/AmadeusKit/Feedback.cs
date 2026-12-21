@@ -1,5 +1,5 @@
 // Feedback: a problem, a compliment or an idea, written in the app and sent by the app itself through our relay
-// (feedback-relay/: a Cloudflare Worker that holds the Mailgun key; the app is open source, so no key in it).
+// (feedback-relay/: a Cloudflare Worker that holds the Mailgun key; the app's source is public, so no key in it).
 // Without the relay, or when it can't be reached, the person's own mail app (mailto:) or a copy.
 // Port of mac/Sources/AmadeusKit/Feedback.swift: the same message.
 using System.Net.Http;

@@ -24,7 +24,8 @@ djay only records a newly added file there once it plays; until then the file is
 djay's known tracks are in (and the music folders), so a track is analysed as soon as it is loaded.
 
 A deck on SYNC follows Ableton Link: then the deck also carries Link's beat phase, and live mode locks the
-position to it (base.PhaseLock): the label picks the beat, Link gives the exact moment (needs aalink).
+position to it (base.PhaseLock): the label picks the beat, Link gives the exact moment (needs aalink,
+GPL: only when running from source, never inside the apps).
 
 A track djay streams (Spotify) has no file. djay's library says which recording it is (Spotify id, ISRC,
 length): we fetch a local copy of that same recording once (streamed.py, needs yt-dlp) and light it from that.
@@ -474,7 +475,11 @@ class Djay(Source):
 
                 self.link = LinkClock()
             except ImportError:
-                print("  djay: no Ableton Link (pip install aalink): positions from djay's window only", flush=True)
+                print(
+                    "  djay: no Ableton Link (not in the apps, it is GPL; from source: pip install aalink):"
+                    " positions from djay's window only",
+                    flush=True,
+                )
         self.streams = DjayStreams(LIBRARY)
         self.fetcher = None
         self.streamed = bool(streamed) or enabled()
