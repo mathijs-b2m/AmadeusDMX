@@ -98,7 +98,10 @@ struct LinkMenu: View {
                 }
             }
             if link.djConnected && !link.deckSummary.isEmpty {
-                Text(link.deckSummary).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(4)
+                VStack(alignment: .leading, spacing: 4) {  // every deck its own two lines: a long title never hides the next deck
+                    ForEach(link.deckSummary.split(separator: "\n").map(String.init), id: \.self) { Text($0).lineLimit(2) }
+                }
+                .font(.caption.monospaced()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
 
             if link.software != .mixxx { StreamedRow() }

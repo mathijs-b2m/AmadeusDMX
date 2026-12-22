@@ -19,6 +19,9 @@ public sealed class CopyException(string message) : Exception(message);
 
 public sealed class StreamCopies : IDisposable
 {
+    /// This track's fetch stops for one that is playing: it goes back in the queue.
+    sealed class GiveWayException : Exception;
+
     const double Match = 1.0;     // the copy's length vs the stream's: further off is another version (edit, intro, …)
     const double Exact = 0.1;     // this close: the same master
     const double Gap = 3.0;       // at least this long between two requests to YouTube
@@ -41,6 +44,8 @@ public sealed class StreamCopies : IDisposable
     readonly Lock _lock = new();
     readonly Dictionary<string, State> _states = [];
     readonly Dictionary<string, double> _asked = [];
+    readonly Dictionary<string, double> _heard = [];  // when a deck last played it, audibly
+    readonly List<StreamedTrack> _waiting = [];
     readonly Dictionary<string, string> _names = [];
     Task _tail = Task.CompletedTask;  // one track at a time
     double _last = -1e9;              // when YouTube was last asked anything (the worker's)
@@ -74,19 +79,21 @@ public sealed class StreamCopies : IDisposable
 
     static StreamedTrack GuessOf(StreamedTrack s) => StreamedTrack.Guessed(s.Title, s.Artist, s.Length);
 
-    /// Where a streamed track's copy stands; asking is what queues it. Never waits: called with every packet.
-    public State StateOf(StreamedTrack s)
+    /// Where a streamed track's copy stands; asking is what queues it, one that is `playing` before the others. Never
+    /// waits: called with every packet.
+    public State StateOf(StreamedTrack s, bool playing = false)
     {
         var key = Key(s);
         var now = Clock.Monotonic();
         lock (_lock)
         {
             _asked[key] = now;
+            _heard[key] = playing ? now : -1e9;
             if (!_states.TryGetValue(key, out var known) || (known.Stage == Stage.Offline && now >= known.Until))
             {
                 _states[key] = known = new State(Stage.Waiting);
                 _names[key] = s.Artist.Length == 0 ? s.Title : $"{s.Artist} – {s.Title}";
-                _tail = _tail.ContinueWith(_ => Work(s), CancellationToken.None, TaskContinuationOptions.LongRunning, TaskScheduler.Default);
+                Enqueue(s);
             }
             // the DJ software's library just learnt which recording this is: the copy found by title plays on meanwhile
             if (known.Stage is Stage.Waiting or Stage.Running && !s.Guess
@@ -130,7 +137,8 @@ public sealed class StreamCopies : IDisposable
                     || Str(d["title"]) is not { Length: > 0 } title) continue;
                 var service = Str(st["service"]);
                 var length = d["len"] is JsonValue v && v.TryGetValue(out double l) ? l : 0;
-                var state = StateOf(new StreamedTrack(service.Length == 0 ? "spotify" : service, id, title, Str(d["artist"]), Str(st["isrc"]), length));
+                var state = StateOf(new StreamedTrack(service.Length == 0 ? "spotify" : service, id, title, Str(d["artist"]), Str(st["isrc"]), length),
+                                    playing: Number(d["play"], 0) != 0 && Number(d["vol"], 1) > 0.01);
                 if (state.Stage == Stage.Done)
                 {
                     d["file"] = state.File;
@@ -143,15 +151,39 @@ public sealed class StreamCopies : IDisposable
         catch (JsonException) { return packet; }
     }
 
+    static double Number(JsonNode? n, double missing) => n?.GetValueKind() switch
+    {
+        JsonValueKind.Number => n.GetValue<JsonElement>().GetDouble(),
+        JsonValueKind.True => 1,
+        JsonValueKind.False => 0,
+        _ => missing,
+    };
+
     static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
 
     // MARK: finding and fetching (one at a time)
 
-    void Work(StreamedTrack s)
+    /// In the queue (with the lock held): one turn each, for whichever track is first by then.
+    void Enqueue(StreamedTrack s)
     {
-        var key = Key(s);
+        _waiting.Add(s);
+        _tail = _tail.ContinueWith(_ => Work(), CancellationToken.None, TaskContinuationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    /// Is a deck playing it now? (With the lock held.)
+    bool Plays(StreamedTrack s) => Clock.Monotonic() - _heard.GetValueOrDefault(Key(s), -1e9) < 2;
+
+    void Work()
+    {
+        StreamedTrack s;
+        string key;
         lock (_lock)
         {
+            if (_waiting.Count == 0) return;
+            var at = Math.Max(0, _waiting.FindIndex(Plays));
+            s = _waiting[at];
+            _waiting.RemoveAt(at);
+            key = Key(s);
             if (_stopped || Clock.Monotonic() - _asked.GetValueOrDefault(key, -1e9) > Wanted)
             {
                 _states.Remove(key);  // no longer on a deck
@@ -161,6 +193,15 @@ public sealed class StreamCopies : IDisposable
         }
         var end = new State(Stage.Failed);
         try { end = new State(Stage.Done, Cached(s) ?? Fetch(s)); }
+        catch (GiveWayException)
+        {
+            lock (_lock)
+            {
+                _states[key] = new State(Stage.Waiting);
+                Enqueue(s);
+            }
+            return;
+        }
         catch (Exception e) when (e is CopyException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or JsonException)
         {
             if (IsOffline(e.Message)) end = new State(Stage.Offline, Until: Clock.Monotonic() + Retry);
@@ -195,9 +236,12 @@ public sealed class StreamCopies : IDisposable
     /// How far a copy's length may be off: more for a guess, whose length may come from the deck's clock.
     static double Slack(StreamedTrack s) => Match + (s.Guess ? 1 : 0);
 
-    void Polite()
+    /// At most one request to YouTube every Gap; none for `s` when a playing track waits for its copy.
+    void Polite(StreamedTrack s)
     {
         Pause(_last + _pause - Clock.Monotonic());
+        lock (_lock)
+            if (!Plays(s) && _waiting.Any(Plays)) throw new GiveWayException();
         _last = Clock.Monotonic();
     }
 
@@ -211,7 +255,14 @@ public sealed class StreamCopies : IDisposable
         (double Off, string File, Hit Hit, double Length)? best = null;
         foreach (var hit in hits.Take(Downloads))
         {
-            if (Download(hit) is not { } f) continue;
+            string? got;
+            try { got = Download(s, hit); }
+            catch when (best is not null)
+            {
+                File.Delete(best.Value.File);
+                throw;
+            }
+            if (got is not { } f) continue;
             var length = _lengthOf(f) ?? hit.Length;
             var off = s.Length > 0 ? Math.Abs(length - s.Length) : 0;
             if (off <= Slack(s) && (best is null || off < best.Value.Off))
@@ -238,7 +289,7 @@ public sealed class StreamCopies : IDisposable
         if (s.Isrc.Length > 0) queries.Insert(0, s.Isrc);
         foreach (var query in queries)
         {
-            Polite();
+            Polite(s);
             foreach (var hit in Hits(_run(["--ignore-config", "--no-warnings", "--flat-playlist", "-J", $"ytsearch8:{query}"])))
             {
                 if (Score(s, hit) is not { } sc) continue;
@@ -275,12 +326,12 @@ public sealed class StreamCopies : IDisposable
         return s.Length > 0 ? sc - Math.Abs(hit.Length - s.Length) / 10 : sc;
     }
 
-    string? Download(Hit hit)
+    string? Download(StreamedTrack s, Hit hit)
     {
         var f = Path.Combine(_folder, $"{hit.Id}.part.m4a");
         foreach (var wait in new double?[] { 2, 5, null })  // YouTube refuses a download now and then (403): again, a bit later
         {
-            Polite();
+            Polite(s);
             File.Delete(f);
             try
             {

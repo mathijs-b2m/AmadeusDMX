@@ -107,7 +107,9 @@ def stems(path: str | Path, verbose: bool = True) -> dict[str, np.ndarray] | Non
     for name in NAMES:
         mono = parts[name].mean(0).cpu().numpy()
         mono = resample_poly(mono, STEM_SR, _separator.samplerate).astype(np.float32)
-        np.save(out / f"{name}.npy", mono.astype(np.float16))
+        part = out / f"{name}.part.npy"  # whole or not there: a separation can be stopped at any moment
+        np.save(part, mono.astype(np.float16))
+        part.replace(out / f"{name}.npy")
         result[name] = mono
     return result
 
@@ -306,6 +308,13 @@ def start_background(path: str | Path, beside_show: bool = False):
     STEMS_DIR.mkdir(parents=True, exist_ok=True)
     _lock(path).write_text(str(proc.pid), encoding="utf-8")
     return proc
+
+
+def stop(proc, path: str | Path):
+    """Stop a separation under way (start_background's process): it starts over when asked for again."""
+    proc.terminate()
+    proc.wait()
+    _lock(Path(path)).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":  # python -m amadeus.audio.stems TRACK: separate it (used as a background process)

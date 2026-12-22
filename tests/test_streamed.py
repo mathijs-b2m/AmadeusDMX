@@ -168,6 +168,31 @@ def test_a_track_no_longer_on_a_deck_is_skipped(fetcher):
     assert "a" not in fetcher.state  # asked for again later, it is queued again
 
 
+def test_the_playing_track_is_fetched_first_and_a_fetch_under_way_gives_way(fetcher):
+    calls, gate = [], []
+    fake(fetcher, {"same": 198.8}, calls)
+    search = fetcher._search
+
+    def polite(s):  # as the real search: it asks for its turn before every request
+        while not gate:
+            time.sleep(0.01)
+        fetcher._polite(s)
+        return search(s)
+
+    fetcher._search = polite
+    a, b = Stream("spotify", "a", "A", "x", "", 198.8), Stream("spotify", "b", "B", "x", "", 198.8)
+    for s in (TOXIC, a, b):  # three decks loaded; the last one starts to play
+        fetcher.file(s)
+    fetcher.prefer(["B"])
+    gate.append(1)
+    for s in (b, TOXIC, a):
+        wait(fetcher, s)
+    assert [c[1] for c in calls if c[0] == "search"] == ["b", "6I9", "a"] or [
+        c[1] for c in calls if c[0] == "search"
+    ] == ["b", "a", "6I9"]
+    assert all(fetcher.state[s.id] == "done" for s in (TOXIC, a, b))  # nobody is forgotten
+
+
 def test_a_track_just_loaded_is_found_by_title_and_kept_once_the_library_knows_it(fetcher):
     calls = []
     fake(fetcher, {"same": 198.82}, calls)

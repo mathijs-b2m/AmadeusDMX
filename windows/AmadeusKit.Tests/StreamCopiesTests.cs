@@ -75,6 +75,29 @@ public sealed class StreamCopiesTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePlayingTrackGoesFirst()
+    {
+        using var gate = new ManualResetEventSlim();
+        List<string> asked = [];
+        var c = new StreamCopies(Path.Combine(_dir, "own"), [], 0, _ => null, a =>
+        {
+            lock (asked) asked.Add(a[^1]);
+            gate.Wait(5000);
+            return """{"entries":[]}"""u8.ToArray();
+        });
+        static StreamedTrack Track(string id) => new("spotify", id, id, "", $"isrc-{id}", 100);
+        StreamedTrack[] loaded = [Track("one"), Track("two")];
+        var playing = Track("three");
+        foreach (var s in loaded) c.StateOf(s);
+        while (c.StateOf(loaded[0]).Stage != StreamCopies.Stage.Running) await Task.Delay(5);  // its first request is under way
+        Assert.Equal(StreamCopies.Stage.Waiting, c.StateOf(playing, playing: true).Stage);
+        gate.Set();
+        for (var i = 0; i < 300 && c.StateOf(playing, playing: true).Stage != StreamCopies.Stage.Failed; i++) await Task.Delay(10);
+        foreach (var s in loaded) Assert.Equal(StreamCopies.Stage.Failed, (await Settle(c, s)).Stage);  // back in the queue, not forgotten
+        Assert.Equal(["ytsearch8:isrc-one", "ytsearch8:isrc-three"], asked.Take(2));  // it gave way at its next request
+    }
+
+    [Fact]
     public async Task FailuresAreSaid()
     {
         var none = Pretend("""{"entries":[]}""");

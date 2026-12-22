@@ -28,6 +28,8 @@ final class StreamCopies: @unchecked Sendable {
     typealias Run = @Sendable ([String]) throws -> Data
 
     struct Failure: Error { var message: String }
+    /// This track's fetch stops for one that is playing: it goes back in the queue.
+    private struct GiveWay: Error {}
 
     private let folder: URL
     private let others: [URL]
@@ -37,6 +39,8 @@ final class StreamCopies: @unchecked Sendable {
     private let lock = NSLock()
     private var states: [String: State] = [:]
     private var asked: [String: Double] = [:]
+    private var heard: [String: Double] = [:]  // when a deck last played it, audibly
+    private var waiting: [StreamedTrack] = []
     private var names: [String: String] = [:]
     private let q = DispatchQueue(label: "amadeus.link.copies", qos: .utility)
     private var last = -1e9  // when YouTube was last asked anything (on q)
@@ -59,11 +63,13 @@ final class StreamCopies: @unchecked Sendable {
 
     static func key(_ s: StreamedTrack) -> String { "\(s.service)-\(s.id)" }
 
-    /// Where a streamed track's copy stands; asking is what queues it. Never waits: called with every packet.
-    func state(of s: StreamedTrack) -> State {
+    /// Where a streamed track's copy stands; asking is what queues it, one that is `playing` before the others. Never
+    /// waits: called with every packet.
+    func state(of s: StreamedTrack, playing: Bool = false) -> State {
         let key = Self.key(s), now = monotonic()
         lock.lock(); defer { lock.unlock() }
         asked[key] = now
+        heard[key] = playing ? now : nil
         // the DJ software's library just learnt which recording this is: the copy found by title plays on meanwhile
         var stand: State?
         if s.service != "streamed", case .done(let f)? = states[Self.key(.guessed(title: s.title, artist: s.artist, length: s.length))] { stand = .done(f) }
@@ -73,7 +79,7 @@ final class StreamCopies: @unchecked Sendable {
         }
         states[key] = .waiting
         names[key] = s.artist.isEmpty ? s.title : "\(s.artist) – \(s.title)"
-        q.async { [weak self] in self?.work(s) }
+        enqueue(s)
         return stand ?? .waiting
     }
 
@@ -105,7 +111,8 @@ final class StreamCopies: @unchecked Sendable {
                   let title = d["title"] as? String, !title.isEmpty else { return d }
             var d = d
             switch state(of: StreamedTrack(service: st["service"] as? String ?? "spotify", id: id, title: title, artist: d["artist"] as? String ?? "",
-                                           isrc: st["isrc"] as? String ?? "", length: d["len"] as? Double ?? 0)) {
+                                           isrc: st["isrc"] as? String ?? "", length: d["len"] as? Double ?? 0),
+                         playing: (d["play"] as? NSNumber)?.boolValue == true && (d["vol"] as? NSNumber)?.doubleValue ?? 1 > 0.01) {
             case .done(let file):
                 d["file"] = file
                 d["stream"] = nil
@@ -121,7 +128,17 @@ final class StreamCopies: @unchecked Sendable {
 
     // MARK: finding and fetching (one at a time, on q)
 
-    private func work(_ s: StreamedTrack) {
+    /// In the queue (with the lock held): one turn on q each, for whichever track is first by then.
+    private func enqueue(_ s: StreamedTrack) {
+        waiting.append(s)
+        q.async { [weak self] in self?.work() }
+    }
+
+    /// Is a deck playing it now? (With the lock held.)
+    private func plays(_ s: StreamedTrack) -> Bool { monotonic() - (heard[Self.key(s)] ?? -1e9) < 2 }
+
+    private func work() {
+        guard let s = lock.withLock({ waiting.isEmpty ? nil : waiting.remove(at: waiting.firstIndex(where: plays) ?? 0) }) else { return }
         let key = Self.key(s)
         let go = lock.withLock { () -> Bool in
             if stopped || monotonic() - (asked[key] ?? -1e9) > Self.wanted { states[key] = nil; return false }  // no longer on a deck
@@ -131,7 +148,10 @@ final class StreamCopies: @unchecked Sendable {
         guard go else { return }
         var end = State.failed
         if let f = cached(s) { end = .done(f.path) } else {
-            do { if let f = try fetch(s) { end = .done(f.path) } } catch {
+            do { if let f = try fetch(s) { end = .done(f.path) } } catch is GiveWay {
+                lock.withLock { states[key] = .waiting; enqueue(s) }
+                return
+            } catch {
                 let why = (error as? Failure)?.message ?? error.localizedDescription
                 if Self.offline(why) { end = .offline(until: monotonic() + Self.retry) }
                 NSLog("Amadeus Link: no copy of %@: %@", s.title, String(why.suffix(300)))
@@ -167,8 +187,10 @@ final class StreamCopies: @unchecked Sendable {
     /// How far a copy's length may be off: more for a guess, whose length may come from the deck's clock.
     static func slack(_ s: StreamedTrack) -> Double { match + (s.service == "streamed" ? 1 : 0) }
 
-    private func polite() {
+    /// At most one request to YouTube every `gap`; none for `s` when a playing track waits for its copy.
+    private func polite(_ s: StreamedTrack) throws {
         Thread.sleep(forTimeInterval: max(0, last + pause - monotonic()))
+        if lock.withLock({ !plays(s) && waiting.contains(where: plays) }) { throw GiveWay() }
         last = monotonic()
     }
 
@@ -177,7 +199,8 @@ final class StreamCopies: @unchecked Sendable {
         guard !hits.isEmpty else { throw Failure(message: "no recording of the same length found") }
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        var best: (off: Double, file: URL, hit: Hit, length: Double)?
+        var best: (off: Double, file: URL, hit: Hit, length: Double)?, kept = false
+        defer { if !kept, let b = best { try? fm.removeItem(at: b.file) } }
         for hit in hits.prefix(Self.downloads) {
             guard let f = try download(s, hit) else { continue }
             let length = lengthOf(f) ?? hit.length, off = s.length > 0 ? abs(length - s.length) : 0
@@ -191,6 +214,7 @@ final class StreamCopies: @unchecked Sendable {
         let keep = folder.appending(path: Self.stem(s) + ".m4a")
         try? fm.removeItem(at: keep)
         try fm.moveItem(at: best.file, to: keep)
+        kept = true
         let meta: [String: Any] = ["youtube": best.hit.id, "channel": best.hit.channel, "length": best.length]
         try? JSONSerialization.data(withJSONObject: meta).write(to: keep.deletingPathExtension().appendingPathExtension("json"))
         return keep
@@ -200,7 +224,7 @@ final class StreamCopies: @unchecked Sendable {
         var found: [String: (score: Double, hit: Hit)] = [:]
         let first = s.artist.split(separator: ",").first.map(String.init) ?? ""
         for query in (s.isrc.isEmpty ? [] : [s.isrc]) + ["\(first) \(s.title)", "\(s.artist) \(s.title) audio"] {
-            polite()
+            try polite(s)
             for hit in Self.hits(try run(["--ignore-config", "--no-warnings", "--flat-playlist", "-J", "ytsearch8:\(query)"])) {
                 guard var sc = Self.score(s, hit) else { continue }
                 if query == s.isrc { sc += 2 }  // found by the recording's own code
@@ -237,7 +261,7 @@ final class StreamCopies: @unchecked Sendable {
     private func download(_ s: StreamedTrack, _ hit: Hit) throws -> URL? {
         let f = folder.appending(path: "\(hit.id).part.m4a")
         for wait in [2.0, 5.0, nil] {  // YouTube refuses a download now and then (403): again, a bit later
-            polite()
+            try polite(s)
             try? FileManager.default.removeItem(at: f)
             do {
                 _ = try run(["--ignore-config", "--no-warnings", "--no-playlist", "--no-progress", "--quiet", "-f", "bestaudio[ext=m4a]",

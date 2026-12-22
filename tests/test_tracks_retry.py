@@ -7,7 +7,7 @@ class Pool:
     def __init__(self):
         self.jobs = []
 
-    def submit(self, fn, *args):
+    def add(self, step, fn, *args):
         self.jobs.append(args)
 
 
