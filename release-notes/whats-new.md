@@ -16,12 +16,24 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Amadeus DMX has a new license, the **PolyForm Shield License 1.0.0**: it stays free for everyone, gigs and paid events included, and you may still change and share it, but nobody may sell it or offer a product that competes with it. Versions up to 1.12.1 stay under the MIT license.
 - The apps no longer include Ableton Link. **djay Pro 6** sends its decks itself (*OSC output*) and is exact without it; with djay Pro 5 on SYNC the lights now follow djay's clock, a little looser.
 - A streamed track (Spotify) whose first copy turned out to be another version no longer stays lit from that version, seconds beside the music, after the right copy is in: the show switches to the right one. **djay Pro** and **VirtualDJ**.
+- **Amadeus Link** follows **djay Pro 6** through its *OSC output*: click *Start Sending* in djay's Advanced settings. On a Mac it no longer asks for the Accessibility permission; that is only for djay Pro 5, or djay without a Pro subscription.
+- **Amadeus Link:** a streamed track (Spotify) you load in **djay Pro** for the first time reaches the lighting computer as soon as it is on a deck, not only once it plays: its show is ready in time.
+- **Amadeus Link** can fetch the copies of streamed tracks (Spotify) itself, on the DJ laptop, and send them to the lighting computer: switch on *Light streamed tracks* in Link. The lighting computer then needs no setting and no internet for them. Off by default.
+- The pairing code is remembered: Amadeus Link keeps its code until you press *New Code*, and *Start with a DJ Laptop…* fills in the last DJ laptop and its code.
+- With a DJ laptop, a deck whose track is still on its way is lit on its tempo meanwhile, and one bad moment on the connection no longer leaves the show waiting for the DJ laptop.
+- **Windows:** the screen stays on while a show runs.
 
 ### Español
 
 - Amadeus DMX tiene una nueva licencia, la **PolyForm Shield License 1.0.0**: sigue siendo gratis para todos, también en eventos pagados, y todavía puedes cambiarlo y compartirlo, pero nadie puede venderlo ni ofrecer un producto que compita con él. Las versiones hasta la 1.12.1 siguen bajo la licencia MIT.
 - Las apps ya no incluyen Ableton Link. **djay Pro 6** envía sus decks por sí mismo (*OSC output*) y es exacto sin él; con djay Pro 5 en SYNC las luces ahora siguen el reloj de djay, un poco menos ajustadas.
 - Un track en streaming (Spotify) cuya primera copia resultó ser otra versión ya no sigue iluminado con esa versión, segundos fuera de la música, cuando ya llegó la copia correcta: el show cambia a la correcta. **djay Pro** y **VirtualDJ**.
+- **Amadeus Link** sigue a **djay Pro 6** por su *OSC output*: haz clic en *Start Sending* en los ajustes avanzados de djay. En una Mac ya no pide el permiso de Accesibilidad; ese es solo para djay Pro 5, o djay sin suscripción Pro.
+- **Amadeus Link:** un track en streaming (Spotify) que cargas en **djay Pro** por primera vez llega a la computadora de iluminación apenas está en un deck, no solo cuando suena: su show está listo a tiempo.
+- **Amadeus Link** puede descargar por sí mismo las copias de los tracks en streaming (Spotify), en la laptop del DJ, y enviarlas a la computadora de iluminación: activa *Light streamed tracks* en Link. Así la computadora de iluminación no necesita ningún ajuste ni internet para ellos. Desactivado por defecto.
+- El código de emparejamiento se recuerda: Amadeus Link conserva su código hasta que presionas *New Code*, y al iniciar con la laptop de un DJ ya aparecen la última laptop y su código.
+- Con la laptop de un DJ, un deck cuyo track todavía está en camino se ilumina mientras tanto con su tempo, y un mal momento en la conexión ya no deja el show esperando a la laptop del DJ.
+- **Windows:** la pantalla se queda encendida mientras corre un show.
 
 ## 1.12.1
 

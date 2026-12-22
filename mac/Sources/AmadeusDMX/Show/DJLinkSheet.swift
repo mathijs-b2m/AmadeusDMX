@@ -7,6 +7,8 @@ struct DJLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: String?
     @State private var code = ""
+    @State private var filled = ""  // the code that was remembered, not typed
+    private let known = KnownDJs()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -29,7 +31,7 @@ struct DJLinkSheet: View {
                         .padding(.vertical, 6)
                     }
                     ForEach(model.djs.found) { dj in
-                        Button { chosen = dj.name } label: {
+                        Button { choose(dj.name) } label: {
                             HStack {
                                 Image(systemName: chosen == dj.name ? "largecircle.fill.circle" : "circle")
                                     .foregroundStyle(.tint)
@@ -52,13 +54,17 @@ struct DJLinkSheet: View {
                     .font(.title3.monospacedDigit())
                     .frame(width: 90)
                     .onChange(of: code) { code = String(code.filter(\.isNumber).prefix(4)) }
-                Text("as shown in Amadeus Link on the DJ laptop").font(.caption).foregroundStyle(.secondary)
+                Text(!code.isEmpty && code == filled ? "remembered from last time" : "as shown in Amadeus Link on the DJ laptop").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Connect and Start") {
-                    if let chosen { model.takeEdited(); model.startLive(dj: chosen, code: code) }
+                    if let chosen {
+                        known.remember(chosen, code: code)
+                        model.takeEdited()
+                        model.startLive(dj: chosen, code: code)
+                    }
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -70,9 +76,22 @@ struct DJLinkSheet: View {
         .frame(width: 520)
         .onAppear {
             model.djs.start()
-            if model.djs.found.count == 1 { chosen = model.djs.found[0].name }
+            autoChoose()
         }
-        .onChange(of: model.djs.found) { if chosen == nil, model.djs.found.count == 1 { chosen = model.djs.found[0].name } }
+        .onChange(of: model.djs.found) { autoChoose() }
         .onDisappear { model.djs.stop() }
+    }
+
+    /// The DJ of last time, or the only one there is (unless you chose already).
+    private func autoChoose() {
+        if chosen == nil, let dj = known.pick(from: model.djs.found.map(\.name)) { choose(dj) }
+    }
+
+    /// That DJ's code goes in the field, unless something else was typed there.
+    private func choose(_ dj: String) {
+        chosen = dj
+        guard code.isEmpty || code == filled else { return }
+        filled = known.code(of: dj) ?? ""
+        code = filled
     }
 }

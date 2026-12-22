@@ -4,6 +4,7 @@
 // packet to them stamped with this computer's clock and signed, and serves them the tracks the DJ software has
 // loaded (and only those). Never on the UI thread: the forwarding must stay on time; the callbacks come on any
 // thread.
+using AmadeusKit.DJ;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -29,6 +30,10 @@ public sealed class LinkNet : IDisposable
     public Action? OnServed { get; set; }
     /// VirtualDJ's streamed tracks named from its database before they're passed on (the app's VirtualDJStreams).
     public Func<byte[], byte[]> Enrich { get; set; } = d => d;
+    /// Copies of streamed tracks, when Link fetches them (null: it doesn't).
+    public StreamCopies? Copies { get => Volatile.Read(ref _copies); set => Volatile.Write(ref _copies, value); }
+    StreamCopies? _copies;
+    readonly CodeBrake _brake = new();
     /// Advertises the service (DNS-SD on Windows); nil: not advertised (tests).
     public Func<string, int, IDisposable?>? Advertise { get; set; } =
         (name, port) => OperatingSystem.IsWindows() ? DnsSd.Register(name, LinkProtocol.ServiceType, port) : null;
@@ -101,6 +106,7 @@ public sealed class LinkNet : IDisposable
     /// One plugin packet: remember its files, then send it on, stamped and signed, to every lighting computer.
     void Forward(byte[] plugin)
     {
+        if (Copies is { } copies) plugin = copies.Fill(plugin);
         var now = LinkProtocol.Now();
         string? summary = null, app = null;
         try
@@ -116,7 +122,7 @@ public sealed class LinkNet : IDisposable
                 if ((DateTime.UtcNow - _lastSummary).TotalSeconds > 0.5)
                 {
                     _lastSummary = DateTime.UtcNow;
-                    summary = string.Join("\n", decks.EnumerateArray().Where(d => d.ValueKind == JsonValueKind.Object).Select(DeckLine));
+                    summary = string.Join("\n", decks.EnumerateArray().Where(d => d.ValueKind == JsonValueKind.Object).Select(d => DeckLine(d, Copies is not null)));
                     app = root.TryGetProperty("app", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : "VirtualDJ";
                 }
             }
@@ -138,7 +144,7 @@ public sealed class LinkNet : IDisposable
     }
 
     /// "1: ▶ track.mp3" for Link's window.
-    static string DeckLine(JsonElement d)
+    static string DeckLine(JsonElement d, bool copied)
     {
         string S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         var file = S(d, "file");
@@ -147,7 +153,7 @@ public sealed class LinkNet : IDisposable
         {
             var service = st.ValueKind == JsonValueKind.Object ? S(st, "service") : "";
             service = service.Length == 0 ? "Stream" : char.ToUpperInvariant(service[0]) + service[1..];
-            name = $"{S(d, "artist")} – {S(d, "title")}  ({service}: the lighting computer fetches a copy)";
+            name = $"{S(d, "artist")} – {S(d, "title")}  ({service}: {(copied ? "copied by Link" : "the lighting computer fetches a copy")})";
         }
         else name = file.Length == 0 ? "streamed, not named yet: dark" : file.Split('/', '\\').Last();
         var deck = d.TryGetProperty("deck", out var n) ? n.ToString() : "?";
@@ -288,10 +294,18 @@ public sealed class LinkNet : IDisposable
             await SendLine(stream, new { v = LinkProtocol.Version, name = Dns.GetHostName(), nonce = sn }, ct);
             var msg = await lines.Next(ct);
             var code = Code;
+            var from = ((IPEndPoint)c.Client.RemoteEndPoint!).Address.ToString();
+            if (!_brake.Allows(from, Clock.Monotonic()))
+            {
+                await SendLine(stream, new { ok = false, error = "wrong pairing code just now: try again in a few seconds" }, ct);
+                c.Close();
+                return;
+            }
             if (msg is not { } m || Str(m, "proof") is not { } proof || !m.TryGetProperty("udp", out var udpEl)
                 || !udpEl.TryGetInt32(out var udpPort) || udpPort is <= 0 or > 65535
                 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(proof), Encoding.ASCII.GetBytes(LinkProtocol.Proof(code, sn, cn))))
             {
+                _brake.Wrong(from, Clock.Monotonic());
                 await SendLine(stream, new { ok = false, error = "wrong pairing code" }, ct);
                 c.Close();
                 return;

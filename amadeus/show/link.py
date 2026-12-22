@@ -215,6 +215,7 @@ class RemoteListener:
         self.ableton = None  # Ableton Link on this computer, for decks synced to it (None: not joined yet)
         self.fetcher = None  # copies of streamed tracks (None: not needed yet, False: not allowed or no yt-dlp)
         self.dark: set[str] = set()  # streamed tracks said to stay dark (once each)
+        self.failed: set[int] = set()  # decks whose track couldn't be opened (said once)
         # both IPv4 and IPv6: a DJ laptop found by its Bonjour name is often reached over IPv6
         self.udp = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
         self.udp.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
@@ -309,60 +310,78 @@ class RemoteListener:
         return sent + self.offset
 
     def _receive(self):
+        """Every packet, for as long as the show runs: one that goes wrong (a locked file on Windows, a full disk)
+        must not end this thread, or the show waits for the DJ laptop for good."""
+        said = ""
         while True:
-            data, _ = self.udp.recvfrom(65535)
-            now = time.monotonic()
-            if JITTER_MS:  # development: pretend the network delays this packet (to test the sync)
-                now += random.uniform(0, JITTER_MS) / 1000
-            payload, _, sig = data.rpartition(b"|")
-            if not payload or not hmac.compare_digest(sig.decode(errors="replace"), sign(self.key, payload)):
-                continue  # not from our DJ laptop
             try:
-                msg = json.loads(payload)
-            except json.JSONDecodeError:
+                data, _ = self.udp.recvfrom(65535)
+                self._packet(data, time.monotonic())
+            except Exception as e:  # noqa: BLE001 - the next packet is 20 ms away
+                if (why := f"{type(e).__name__}: {e}") != said:  # once, not 50 times a second
+                    said = why
+                    print(f"  ⚠ Amadeus Link: a packet couldn't be used ({why})", flush=True)
+                time.sleep(0.005)
+
+    def _packet(self, data: bytes, now: float):
+        if JITTER_MS:  # development: pretend the network delays this packet (to test the sync)
+            now += random.uniform(0, JITTER_MS) / 1000
+        payload, _, sig = data.rpartition(b"|")
+        if not payload or not hmac.compare_digest(sig.decode(errors="replace"), sign(self.key, payload)):
+            return  # not from our DJ laptop
+        try:
+            msg = json.loads(payload)
+        except json.JSONDecodeError:
+            return
+        seq = msg.get("s", 0)
+        if seq <= self.seq:  # late or duplicate: a newer state is already here
+            return
+        if self.seq >= 0 and seq > self.seq + 1:
+            self.lost += seq - self.seq - 1
+        self.seq = seq
+        at = self._clock(msg["ts"] / 1e9, now)
+        plugin = msg.get("d", {})
+        self.master, self.last = int(plugin.get("master", 0)), now
+        self.packets += 1
+        decks, seen = {}, set()
+        for d in sorted(plugin.get("decks", []), key=lambda x: x["deck"]):
+            sig_ = (d["file"], d.get("title"), round(d["pos"], 2), round(d["vol"], 3), d["play"])
+            if sig_ in seen:
                 continue
-            seq = msg.get("s", 0)
-            if seq <= self.seq:  # late or duplicate: a newer state is already here
-                continue
-            if self.seq >= 0 and seq > self.seq + 1:
-                self.lost += seq - self.seq - 1
-            self.seq = seq
-            at = self._clock(msg["ts"] / 1e9, now)
-            plugin = msg.get("d", {})
-            self.master, self.last = int(plugin.get("master", 0)), now
-            self.packets += 1
-            decks, seen = {}, set()
-            for d in sorted(plugin.get("decks", []), key=lambda x: x["deck"]):
-                sig_ = (d["file"], round(d["pos"], 2), round(d["vol"], 3), d["play"])
-                if sig_ in seen:
-                    continue
-                seen.add(sig_)
-                stream = streamed.from_packet(d) if not d.get("file") else None
-                local = self._stream_copy(stream) if stream else self._track(d["file"])
-                if local is None:  # still on its way: this deck joins when its track is here
-                    continue
-                last_pos, changed = self.moved.get(d["deck"], (None, now))
-                if last_pos is None or abs(d["pos"] - last_pos) > 1e-3:
-                    changed = now
-                self.moved[d["deck"]] = (d["pos"], changed)
-                playing = bool(d["play"]) and now - changed < FROZEN_S
-                decks[d["deck"]] = Deck(
-                    d["deck"],
-                    local,
-                    d["pos"],
-                    d["len"],
-                    playing,
-                    d["bpm"],
-                    d["bpm0"],
-                    d["vol"],
-                    at,
-                    title=d.get("title", ""),
-                    artist=d.get("artist", ""),
-                    stream=stream.service if stream else "",
-                    copy=self.fetcher.status(stream) if stream and self.fetcher else "",
-                    phase=d["phase"] if d.get("phase") is not None else self._link_phase(d, now, at),
-                )
-            self.decks = decks
+            seen.add(sig_)
+            stream = streamed.from_packet(d) if not d.get("file") else None
+            sending = bool(stream) and d["stream"].get("copy") == "running"  # Link fetches a copy itself, and sends it
+            try:
+                local = None if sending else self._stream_copy(stream) if stream else self._track(d["file"])
+            except OSError as e:  # its copy can't be read or linked right now: asked again with the next packet
+                local = None
+                if d["deck"] not in self.failed:
+                    self.failed.add(d["deck"])
+                    print(f"  ⚠ deck {d['deck']}: its track can't be opened yet ({e}): trying again", flush=True)
+            else:
+                self.failed.discard(d["deck"])
+            last_pos, changed = self.moved.get(d["deck"], (None, now))
+            if last_pos is None or abs(d["pos"] - last_pos) > 1e-3:
+                changed = now
+            self.moved[d["deck"]] = (d["pos"], changed)
+            playing = bool(d["play"]) and now - changed < FROZEN_S
+            decks[d["deck"]] = Deck(
+                d["deck"],
+                local or "",  # still on its way: a groove on its tempo lights the deck meanwhile (standin.py)
+                d["pos"],
+                d["len"],
+                playing,
+                d["bpm"],
+                d["bpm0"],
+                d["vol"],
+                at,
+                title=d.get("title") or Path(d["file"].replace("\\", "/")).stem,
+                artist=d.get("artist", ""),
+                stream=stream.service if stream else "",
+                copy="running" if sending else self.fetcher.status(stream) if stream and self.fetcher else "",
+                phase=d["phase"] if d.get("phase") is not None else self._link_phase(d, now, at),
+            )
+        self.decks = decks
 
     def _stream_copy(self, s: streamed.Stream) -> str | None:
         """A track the DJ laptop streams (no file there, e.g. Spotify): a copy of the same recording, fetched here,

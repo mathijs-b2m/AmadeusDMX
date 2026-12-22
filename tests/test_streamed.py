@@ -279,6 +279,17 @@ def test_stream_from_a_link_packet():
     s = streamed.from_packet(d)
     assert (s.service, s.id, s.isrc, s.title, s.artist, s.length) == (
         "spotify", "4ZWTmS", "GBUM71203217", "Greyhound", "Swedish House Mafia", 411.1)  # fmt: skip
+    assert not s.guess
+    g = streamed.guessed("Şımarık", "Tarkan", 235.2)  # loaded, not played yet: Link guesses it with the same key
+    assert g.id == "bdba57d98f79"  # as in Link's own tests (DjayOscTests)
+    d = {
+        "file": "",
+        "title": g.title,
+        "artist": g.artist,
+        "len": g.length,
+        "stream": {"service": "streamed", "id": g.id},
+    }
+    assert streamed.from_packet(d) == g
     assert streamed.from_packet({"file": "/x.mp3"}) is None and streamed.from_packet({"stream": {}}) is None
 
 

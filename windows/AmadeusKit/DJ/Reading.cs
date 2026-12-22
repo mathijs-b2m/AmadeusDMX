@@ -46,7 +46,18 @@ public sealed record DeckReading
 }
 
 /// A track the DJ software streams, as its library knows it (the recording: the service's id and the ISRC).
-public sealed record StreamedTrack(string Service, string Id, string Title, string Artist, string Isrc = "", double Length = 0);
+public sealed record StreamedTrack(string Service, string Id, string Title, string Artist, string Isrc = "", double Length = 0)
+{
+    /// Known from the deck only (`Guessed`).
+    public bool Guess => Service == "streamed";
+
+    /// A track on a deck that is no file here and that djay's library doesn't know yet: djay records a streamed track
+    /// only once it plays. The lighting computer looks for a copy by artist and title meanwhile, so its show is ready
+    /// when the track starts. As guessed() in streamed.py (the same key).
+    public static StreamedTrack Guessed(string title, string artist, double length) =>
+        new("streamed", Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{artist}\n{title}")))[..12],
+            title, artist, Length: length);
+}
 
 /// A DJ software Amadeus Link reads itself.
 public interface IDJReader

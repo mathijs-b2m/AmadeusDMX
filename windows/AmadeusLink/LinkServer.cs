@@ -21,7 +21,7 @@ public sealed class LinkServer : Observable, IDisposable
     };
 
     bool _isOn;
-    string _code = LinkProtocol.NewCode();
+    string _code = "";  // kept from one start to the next (KeptCode); New Code changes it
     IReadOnlyList<LinkNet.Peer> _peers = [];
     DateTime _lastPluginPacket = DateTime.MinValue;
     string _deckSummary = "", _djApp = "VirtualDJ", _readerNote = "";
@@ -60,7 +60,8 @@ public sealed class LinkServer : Observable, IDisposable
     {
         Updates = new Updates(updater) { IsBusy = () => Peers.Count > 0 };
         var d = Defaults.Standard;
-        if (d.String("code") is { Length: 4 } fixedCode) Code = fixedCode;  // -code 1234 (tests)
+        Code = d.String("code") is { Length: 4 } fixedCode ? fixedCode : KeptCode.Get(d);  // -code 1234 (tests)
+        Resolver.LengthOf = ShellLength.Of;
         _net.OnPlugin = (summary, app) => _ui.Post(() => Plugin(summary, app));
         _net.OnPeers = peers => _ui.Post(() =>
         {
@@ -76,6 +77,7 @@ public sealed class LinkServer : Observable, IDisposable
         var pluginPort = d.Integer("pluginPort");  // -pluginPort 9124 (tests)
         _net.StartPlugin(pluginPort > 0 ? pluginPort : LinkProtocol.PluginPort);
         if (d.BoolIfSet("linkOn") ?? true) SetOn(true);
+        if (d.Bool("streamCopies")) SetCopies(true);
         SetSoftware(Parse(d.String("djSoftware")) ?? Software.VirtualDJ);
         _ = Tick();
     }
@@ -124,7 +126,7 @@ public sealed class LinkServer : Observable, IDisposable
                     {
                         if (_pump != cts) return;
                         ReaderNote = note;
-                        DeckSummary = summary;  // every deck, also those not passed on
+                        DeckSummary = CopiesOn ? summary.Replace("the lighting computer fetches a copy", "copied by Link") : summary;  // every deck, also those not passed on
                     });
                 }
                 while (await timer.WaitForNextTickAsync(cts.Token));
@@ -148,7 +150,7 @@ public sealed class LinkServer : Observable, IDisposable
 
     public void RenewCode()
     {
-        Code = LinkProtocol.NewCode();
+        Code = KeptCode.Renew(Defaults.Standard);
         _net.Code = Code;
     }
 
@@ -157,12 +159,50 @@ public sealed class LinkServer : Observable, IDisposable
     void Plugin(string summary, string app)
     {
         LastPluginPacket = DateTime.UtcNow;
+        if (_net.Copies is { } copies) CopiesNote = copies.Note;
         if (Current == Software.VirtualDJ) DeckSummary = summary;  // a reader of our own writes its own (every deck)
         DjApp = app;
     }
 
+    // MARK: copies of streamed tracks (StreamCopies)
+
+    /// Whether Link fetches copies of streamed tracks (Spotify) itself, for the lighting computer. Off by default.
+    public bool CopiesOn { get => _copiesOn; private set => Set(ref _copiesOn, value); }
+    public bool CopiesBusy { get => _copiesBusy; private set => Set(ref _copiesBusy, value); }  // yt-dlp is being fetched
+    public string CopiesNote { get => _copiesNote; private set => Set(ref _copiesNote, value); }
+    bool _copiesOn, _copiesBusy;
+    string _copiesNote = "";
+
+    /// Fetching copies on this laptop, on or off. On needs yt-dlp: fetched first, when it isn't here yet.
+    public async void SetCopies(bool on)
+    {
+        Defaults.Standard.Set("streamCopies", on);
+        CopiesOn = on;
+        CopiesNote = "";
+        _net.Copies?.Dispose();
+        _net.Copies = null;
+        if (!on || CopiesBusy) return;
+        if (!YtDlp.Installed)
+        {
+            string? why = null;
+            CopiesBusy = true;
+            try { await YtDlp.Install(); }
+            catch (Exception e) when (e is CopyException or IOException or UnauthorizedAccessException) { why = e.Message; }
+            CopiesBusy = false;
+            if (!CopiesOn) return;
+            if (why is not null)
+            {
+                SetCopies(false);
+                CopiesNote = why;
+                return;
+            }
+        }
+        _net.Copies = new StreamCopies();
+    }
+
     public void Dispose()
     {
+        _net.Copies?.Dispose();
         _pump?.Cancel();
         Firewall.Dispose();
         _net.Dispose();

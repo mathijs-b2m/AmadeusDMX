@@ -30,8 +30,9 @@ Accessibility permission (way 2) Amadeus DMX reads the titles from djay's window
 that was already playing is picked up with its next track. Or type **10001** as djay's OSC *listen* port: then
 Amadeus DMX asks djay to send everything again.
 
-**djay on another computer?** Type the lighting Mac's IP address as djay's OSC target (port 10000). Amadeus Link
-isn't needed for this.
+**djay on another computer?** Either install **Amadeus Link** there, choose *djay Pro* and leave djay's OSC target
+as it is (Link follows it, and sends the lighting computer the tracks it doesn't have), or type the lighting Mac's
+IP address as djay's OSC target (port 10000), without Link.
 
 ## Way 2: reading djay's window
 

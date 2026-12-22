@@ -102,8 +102,9 @@ def from_packet(d: dict) -> Stream | None:
     s = d.get("stream")
     if not isinstance(s, dict) or not s.get("id"):
         return None
-    return Stream(str(s.get("service") or "spotify"), str(s["id"]), str(d.get("title") or ""),
-                  str(d.get("artist") or ""), str(s.get("isrc") or ""), float(d.get("len") or 0.0))  # fmt: skip
+    service = str(s.get("service") or "spotify")  # "streamed": Link's own guess (`guessed`), by the deck's title
+    return Stream(service, str(s["id"]), str(d.get("title") or ""), str(d.get("artist") or ""),
+                  str(s.get("isrc") or ""), float(d.get("len") or 0.0), guess=service == "streamed")  # fmt: skip
 
 
 # --- djay's library -----------------------------------------------------------------------------------------

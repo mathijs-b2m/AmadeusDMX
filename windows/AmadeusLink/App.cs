@@ -38,7 +38,7 @@ public sealed partial class App : Application
         // updates: a release with a feed only (appsettings.json), never while a lighting computer is connected
         _updater = Updater.ForThisBuild("Amadeus Link", () => _link?.Updates, Ask, Tell, Quit);
         _link = new LinkServer(_updater);
-        _window = new LinkWindow(_link, AskToQuit);
+        _window = new LinkWindow(_link, AskToQuit, Ask);
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "AmadeusLink.ico");
         _tray = new TrayIcon(icon, "Amadeus Link", ShowWindow, TrayMenu);
         _link.PropertyChanged += (_, _) => _tray.Tooltip = TrayTip();

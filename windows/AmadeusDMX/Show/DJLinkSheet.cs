@@ -6,7 +6,10 @@ namespace AmadeusDMX;
 public sealed class DJLinkSheet(AppModel model)
 {
     string? _chosen;
-    string _code = "";
+    string _code = "", _filled = "";  // filled: the code that was remembered, not typed
+    readonly KnownDJs _known = new();
+    TextBox? _field;
+    TextBlock? _hint;
     readonly Stack _list = UI.VStack(6);
     ContentDialog? _dialog;
 
@@ -41,6 +44,7 @@ public sealed class DJLinkSheet(AppModel model)
         {
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && _chosen is { } dj && PairingCode.CanConnect(dj, _code))
             {
+                _known.Remember(dj, _code);
                 model.TakeEdited();
                 model.StartLive(dj: dj, code: _code);
             }
@@ -61,7 +65,8 @@ public sealed class DJLinkSheet(AppModel model)
                 UI.Text(L("The DJ software runs on the DJ’s laptop with Amadeus Link switched on. The show here follows that mix."), Font.Callout)
                     .Secondary().Wrap().Leading()).Grow());
 
-        var code = UI.Field("0000", _code, _ => { });
+        var code = _field = UI.Field("0000", _code, _ => { });
+        _hint = UI.Text(L("as shown in Amadeus Link on the DJ laptop"), Font.Caption).Secondary();
         code.FontSize = Theme.Size(Font.Title3);
         code.Width = 90;
         code.MaxLength = 4;
@@ -84,14 +89,14 @@ public sealed class DJLinkSheet(AppModel model)
             UI.HStack(8,
                 UI.Text(L("Pairing code")),
                 code,
-                UI.Text(L("as shown in Amadeus Link on the DJ laptop"), Font.Caption).Secondary()).Leading()
+                _hint).Leading()
         ).Frame(width: 520);
     }
 
     /// The DJs nearby changed (or the choice did): the list again.
     void Changed()
     {
-        _chosen = PairingCode.AutoChoose(_chosen, model.Djs.Found);
+        if (_chosen is null && _known.Pick(model.Djs.Found) is { } pick) Choose(pick);
         _list.Children.Clear();
         if (model.Djs.Found.Count == 0)
             _list.Children.Add(UI.HStack(8,
@@ -111,14 +116,26 @@ public sealed class DJLinkSheet(AppModel model)
             }.Borderless();
             row.Padding = new Thickness(0, 3, 0, 3);
             var name = dj.Name;
-            row.Click += (_, _) => { _chosen = name; Changed(); };
+            row.Click += (_, _) => { Choose(name); Changed(); };
             _list.Children.Add(row);
         }
         Enable();
     }
 
+    /// That DJ's code goes in the field, unless something else was typed there.
+    void Choose(string dj)
+    {
+        _chosen = dj;
+        if (_code.Length > 0 && _code != _filled) return;
+        _filled = _known.Code(dj) ?? "";
+        _code = _filled;
+        if (_field is not null) _field.Text = _filled;
+    }
+
     void Enable()
     {
+        if (_hint is not null)
+            _hint.Text = _code.Length > 0 && _code == _filled ? L("remembered from last time") : L("as shown in Amadeus Link on the DJ laptop");
         if (_dialog is not null) _dialog.IsPrimaryButtonEnabled = PairingCode.CanConnect(_chosen, _code);
     }
 }

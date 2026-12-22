@@ -1,4 +1,5 @@
-// The DJ software Amadeus Link reads itself, on Windows: djay Pro through UI Automation (UiaWindow), Mixxx through
+// The DJ software Amadeus Link reads itself, on Windows: djay Pro through its OSC output (the kit's DjayOsc), else UI
+// Automation (UiaWindow), Mixxx through
 // a MIDI port called "Amadeus DMX" (made with Windows MIDI Services when it can, else one made in loopMIDI) read
 // with WinMM. What they read and how it becomes the plugin's packets is the kit's (AmadeusKit/DJ, tested on a Mac).
 using System.Runtime.InteropServices;
@@ -12,7 +13,7 @@ static class Readers
     {
         Resolver.LengthOf = ShellLength.Of;
         return s == LinkServer.Software.Djay
-            ? new DjayReader<ComRef>(new UiaWindow())
+            ? new DjayReader<ComRef>(new UiaWindow(), osc: new DjayOsc())
             : new MixxxReader(OpenMixxxPort, MixxxMapping());
     }
 
