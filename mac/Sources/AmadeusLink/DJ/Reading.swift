@@ -1,6 +1,7 @@
 // What Amadeus Link reads from a DJ software other than VirtualDJ (djay Pro, Mixxx) and how it passes it on:
 // as the AmadeusLink plugin's packets, so the lighting computer can't tell them apart (the same format as
 // amadeus/show/probe.py plugin_packet). VirtualDJ's own plugin sends these packets itself.
+import CryptoKit
 import Foundation
 
 /// One deck as the DJ software reports it.
@@ -34,13 +35,21 @@ struct StreamedTrack: Equatable {
     var artist: String
     var isrc = ""
     var length = 0.0
+
+    /// A track on a deck that is no file here and that djay's library doesn't know yet: djay records a streamed track
+    /// only once it plays. The lighting computer looks for a copy by artist and title meanwhile, so its show is ready
+    /// when the track starts. As guessed() in streamed.py (the same key).
+    static func guessed(title: String, artist: String, length: Double) -> StreamedTrack {
+        let key = Insecure.SHA1.hash(data: Data("\(artist)\n\(title)".utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+        return StreamedTrack(service: "streamed", id: key, title: title, artist: artist, length: length)
+    }
 }
 
 /// A DJ software Amadeus Link reads itself.
 protocol DJReader: AnyObject {
     /// The DJ software's name, as the lighting computer shows it.
     var app: String { get }
-    /// What the DJ should know or do ("needs the Accessibility permission", "start Mixxx after Link"), "" when fine.
+    /// What the DJ should know or do ("click Start Sending in djay", "start Mixxx after Link"), "" when fine.
     var note: String { get }
     /// The decks right now.
     func decks(at now: Double) -> [DeckReading]
@@ -50,10 +59,12 @@ protocol DJReader: AnyObject {
 }
 
 extension DeckReading {
+    static let fetchedThere = "the lighting computer fetches a copy"
+
     /// "2: ▶ Artist – Title", and why it isn't passed on when it has no file here.
     var line: String {
         let what = title.isEmpty ? (file as NSString).lastPathComponent : (artist.isEmpty ? title : "\(artist) – \(title)")
-        let why = stream.map { "  (\($0.service.capitalized): the lighting computer fetches a copy)" }
+        let why = stream.map { "  (\($0.service.capitalized): \(Self.fetchedThere))" }
             ?? (file.isEmpty && !title.isEmpty ? "  (no file on this laptop: not sent)" : "")
         return "\(deck): \(play ? "▶" : "■") \(what.isEmpty ? "no track" : what)\(why)"
     }

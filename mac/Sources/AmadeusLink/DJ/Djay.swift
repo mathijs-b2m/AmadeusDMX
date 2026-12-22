@@ -1,5 +1,7 @@
-// djay Pro on the DJ laptop: what its window says, read through the macOS Accessibility API, like VoiceOver
-// would (a port of amadeus/show/sources/djay.py: the same labels, the same playhead, the same library lookup).
+// djay Pro on the DJ laptop (a port of amadeus/show/sources/djay.py: the same playhead, the same library lookup).
+// djay Pro 6 sends its decks itself (its OSC output, DjayOsc.swift): while it does, Link follows that alone, and
+// needs no permission. Else (djay 5, or no Pro subscription) what its window says, read through the macOS
+// Accessibility API, like VoiceOver would. macOS is only asked for that permission when the DJ clicks for it.
 //
 // Amadeus Link only reads: whether it may (AXIsProcessTrusted), djay's window, and the text of its deck controls.
 // It never clicks, types or changes anything. A deck on SYNC is marked so; the lighting computer reads the
@@ -24,30 +26,124 @@ final class Djay: DJReader, @unchecked Sendable {
     private var trusted = false
     private var found = false
     private var streamed: Set<Int> = []
+    private let osc: DjayOsc
+    private var oscTracks: [Int: OscTrack] = [:]
     private let resolver = Resolver()
     private let tracks: DjayLibrary
     private let streamsKnown = DjayStreams(path: Djay.library)
 
+    /// The track on a deck, as OSC names it, and where it is.
+    struct OscTrack {
+        var title = "", artist = "", file = ""
+        var stream: StreamedTrack?
+    }
+
     init() {
+        osc = DjayOsc()
         tracks = DjayLibrary(path: Self.library)
-        trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        trusted = AXIsProcessTrusted()  // never asks: djay Pro 6's OSC output needs no permission
         tracks.read()
         resolver.add(tracks.folders)
         Thread.detachNewThread { [weak self] in self?.scanLoop() }
         let t = Thread { [weak self] in self?.readLoop() }
         t.qualityOfService = .userInteractive
         t.start()
+        Thread.detachNewThread { [weak self] in self?.oscLoop() }
+    }
+
+    /// Asks macOS for the Accessibility permission (its own dialog, which also lists Amadeus Link in the settings).
+    static func askToReadWindow() {
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }
 
     var note: String {
+        if osc.fresh(monotonic()) {
+            lock.lock(); defer { lock.unlock() }
+            let unnamed = osc.decks.filter { $0.value.unnamed && oscTracks[$0.key] == nil }.keys.sorted()
+            if !unnamed.isEmpty {
+                let which = unnamed.map(String.init).joined(separator: ", ")
+                return "Deck \(which) was loaded before Link started, and djay only names a track when it loads: load it again. "
+                    + "Or type 10001 as the listen port under OSC in djay's Advanced settings, then Link asks djay itself."
+            }
+            if !streamed.isEmpty { return Self.unknownTrack }
+            return ""
+        }
+        let taken = osc.portTaken
         lock.lock(); defer { lock.unlock() }
-        if !trusted { return "Amadeus Link may not read djay's window yet: System Settings › Privacy & Security › Accessibility, switch on Amadeus Link." }
+        if !trusted {
+            if taken { return "Port \(DjayOsc.port) is taken, so djay can't reach Link. Quit Amadeus DMX's own live show on this laptop; Link tries again by itself." }
+            return "djay isn't sending its decks yet. In djay Pro 6: Settings › Advanced › OSC, click Start Sending. "
+                + "With djay Pro 5, or without a Pro subscription, Link can read djay's window instead: that needs the Accessibility permission."
+        }
         if !found { return "Waiting for djay Pro." }
-        if !streamed.isEmpty { return "A track on a deck is neither a file here nor a stream djay's library knows: it stays dark." }
+        if !streamed.isEmpty { return Self.unknownTrack }
         return ""
     }
 
+    private static let unknownTrack = "A track on a deck is neither a file here nor a stream djay's library knows: it stays dark."
+
+    // MARK: djay's OSC output
+
+    /// Which track each deck has, by the title djay sends. Its own thread: a slow lookup never holds up the decks.
+    private func oscLoop() {
+        while isRunning {
+            let now = monotonic()
+            if osc.fresh(now) { oscSlow(now) }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
+    private func oscSlow(_ now: Double) {
+        lock.lock()
+        let c = controls
+        lock.unlock()
+        var unknown: Set<Int> = []
+        for (n, d) in osc.decks {
+            var title = d.title ?? "", artist = d.artist ?? ""
+            if d.unnamed {  // we started mid-set: ask djay again, and take it from the window meanwhile, if we may
+                osc.askAll(now)
+                title = value(c, "Title, Deck \(n)") ?? ""
+                artist = value(c, "Artist, Deck \(n)") ?? ""
+            }
+            guard !title.isEmpty, d.loaded != false else {
+                lock.lock(); oscTracks[n] = nil; lock.unlock()
+                continue
+            }
+            lock.lock()
+            var t = oscTracks[n] ?? OscTrack()
+            lock.unlock()
+            if (title, artist) != (t.title, t.artist) || t.file.isEmpty {
+                (t.title, t.artist) = (title, artist)
+                (t.file, t.stream) = find(title: title, artist: artist, length: d.duration)
+            }
+            if t.file.isEmpty && t.stream == nil { unknown.insert(n) }
+            lock.lock(); oscTracks[n] = t; lock.unlock()
+        }
+        lock.lock(); streamed = unknown; lock.unlock()
+    }
+
+    /// A deck as djay sends it. `track`: what oscSlow found, for this title or (not looked up yet) an older one.
+    static func reading(_ n: Int, _ d: OscDeck, track: OscTrack?, crossfader: Double, now: Double) -> DeckReading? {
+        guard d.loaded != false else { return nil }
+        var t = track ?? OscTrack()
+        if let title = d.title, title != t.title || (d.artist ?? "") != t.artist {  // a new track, its file still looked up
+            t = OscTrack(title: title, artist: d.artist ?? "")
+        }
+        guard !t.title.isEmpty else { return nil }
+        let play = d.play(now), bpm = d.bpm > 0 ? d.bpm : d.songBpm
+        let length = (t.stream?.length ?? 0) > 0 ? t.stream!.length : d.duration
+        return DeckReading(deck: n, file: t.file, pos: d.pos(now), length: length, play: play, bpm: bpm,
+                           bpm0: d.songBpm > 0 ? d.songBpm : bpm, vol: d.line * d.external * gain(n, crossfader), received: now,
+                           title: t.title, artist: t.artist, rate: play ? d.speed : 0, stream: t.stream)
+    }
+
+    /// What the crossfader lets through: decks 1/3 on its left, 2/4 on its right; full up to the middle.
+    static func gain(_ n: Int, _ crossfader: Double) -> Double {
+        min(1, 2 * (1 - (n % 2 == 1 ? crossfader : 1 - crossfader)))
+    }
+
     func stop() {
+        osc.stop()
         lock.lock(); running = false; lock.unlock()
     }
 
@@ -63,7 +159,7 @@ final class Djay: DJReader, @unchecked Sendable {
             controls = found
             self.found = !found.labels.isEmpty
             lock.unlock()
-            Thread.sleep(forTimeInterval: found.labels.isEmpty ? 0.5 : 2.0)
+            Thread.sleep(forTimeInterval: !found.labels.isEmpty ? 2.0 : osc.fresh(monotonic()) ? 5.0 : 0.5)
         }
     }
 
@@ -101,6 +197,11 @@ final class Djay: DJReader, @unchecked Sendable {
             lock.lock()
             let c = controls
             lock.unlock()
+            if osc.fresh(monotonic()) {  // djay sends its decks itself: nothing to read off its window
+                lock.lock(); heads.removeAll(); lock.unlock()  // back to the window: start over
+                Thread.sleep(forTimeInterval: 0.2)
+                continue
+            }
             if c.labels.isEmpty {
                 Thread.sleep(forTimeInterval: 0.2)
                 continue
@@ -126,6 +227,24 @@ final class Djay: DJReader, @unchecked Sendable {
         }
     }
 
+    /// Where a track is: a file here, else the stream djay's library knows, else (loaded, not played yet: not in that
+    /// library yet) a guess by its title, once we know its length and that it's no file here.
+    private func find(title: String, artist: String, length: Double) -> (file: String, stream: StreamedTrack?) {
+        let ready = resolver.ready, known = tracks.find(title: title, artist: artist)
+        let file = resolver.find(path: known, artist: artist, title: title)
+        guard file.isEmpty else { return (file, nil) }
+        if let st = streamsKnown.find(title: title, artist: artist) { return ("", st) }
+        return ("", known.isEmpty && ready && length > 0 ? .guessed(title: title, artist: artist, length: length) : nil)
+    }
+
+    /// A deck's track length as djay's window shows it, to the second (djay 6: Duration; djay 5: elapsed + remaining).
+    private func shownLength(_ c: Controls, _ n: Int) -> Double {
+        if let d = Self.clock(value(c, "Duration, Deck \(n)")) { return Double(d) }
+        guard let gone = Self.clock(value(c, "Elapsed time, Deck \(n)")), let left = Self.clock(value(c, "Remaining time, Deck \(n)")), left > 0
+        else { return 0 }
+        return Double(gone + left)
+    }
+
     private func readSlow(_ c: Controls, _ now: Double) {
         let x = Self.percent(value(c, "Crossfader"))
         var streams: Set<Int> = []
@@ -135,14 +254,15 @@ final class Djay: DJReader, @unchecked Sendable {
             var i = info[n] ?? (title: "", artist: "", file: "", length: 0, vol: nil, bpm: 0, sync: false, stream: nil)
             lock.unlock()
             if (title, artist) != (i.title, i.artist) || (!title.isEmpty && i.file.isEmpty) {
-                let known = title.isEmpty ? "" : tracks.find(title: title, artist: artist)
-                let file = title.isEmpty ? "" : resolver.find(path: known, artist: artist, title: title)
+                let same = (title, artist) == (i.title, i.artist)
+                let (file, stream) = title.isEmpty ? ("", nil)
+                    : find(title: title, artist: artist, length: same && i.stream?.service == "streamed" ? i.stream!.length : shownLength(c, n))
                 i.title = title
                 i.artist = artist
                 i.file = file
                 i.length = file.isEmpty ? 0 : (Resolver.length(of: URL(filePath: file)) ?? 0)
-                i.stream = file.isEmpty && !title.isEmpty ? streamsKnown.find(title: title, artist: artist) : nil
-                if let st = i.stream { i.length = st.length }
+                i.stream = stream
+                if let st = stream, st.service != "streamed" { i.length = st.length }  // a guess's is to the second only
             }
             if !title.isEmpty && i.file.isEmpty && i.stream == nil { streams.insert(n) }
             i.vol = Self.percent(value(c, "Line volume, Deck \(n)"))
@@ -163,13 +283,16 @@ final class Djay: DJReader, @unchecked Sendable {
     }
 
     func decks(at now: Double) -> [DeckReading] {
+        if osc.fresh(now) {
+            let sent = osc.decks, x = osc.crossfader
+            let known = lock.withLock { oscTracks }
+            return sent.keys.sorted().compactMap { Self.reading($0, sent[$0]!, track: known[$0], crossfader: x, now: now) }
+        }
         lock.lock(); defer { lock.unlock() }
         return heads.keys.sorted().compactMap { n in
             guard let head = heads[n], let i = info[n], !i.title.isEmpty else { return nil }
-            let x = n % 2 == 1 ? xfader : 1 - xfader  // decks 1/3 on the left of the crossfader, 2/4 on the right
-            let gain = min(1, 2 * (1 - x))
-            return DeckReading(deck: n, file: i.file, pos: head.at(now), length: i.length, play: head.play, bpm: i.bpm,
-                               bpm0: i.bpm > 0 ? i.bpm / head.speed : 0, vol: (i.vol ?? 1) * gain, received: now,
+            return DeckReading(deck: n, file: i.file, pos: head.at(now), length: i.length > 0 ? i.length : i.stream?.length ?? 0, play: head.play, bpm: i.bpm,
+                               bpm0: i.bpm > 0 ? i.bpm / head.speed : 0, vol: (i.vol ?? 1) * Self.gain(n, xfader), received: now,
                                title: i.title, artist: i.artist, rate: head.play ? head.speed : 0, sync: i.sync && head.play,
                                stream: i.stream)
         }
@@ -177,8 +300,9 @@ final class Djay: DJReader, @unchecked Sendable {
 
     func summary(at now: Double) -> String {
         lock.lock()
-        let numbers = controls.decks
+        var numbers = controls.decks
         lock.unlock()
+        if osc.fresh(now) { numbers = osc.decks.filter { $0.value.title != nil || $0.value.unnamed }.keys.sorted() }
         let read = Dictionary(uniqueKeysWithValues: decks(at: now).map { ($0.deck, $0) })
         return numbers.map { read[$0]?.line ?? "\($0): no track" }.joined(separator: "\n")
     }

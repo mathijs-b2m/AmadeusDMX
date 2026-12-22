@@ -11,7 +11,7 @@ public sealed partial class LinkWindow : Window
     readonly Action _quit;
     bool _closing;
 
-    public LinkWindow(LinkServer link, Action quit)
+    public LinkWindow(LinkServer link, Action quit, Func<string, string, string, Task<bool>> ask)
     {
         _link = link;
         _quit = quit;
@@ -27,7 +27,7 @@ public sealed partial class LinkWindow : Window
             e.Cancel = true;  // the window goes, Link stays (in the notification area)
             AppWindow.Hide();
         };
-        Content = UI.Scroll(new LinkMenu(link, quit).Build());
+        Content = UI.Scroll(new LinkMenu(link, quit, ask).Build());
     }
 
     /// Back from the notification area.
@@ -45,7 +45,7 @@ public sealed partial class LinkWindow : Window
     }
 }
 
-public sealed class LinkMenu(LinkServer link, Action quit)
+public sealed class LinkMenu(LinkServer link, Action quit, Func<string, string, string, Task<bool>> ask)
 {
     Updates Updates => link.Updates;
 
@@ -71,6 +71,7 @@ public sealed class LinkMenu(LinkServer link, Action quit)
             software,
             UI.Live(link, Status, nameof(LinkServer.DjConnected), nameof(LinkServer.Current), nameof(LinkServer.DjApp),
                     nameof(LinkServer.ReaderNote), nameof(LinkServer.DeckSummary)),
+            UI.Live(link, Streamed, nameof(LinkServer.Current), nameof(LinkServer.CopiesOn), nameof(LinkServer.CopiesBusy), nameof(LinkServer.CopiesNote)),
             UI.Live(link, Pairing, nameof(LinkServer.IsOn), nameof(LinkServer.Code), nameof(LinkServer.Peers), nameof(LinkServer.TracksServed)),
             UI.Live(link, Problems, nameof(LinkServer.PluginError), nameof(LinkServer.Error)),
             UI.Live(link.Firewall, FirewallRows, nameof(FirewallWatch.BlockedOn), nameof(FirewallWatch.Allowing), nameof(FirewallWatch.Note)),
@@ -101,6 +102,33 @@ public sealed class LinkMenu(LinkServer link, Action quit)
         }
         if (connected && link.DeckSummary.Length > 0) rows.Add(UI.Text(link.DeckSummary, Font.MonoCaption).Secondary().Wrap(4));
         return UI.VStack(8, [.. rows]);
+    }
+
+    /// Streamed tracks (Spotify): Link fetches a copy of each and sends it, so the lighting computer can light them.
+    UIElement? Streamed()
+    {
+        if (link.Current == LinkServer.Software.Mixxx) return null;
+        CheckBox check = null!;
+        check = UI.Check("Light streamed tracks", link.CopiesOn, on => _ = SetCopies(on)).Font(Font.Callout);
+        return UI.VStack(6, check,
+            UI.Text(link.CopiesBusy ? "Fetching yt-dlp (24 MB) …" : link.CopiesNote.Length > 0 ? link.CopiesNote
+                : "Link fetches a copy of each Spotify track on a deck and sends it to the lighting computer.", Font.Caption).Secondary().Wrap());
+
+        async Task SetCopies(bool on)
+        {
+            if (on == link.CopiesOn) return;
+            // the DJ's own choice, each time it is switched on (the same warning as Amadeus DMX's own switch)
+            if (on && !await ask("Download copies of streamed tracks?",
+                    "Each Spotify track you load is downloaded from YouTube to analyse it, and sent to the lighting computer. "
+                    + "That goes against YouTube's terms of service and may not be allowed where you are. Only use it for music you may copy.\n\n"
+                    + "Link first downloads yt-dlp (24 MB) from the yt-dlp project on GitHub, if it isn't here yet. Your audience still hears your DJ software.",
+                    "Switch On"))
+            {
+                check.IsChecked = false;
+                return;
+            }
+            link.SetCopies(on);
+        }
     }
 
     UIElement Pairing()

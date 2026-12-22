@@ -13,6 +13,7 @@ final class Resolver: @unchecked Sendable {
     private var files: [URL] = []
     private var byName: [String: [URL]] = [:]
     private var memo: [String: String] = [:]
+    private var indexing = 0
     private let q = DispatchQueue(label: "amadeus.link.resolver", qos: .utility)
 
     init(folders: [URL] = [FileManager.default.homeDirectoryForCurrentUser.appending(path: "Music")]) {
@@ -27,6 +28,7 @@ final class Resolver: @unchecked Sendable {
             new = new.filter { !$0.path.hasPrefix(f.path + "/") } + [f]
         }
         folders += new
+        if !new.isEmpty { indexing += 1 }
         lock.unlock()
         guard !new.isEmpty else { return }
         q.async { [weak self] in self?.index(new) }
@@ -45,8 +47,12 @@ final class Resolver: @unchecked Sendable {
         files += found
         for f in found { byName[f.lastPathComponent.lowercased(), default: []].append(f) }
         memo = memo.filter { !$0.value.isEmpty }  // what wasn't found may be there now
+        indexing -= 1
         lock.unlock()
     }
+
+    /// Every folder has been looked through: a file not found now isn't there.
+    var ready: Bool { lock.withLock { indexing == 0 } }
 
     /// The local file, or "" (unknown, or not indexed yet).
     func find(path: String = "", artist: String = "", title: String = "", length: Double = 0) -> String {

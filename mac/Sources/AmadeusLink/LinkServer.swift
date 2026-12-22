@@ -22,7 +22,8 @@ final class LinkServer {
     }
 
     private(set) var isOn = false
-    private(set) var code = LinkServer.newCode()
+    /// Kept from one start to the next, so a lighting computer that knows it needn't ask again; New Code changes it.
+    private(set) var code = LinkServer.keptCode()
     private(set) var peers: [Peer] = []
     private(set) var lastPluginPacket: Date = .distantPast
     private(set) var deckSummary = ""
@@ -53,6 +54,12 @@ final class LinkServer {
     @ObservationIgnored private var reader: DJReader?
     @ObservationIgnored private var pump: DispatchSourceTimer?
 
+    /// Whether Link fetches copies of streamed tracks (Spotify) itself, for the lighting computer. Off by default.
+    private(set) var copiesOn = false
+    private(set) var copiesBusy = false  // yt-dlp is being fetched
+    private(set) var copiesNote = ""
+    @ObservationIgnored private var copies: StreamCopies?
+
     @ObservationIgnored private let net = LinkNet()
     /// Updates (Sparkle; a release build only): never while a lighting computer is connected.
     let updates = Updates()
@@ -75,6 +82,7 @@ final class LinkServer {
         let pluginPort = UInt16(UserDefaults.standard.integer(forKey: "pluginPort"))   // -pluginPort 9124 (tests)
         net.startPlugin(port: pluginPort > 0 ? pluginPort : 9123)
         if UserDefaults.standard.object(forKey: "linkOn") as? Bool ?? true { setOn(true) }
+        if UserDefaults.standard.bool(forKey: "streamCopies") { setCopies(true) }
         setSoftware(UserDefaults.standard.string(forKey: "djSoftware").flatMap(Software.init(rawValue:)) ?? .virtualDJ)
     }
 
@@ -105,12 +113,38 @@ final class LinkServer {
                 Task { @MainActor in
                     guard self?.reader === r else { return }
                     self?.readerNote = note
-                    self?.deckSummary = summary  // every deck, also those not passed on
+                    self?.deckSummary = self?.copies == nil ? summary : summary.replacingOccurrences(of: DeckReading.fetchedThere, with: "copied by Link")
+                    // (every deck, also those not passed on)
                 }
             }
         }
         timer.resume()
         pump = timer
+    }
+
+    /// Fetching copies on this laptop, on or off. On needs yt-dlp: fetched first, when it isn't here yet.
+    func setCopies(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "streamCopies")
+        copiesOn = on
+        copiesNote = ""
+        copies?.stop()
+        copies = nil
+        net.setCopies(nil)
+        guard on, !copiesBusy else { return }
+        guard YtDlp.installed else {
+            copiesBusy = true
+            Task {
+                var why: String?
+                do { try await YtDlp.install() } catch { why = (error as? StreamCopies.Failure)?.message ?? error.localizedDescription }
+                copiesBusy = false
+                guard copiesOn else { return }
+                if let why { setCopies(false); copiesNote = why } else { setCopies(true) }
+            }
+            return
+        }
+        let c = StreamCopies()
+        copies = c
+        net.setCopies(c)
     }
 
     var djConnected: Bool { Date().timeIntervalSince(lastPluginPacket) < 1.5 }
@@ -124,6 +158,7 @@ final class LinkServer {
 
     func renewCode() {
         code = Self.newCode()
+        UserDefaults.standard.set(code, forKey: "pairingCode")
         net.code = code
     }
 
@@ -131,16 +166,40 @@ final class LinkServer {
 
     private func plugin(_ summary: String, app: String) {
         lastPluginPacket = Date()
+        if let copies { copiesNote = copies.note }
         if software == .virtualDJ { deckSummary = summary }  // a reader of our own writes its own (every deck)
         djApp = app
+    }
+
+    /// The code Link had last time (the first time: a new one).
+    static func keptCode(_ d: UserDefaults = .standard) -> String {
+        if let c = d.string(forKey: "pairingCode"), c.count == 4, c.allSatisfy({ $0.isASCII && $0.isNumber }) { return c }
+        let c = newCode()
+        d.set(c, forKey: "pairingCode")
+        return c
     }
 
     static func newCode() -> String { String(format: "%04d", Int.random(in: 0...9999)) }
 }
 
+/// After a wrong code an address waits before its next try: the code stays the same for weeks, so nobody on the
+/// network gets to run through all ten thousand.
+struct CodeBrake {
+    static let wait = 3.0
+    private var until: [String: Double] = [:]
+
+    func allows(_ address: String, now: Double = monotonic()) -> Bool { now >= until[address] ?? 0 }
+
+    mutating func wrong(_ address: String, now: Double = monotonic()) {
+        until = until.filter { $0.value > now }
+        until[address] = now + Self.wait
+    }
+}
+
 /// The networking, on its own queue (never the main thread: the forwarding must stay on time).
 final class LinkNet: @unchecked Sendable {
     var code = "0000"
+    private var brake = CodeBrake()
     var onPlugin: ((String, String) -> Void)?
     var onPeers: (([LinkServer.Peer]) -> Void)?
     var onError: ((String) -> Void)?
@@ -207,6 +266,11 @@ final class LinkNet: @unchecked Sendable {
 
     func setPluginOn(_ on: Bool) { q.async { [weak self] in self?.pluginOn = on } }
 
+    /// Copies of streamed tracks, when Link fetches them.
+    private var copies: StreamCopies?
+
+    func setCopies(_ c: StreamCopies?) { q.async { [weak self] in self?.copies = c } }
+
     /// A packet Amadeus Link made itself (djay Pro, Mixxx), passed on like the plugin's.
     func send(_ packet: Data) { q.async { [weak self] in self?.forward(packet) } }
 
@@ -219,7 +283,8 @@ final class LinkNet: @unchecked Sendable {
     }
 
     /// One plugin packet: remember its files, then send it on, stamped and signed, to every lighting computer.
-    private func forward(_ plugin: Data) {
+    private func forward(_ packet: Data) {
+        let plugin = copies?.fill(packet) ?? packet
         let now = DispatchTime.now().uptimeNanoseconds
         if let obj = try? JSONSerialization.jsonObject(with: plugin) as? [String: Any], let decks = obj["decks"] as? [[String: Any]] {
             for d in decks { if let f = d["file"] as? String, !f.isEmpty { allowed.insert(f) } }
@@ -228,7 +293,7 @@ final class LinkNet: @unchecked Sendable {
                 let s = decks.map { d in
                     let file = (d["file"] as? String) ?? ""
                     let name = d["stream"] != nil
-                        ? "\((d["artist"] as? String) ?? "") – \((d["title"] as? String) ?? "")  (\(((d["stream"] as? [String: Any])?["service"] as? String ?? "stream").capitalized): the lighting computer fetches a copy)"
+                        ? "\((d["artist"] as? String) ?? "") – \((d["title"] as? String) ?? "")  (\(((d["stream"] as? [String: Any])?["service"] as? String ?? "stream").capitalized): \(copies == nil ? DeckReading.fetchedThere : "copied by Link"))"
                         : file.isEmpty ? "streamed, not named yet: dark" : (file.split(separator: "/").last.map(String.init) ?? "–")
                     return "\(d["deck"] ?? "?"): \((d["play"] as? Int) == 1 ? "▶" : "■") \(name)"
                 }.joined(separator: "\n")
@@ -241,10 +306,10 @@ final class LinkNet: @unchecked Sendable {
         payload.append(plugin)
         payload.append(Data("}".utf8))
         for (id, var s) in sessions {
-            var packet = payload
-            packet.append(Data("|".utf8))
-            packet.append(Data(Self.sign(s.key, payload).utf8))
-            s.udp.send(content: packet, completion: .idempotent)
+            var signed = payload
+            signed.append(Data("|".utf8))
+            signed.append(Data(Self.sign(s.key, payload).utf8))
+            s.udp.send(content: signed, completion: .idempotent)
             s.packets += 1
             sessions[id] = s
         }
@@ -356,14 +421,19 @@ final class LinkNet: @unchecked Sendable {
         readLines(c, buffer: rest) { [weak self] msg, rest in
             guard let self else { return }
             let code = self.code
+            guard case .hostPort(let host, _) = c.currentPath?.remoteEndpoint ?? c.endpoint else { c.cancel(); return }
+            guard self.brake.allows("\(host)") else {
+                self.send(c, ["ok": false, "error": "wrong pairing code just now: try again in a few seconds"]) { c.cancel() }
+                return
+            }
             guard let proof = msg["proof"] as? String, let udpPort = msg["udp"] as? Int,
                   proof == Self.hmac(code, "pair", sn, cn).hexString else {
+                self.brake.wrong("\(host)")
                 self.send(c, ["ok": false, "error": "wrong pairing code"]) { c.cancel() }
                 return
             }
             let key = SymmetricKey(data: Self.hmac(code, "key", sn, cn))
             let id = Self.randomHex().prefix(12).description
-            guard case .hostPort(let host, _) = c.currentPath?.remoteEndpoint ?? c.endpoint else { c.cancel(); return }
             let udp = NWConnection(host: host, port: NWEndpoint.Port(rawValue: UInt16(udpPort))!, using: .udp)
             udp.start(queue: self.q)
             self.sessions[id] = Session(key: key, udp: udp, control: c, address: "\(host)")

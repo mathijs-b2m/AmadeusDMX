@@ -419,9 +419,15 @@ public class ShowLogicTests
         Assert.False(PairingCode.CanConnect(null, "1234"));
         Assert.False(PairingCode.CanConnect("DJ", "123"));
         Assert.True(PairingCode.CanConnect("DJ", "1234"));
-        Assert.Equal("DJ", PairingCode.AutoChoose(null, [new LinkBrowser.DJ("DJ")]));
-        Assert.Null(PairingCode.AutoChoose(null, [new LinkBrowser.DJ("A"), new LinkBrowser.DJ("B")]));
-        Assert.Equal("A", PairingCode.AutoChoose("A", [new LinkBrowser.DJ("B")]));
+        var known = new KnownDJs(new Defaults(null, []));
+        LinkBrowser.DJ a = new("A"), b = new("B");
+        Assert.Equal("A", known.Pick([a]));
+        Assert.Null(known.Pick([a, b]));
+        Assert.Null(known.Code("A"));
+        known.Remember("A", "1234");
+        known.Remember("B", "0001");
+        Assert.Equal("B", known.Pick([a, b]));
+        Assert.Equal(("1234", "0001"), (known.Code("A"), known.Code("B")));
     }
 }
 

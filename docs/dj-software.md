@@ -70,6 +70,8 @@ itself with djay). For djay on another computer, type this computer's address as
   requests unless a listen port is typed into djay (then 10001: Amadeus DMX asks it to send everything again
   with `/djay/request/dumpAll`). Until then a deck's title comes from djay's window (macOS), or with its next
   track (Windows). Play state also follows from the position moving.
+- **Amadeus Link** on a DJ laptop follows the same output (djay's default target, this computer): no permission
+  needed there either. Code: `mac/Sources/AmadeusLink/DJ/DjayOsc.swift`, `windows/AmadeusKit/DJ/DjayOsc.cs`.
 - Options (rarely needed): `--opt osc=PORT` (0: don't listen), `--opt osc_reply=PORT`.
 
 ### djay's window (djay 5, and djay 6 without OSC)
@@ -126,7 +128,13 @@ labels, about 200 times a second, through the macOS Accessibility API.
   a whole number of seconds before it has played the stream, isn't used). `amadeus/show/vdj.py`.
 - **Through Amadeus Link** (djay Pro or VirtualDJ on a DJ laptop): Link reads which recording a deck streams
   (djay's library, VirtualDJ's database) and sends it along (`"stream"` in the packet, `"file": ""`); the
-  lighting computer fetches the copy itself, when its own switch is on. Nothing is downloaded on the DJ laptop.
+  lighting computer fetches the copy itself, when its own switch is on (or Link does, see below).
+- **Copies fetched by Amadeus Link:** with *Light streamed tracks* switched on in Link (off by default, the same
+  warning), the DJ laptop fetches the copy and serves it like any other file, so the lighting computer needs no
+  yt-dlp, no setting and no internet. While it is on its way the deck carries `"copy": "running"` and the lighting
+  computer doesn't look for one itself; when Link finds none, it still may. Link downloads yt-dlp's own program once
+  (one fixed version, checked by its SHA-256). Copies: `~/Library/Application Support/Amadeus Link/copies`,
+  `%LOCALAPPDATA%\Amadeus Link\copies`. Code: `StreamCopies.swift`, `StreamCopies.cs`.
 - Copies are M4A (AAC): macOS decodes them itself (`afconvert`); ffmpeg is used when it's there (also
   Homebrew's, which an app's PATH doesn't include), and only needed for the few videos that only come as WebM.
 

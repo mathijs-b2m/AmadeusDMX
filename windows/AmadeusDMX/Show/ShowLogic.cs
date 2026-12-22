@@ -620,8 +620,4 @@ public static class PairingCode
     public static string Clean(string typed) => new([.. typed.Where(char.IsAsciiDigit).Take(4)]);
 
     public static bool CanConnect(string? chosen, string code) => chosen is not null && code.Length == 4;
-
-    /// The one DJ nearby is chosen for you (unless you chose already).
-    public static string? AutoChoose(string? chosen, IReadOnlyList<LinkBrowser.DJ> found) =>
-        chosen ?? (found.Count == 1 ? found[0].Name : null);
 }

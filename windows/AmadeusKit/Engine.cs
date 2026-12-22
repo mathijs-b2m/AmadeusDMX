@@ -124,7 +124,7 @@ public sealed class EngineProcess : Observable
             if (OperatingSystem.IsWindows())
             {
                 Win32.NoThrottling(p);
-                Win32.KeepAwake(true);  // like `caffeinate -i`: no idle sleep while a show runs, the display may still sleep
+                Win32.KeepAwake(true);  // no idle sleep while a show runs, and the screen stays on (the operator watches it)
                 _keptAwake = true;
             }
         }
@@ -340,11 +340,11 @@ public sealed class EngineProcess : Observable
             }
         }
 
-        /// No idle sleep (the display may still sleep); called on the UI thread, which lives as long as the app.
+        /// No idle sleep, and the display stays on (Windows may still start a screen saver); called on the UI thread, which lives as long as the app.
         public static void KeepAwake(bool on)
         {
-            const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1;
-            SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+            const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1, ES_DISPLAY_REQUIRED = 0x2;
+            SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
         }
 
         /// Opts the engine out of power throttling (EcoQoS) and timer coalescing.

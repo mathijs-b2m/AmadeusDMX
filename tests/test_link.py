@@ -1,3 +1,7 @@
+import json
+import threading
+import time
+
 from amadeus.show import link
 
 
@@ -94,3 +98,95 @@ def test_an_unreachable_dj_laptop_says_what_to_check(tmp_path):
         port = s.getsockname()[1]
     with pytest.raises(SystemExit, match="Windows Firewall"):
         link.RemoteListener("127.0.0.1", port, "1234", tmp_path)
+
+
+class FakeUdp:
+    """Packets as they arrive; then the thread waits for good."""
+
+    def __init__(self, packets):
+        self.packets = list(packets)
+
+    def recvfrom(self, _):
+        if not self.packets:
+            threading.Event().wait()
+        return self.packets.pop(0), ("dj", 1)
+
+
+def receiver(packets, fetcher):
+    from collections import deque
+
+    rl = link.RemoteListener.__new__(link.RemoteListener)  # no network: only what becomes of the packets
+    rl.key, rl.seq, rl.offset, rl.lost, rl.packets, rl.last = b"k" * 32, -1, None, 0, 0, 0.0
+    rl.delays, rl.moved, rl.local, rl.transfers, rl.decks = deque(), {}, {}, {}, {}
+    rl.dark, rl.failed, rl.fetcher, rl.ableton, rl.connected = set(), set(), fetcher, None, True
+    rl.udp = FakeUdp(packets)
+    threading.Thread(target=rl._receive, daemon=True).start()
+    return rl
+
+
+def packet(seq, *decks):
+    d = {"t": 0, "app": "djay Pro", "master": 0, "decks": list(decks)}
+    payload = json.dumps({"s": seq, "ts": time.monotonic_ns(), "d": d}).encode()
+    return payload + b"|" + link.sign(b"k" * 32, payload).encode()
+
+
+def streams(n, title, pos):
+    return {"deck": n, "file": "", "pos": pos, "len": 200.0, "play": 1, "bpm": 125.0, "bpm0": 125.0, "vol": 1.0,
+            "title": title, "artist": "A", "stream": {"service": "spotify", "id": title, "isrc": ""}}  # fmt: skip
+
+
+def wait_for(ok):
+    end = time.monotonic() + 3.0
+    while not ok() and time.monotonic() < end:
+        time.sleep(0.01)
+    assert ok()
+
+
+class Copies:
+    """The first deck's copy is here; the second's file is locked (Windows), or still being fetched."""
+
+    def __init__(self, second):
+        self.second = second
+
+    def file(self, s):
+        if s.title == "One":
+            return "/cache/one.opus"
+        if isinstance(self.second, Exception):
+            raise self.second
+        return self.second
+
+    def status(self, s):
+        return "done" if s.title == "One" else "running"
+
+
+def test_a_streamed_deck_is_there_while_its_copy_is_fetched():
+    rl = receiver([packet(1, streams(1, "One", 60.0), streams(2, "Two", 1.0))], Copies(""))
+    wait_for(lambda: rl.packets == 1 and len(rl.decks) == 2)
+    two = rl.decks[2]
+    assert (
+        two.file == ""
+        and two.play
+        and (two.title, two.stream, two.copy, two.bpm) == ("Two", "spotify", "running", 125.0)
+    )
+
+
+def test_a_locked_file_or_a_bad_packet_never_ends_the_link(capsys):
+    broken = {"deck": 1, "file": ""}  # no position: a packet that can't be used
+    rl = receiver(
+        [packet(i, streams(1, "One", 60.0 + i), streams(2, "Two", 1.0 + i)) for i in (1, 2)]
+        + [packet(3, broken), packet(4, streams(1, "New", 5.0))],
+        Copies(PermissionError(13, "in use by another process")),
+    )
+    wait_for(lambda: rl.packets == 4 and rl.decks[1].title == "New")
+    assert rl.alive() and rl.decks[1].file == ""
+    out = capsys.readouterr().out
+    assert out.count("can't be opened yet") == 2 and out.count("couldn't be used") == 1  # deck 2, then the new track
+
+
+def test_a_copy_link_is_fetching_is_not_looked_for_here_too():
+    deck = streams(1, "One", 60.0)
+    deck["stream"]["copy"] = "running"
+    rl = receiver([packet(1, deck)], None)  # no fetcher yet: it isn't made for this deck either
+    wait_for(lambda: len(rl.decks) == 1)
+    assert (rl.decks[1].file, rl.decks[1].copy, rl.decks[1].title) == ("", "running", "One")
+    assert rl.fetcher is None and not rl.dark

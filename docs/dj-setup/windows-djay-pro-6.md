@@ -56,8 +56,10 @@ What you find helps us mark this tested: please [open an issue](https://github.c
 
 ## djay on another computer
 
-djay can send straight to the lighting PC; Amadeus Link isn't needed for this. In djay's Advanced settings type
-the lighting PC's IP address as the OSC target (port 10000). The first time, Windows Firewall may ask whether
+With **Amadeus Link** on the DJ's laptop: choose *djay Pro* and leave djay's OSC target as it is. Link follows it,
+and sends the lighting computer the tracks it doesn't have.
+
+Without Link, djay can send straight to the lighting PC. In djay's Advanced settings type the lighting PC's IP address as the OSC target (port 10000). The first time, Windows Firewall may ask whether
 Amadeus DMX may receive from the network: allow it on **private** networks.
 
 ## Without OSC

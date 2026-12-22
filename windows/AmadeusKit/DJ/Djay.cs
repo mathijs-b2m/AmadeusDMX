@@ -1,4 +1,5 @@
-// djay Pro on the DJ laptop: what its window says, read like a screen reader would (a port of
+// djay Pro on the DJ laptop. djay Pro 6 sends its decks itself (its OSC output, DjayOsc.cs): while it does, Link
+// follows that alone. Else what its window says, read like a screen reader would (a port of
 // mac/Sources/AmadeusLink/DJ/Djay.swift and amadeus/show/sources/djay.py: the same labels, the same playhead, the
 // same library lookup). How the window is read is the app's (Windows: UI Automation, AmadeusLink/DJ/UiaWindow.cs):
 // an IDjayWindow gives the labelled controls and their values as text, the rest is here, tested on any computer.
@@ -123,9 +124,13 @@ public sealed class DjayReader<T> : IDJReader
     readonly DjayLibrary _tracks;
     readonly DjayStreams _streamsKnown;
 
-    public DjayReader(IDjayWindow<T> window, string? library = null, Resolver? resolver = null)
+    readonly DjayOsc? _osc;
+    readonly Dictionary<int, OscTrack> _oscTracks = [];
+
+    public DjayReader(IDjayWindow<T> window, string? library = null, Resolver? resolver = null, DjayOsc? osc = null)
     {
         _window = window;
+        _osc = osc;
         library ??= LibraryFile();
         _tracks = new DjayLibrary(library);
         _streamsKnown = new DjayStreams(library);
@@ -134,14 +139,32 @@ public sealed class DjayReader<T> : IDJReader
         _resolver.Add(_tracks.Folders);
         new Thread(ScanLoop) { IsBackground = true, Name = "djay scan" }.Start();
         new Thread(ReadLoop) { IsBackground = true, Name = "djay read", Priority = ThreadPriority.AboveNormal }.Start();
+        if (osc is not null) new Thread(() => OscLoop(osc)) { IsBackground = true, Name = "djay tracks" }.Start();
     }
+
+    bool OscOn(double now) => _osc?.Fresh(now) == true;
 
     public string Note
     {
         get
         {
+            if (_osc is { } osc && osc.Fresh(Clock.Monotonic()))
+            {
+                var tracks = osc.Tracks();
+                lock (_lock)
+                {
+                    var unnamed = tracks.Where(t => t.Unnamed && !_oscTracks.ContainsKey(t.Deck)).Select(t => t.Deck).ToList();
+                    if (unnamed.Count > 0)
+                        return L("Deck {0} was loaded before Link started, and djay only names a track when it loads: load it again. Or type 10001 as the listen port under OSC in djay's Advanced settings, then Link asks djay itself.", string.Join(", ", unnamed));
+                    return _streamed.Count > 0 ? L("A track on a deck is neither a file here nor a stream djay's library knows: it stays dark.") : "";
+                }
+            }
             lock (_lock)
             {
+                if (!_found && _osc is { PortTaken: true })
+                    return L("Port {0} is taken, so djay can't reach Link. Quit Amadeus DMX's own live show on this laptop; Link tries again by itself.", DjayOsc.Port);
+                if (!_found && _osc is not null)
+                    return L("djay isn't sending its decks yet. In djay Pro 6: the menu at the top left › Advanced › OSC, click Start Sending (needs a Pro subscription).");
                 if (!_found) return _window.Note is { Length: > 0 } n ? n : L("Waiting for djay Pro.");
                 if (_streamed.Count > 0) return L("A track on a deck is neither a file here nor a stream djay's library knows: it stays dark.");
                 return "";
@@ -149,7 +172,59 @@ public sealed class DjayReader<T> : IDJReader
         }
     }
 
-    public void Stop() => _running = false;
+    public void Stop()
+    {
+        _running = false;
+        _osc?.Stop();
+    }
+
+    // MARK: djay's OSC output
+
+    /// Which track each deck has, by the title djay sends. Its own thread: a slow lookup never holds up the decks.
+    void OscLoop(DjayOsc osc)
+    {
+        _window.Attach();
+        while (_running)
+        {
+            var now = Clock.Monotonic();
+            if (osc.Fresh(now)) OscSlow(osc, now);
+            Thread.Sleep(200);
+        }
+    }
+
+    void OscSlow(DjayOsc osc, double now)
+    {
+        Controls<T> c;
+        lock (_lock) c = _controls;
+        Dictionary<int, OscTrack> found = [];
+        HashSet<int> unknown = [];
+        foreach (var (n, sent, by, length, unnamed) in osc.Tracks())
+        {
+            var (title, artist) = (sent ?? "", by);
+            if (unnamed)  // we started mid-set: ask djay again, and take it from the window meanwhile, if it says
+            {
+                osc.AskAll(now);
+                title = Value(c, DjayLabels.Label(DjayLabels.Title, n)) ?? "";
+                artist = Value(c, DjayLabels.Label(DjayLabels.Artist, n)) ?? "";
+            }
+            if (title.Length == 0) continue;
+            OscTrack? t;
+            lock (_lock) t = _oscTracks.GetValueOrDefault(n);
+            if (t is null || (title, artist) != (t.Title, t.Artist) || t.File.Length == 0)
+            {
+                var (file, stream) = Find(title, artist, length);
+                t = new OscTrack(title, artist, file, stream);
+            }
+            if (t.File.Length == 0 && t.Stream is null) unknown.Add(n);
+            found[n] = t;
+        }
+        lock (_lock)
+        {
+            _oscTracks.Clear();
+            foreach (var (n, t) in found) _oscTracks[n] = t;
+            _streamed = unknown;
+        }
+    }
 
     // MARK: finding djay's controls (never in the way of the playhead)
 
@@ -166,7 +241,7 @@ public sealed class DjayReader<T> : IDJReader
                 _controls = found;
                 _found = found.Labels.Count > 0;
             }
-            Thread.Sleep(found.Labels.Count == 0 ? 500 : 2000);
+            Thread.Sleep(found.Labels.Count > 0 ? 2000 : OscOn(Clock.Monotonic()) ? 5000 : 500);
         }
     }
 
@@ -187,6 +262,12 @@ public sealed class DjayReader<T> : IDJReader
         {
             Controls<T> c;
             lock (_lock) c = _controls;
+            if (OscOn(Clock.Monotonic()))  // djay sends its decks itself: nothing to read off its window
+            {
+                lock (_lock) _heads.Clear();  // back to the window: start over
+                Thread.Sleep(200);
+                continue;
+            }
             if (c.Labels.Count == 0)
             {
                 Thread.Sleep(200);
@@ -221,6 +302,26 @@ public sealed class DjayReader<T> : IDJReader
         return h;
     }
 
+    /// Where a track is: a file here, else the stream djay's library knows, else (loaded, not played yet: not in that
+    /// library yet) a guess by its title, once we know its length and that it's no file here.
+    (string File, StreamedTrack? Stream) Find(string title, string artist, double length)
+    {
+        var ready = _resolver.Indexed.IsCompleted;
+        var known = _tracks.Find(title, artist);
+        var file = _resolver.Find(known, artist, title);
+        if (file.Length > 0) return (file, null);
+        if (_streamsKnown.Find(title, artist) is { } st) return ("", st);
+        return ("", known.Length == 0 && ready && length > 0 ? StreamedTrack.Guessed(title, artist, length) : null);
+    }
+
+    /// A deck's track length as djay's window shows it, to the second (djay 6: Duration; djay 5: elapsed + remaining).
+    double ShownLength(Controls<T> c, int n)
+    {
+        if (Djay.Clock(Value(c, DjayLabels.Label(DjayLabels.Duration, n))) is { } d) return d;
+        return Djay.Clock(Value(c, DjayLabels.Label(DjayLabels.Elapsed, n))) is { } gone
+               && Djay.Clock(Value(c, DjayLabels.Label(DjayLabels.Remaining, n))) is > 0 and { } left ? gone + left : 0;
+    }
+
     void ReadSlow(Controls<T> c, double now)
     {
         var x = Djay.Percent(Value(c, DjayLabels.Crossfader));
@@ -234,14 +335,15 @@ public sealed class DjayReader<T> : IDJReader
             var fresh = new Info { Title = i.Title, Artist = i.Artist, File = i.File, Length = i.Length, Stream = i.Stream };
             if ((title, artist) != (i.Title, i.Artist) || (title.Length > 0 && i.File.Length == 0))
             {
-                var known = title.Length == 0 ? "" : _tracks.Find(title, artist);
-                var file = title.Length == 0 ? "" : _resolver.Find(known, artist, title);
+                var same = (title, artist) == (i.Title, i.Artist);
+                var (file, stream) = title.Length == 0 ? ("", null)
+                    : Find(title, artist, same && i.Stream is { Guess: true } g ? g.Length : ShownLength(c, n));
                 fresh.Title = title;
                 fresh.Artist = artist;
                 fresh.File = file;
                 fresh.Length = file.Length == 0 ? 0 : Resolver.LengthOf(file) ?? 0;
-                fresh.Stream = file.Length == 0 && title.Length > 0 ? _streamsKnown.Find(title, artist) : null;
-                if (fresh.Stream is { } st) fresh.Length = st.Length;
+                fresh.Stream = stream;
+                if (stream is { Guess: false } st) fresh.Length = st.Length;  // a guess's is to the second only
             }
             if (title.Length > 0 && fresh.File.Length == 0 && fresh.Stream is null) streams.Add(n);
             fresh.Vol = Djay.Percent(Value(c, DjayLabels.Label(DjayLabels.Volume, n)));
@@ -265,17 +367,16 @@ public sealed class DjayReader<T> : IDJReader
     {
         lock (_lock)
         {
+            if (_osc is { } osc && osc.Fresh(now)) return osc.Readings(_oscTracks, now);
             List<DeckReading> out_ = [];
             foreach (var n in _heads.Keys.Order())
             {
                 if (!_info.TryGetValue(n, out var i) || i.Title.Length == 0) continue;
                 var head = _heads[n];
-                var x = n % 2 == 1 ? _xfader : 1 - _xfader;  // decks 1/3 on the left of the crossfader, 2/4 on the right
-                var gain = Math.Min(1, 2 * (1 - x));
                 out_.Add(new DeckReading
                 {
-                    Deck = n, File = i.File, Pos = head.At(now), Length = i.Length, Play = head.Play, Bpm = i.Bpm,
-                    Bpm0 = i.Bpm > 0 ? i.Bpm / head.Speed : 0, Vol = (i.Vol ?? 1) * gain, Received = now,
+                    Deck = n, File = i.File, Pos = head.At(now), Length = i.Length > 0 ? i.Length : i.Stream?.Length ?? 0, Play = head.Play, Bpm = i.Bpm,
+                    Bpm0 = i.Bpm > 0 ? i.Bpm / head.Speed : 0, Vol = (i.Vol ?? 1) * DjayOsc.Gain(n, _xfader), Received = now,
                     Title = i.Title, Artist = i.Artist, Rate = head.Play ? head.Speed : 0, Sync = i.Sync && head.Play, Stream = i.Stream,
                 });
             }
@@ -287,6 +388,7 @@ public sealed class DjayReader<T> : IDJReader
     {
         IReadOnlyList<int> numbers;
         lock (_lock) numbers = _controls.Decks;
+        if (_osc is { } osc && osc.Fresh(now)) numbers = [.. osc.Tracks().Select(t => t.Deck)];
         var read = Decks(now).ToDictionary(d => d.Deck);
         return string.Join("\n", numbers.Select(n => read.TryGetValue(n, out var d) ? d.Line : $"{n}: no track"));
     }
