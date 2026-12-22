@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from amadeus import aikey
@@ -12,9 +11,14 @@ from amadeus.director.cinematic import NAME as CINEMATIC
 from amadeus.director.style import SetGenre
 from amadeus.director.timecode import NAME as SHOW_PIECE
 from amadeus.engine import Engine
+from amadeus.show.jobs import PLAN, SHOW, STEMS, Jobs
 
 MOVES = ("calm", "moderate", "as directed")
 RETRY_S = 30.0  # a track that couldn't be prepared is tried again this much later (not for every packet)
+
+
+class GiveWay(Exception):
+    """This track's separation stops for one that matters more now."""
 
 
 class TrackShows:
@@ -29,7 +33,7 @@ class TrackShows:
         self.failed: dict[str, float] = {}  # file → when preparing it last failed
         self.stood_in: dict[str, float] = {}  # file → when the rules last stood in for the model (asked again later)
         self.status: dict[str, dict] = {}  # file → progress per step, for the visualiser
-        self.pool = ThreadPoolExecutor(max_workers=2)
+        self.pool = Jobs()  # (the playing track first)
         self.lock = threading.Lock()
         self.set_genre = SetGenre()  # the set's genre: tracks of a genre share a house style
         self.shape = (2, 1, True, False, 2)  # the show arc's shape for the plans (show/arc.py, plan_shape)
@@ -144,7 +148,7 @@ class TrackShows:
             failed_recently = time.monotonic() - self.failed.get(file, -RETRY_S) < RETRY_S
             if show is None and file not in self.pending and not failed_recently:
                 self.pending.add(file)
-                self.pool.submit(self._build, file)
+                self.pool.add(SHOW, self._build, file)
             elif show is not None and file not in self.pending and self._ask_again(file):
                 self.pending.add(file)  # the model didn't answer for this track: once more (credit added, say)
                 self.pool.submit(self._build, file, False)
@@ -198,79 +202,109 @@ class TrackShows:
         st.update(kw)
 
     def _build(self, file: str, first: bool = True):
-        from amadeus.director import Cancelled
-        from amadeus.pipeline import get_plan
+        """A track's show, in steps, so that a playing track's come before another's (jobs.py): the rules' show (at
+        once), the separated instruments, the chosen director's plan. Not `first`: planned again, the last step only."""
+        if first:
+            self._step_of(file, self._first_show)
+        else:
+            self._step_of(file, self._direct, None)
 
+    def _step_of(self, file: str, fn, *args):
+        """One step of preparing a track; it returns the next: (which, function, its arguments), or None when done."""
+        then = None
         try:
             if not Path(file).exists():
                 print(f"  ⚠ {file} not found on disk")
                 return
-            if first:
-                self._step(file, analysis="running")
-                style = self._style_genre(file)
-                quick = SHOW_PIECE if self.lightshow else "rules"  # (the timecode show needs no model: at once)
-                a, plan = get_plan(Path(file), quick, False, rig=self.rig, style_genre=style)  # immediately usable
-                self._step(file, analysis="done")
-                self._install(file, a, plan, _label(a, quick))
-                if self._separate(file):  # the lights run meanwhile; then the show gets the synth notes
-                    quick = SHOW_PIECE if self.lightshow else "rules"
-                    a, plan = get_plan(Path(file), quick, False, rig=self.rig, style_genre=style)
-                    self._install(file, a, plan, _label(a, quick))
-            done = quick if first else None
-            with self.lock:
-                showing = self.shows.get(file)
-            a = showing[0] if showing is not None else None
-            restyled = a is not None and not self._in_style(a)
-            if not first and not self.lightshow and showing is not None and (showing[3] == SHOW_PIECE or restyled):
-                # the timecode show switched off, or a named show on or off: the rules' show at once (a model's plan can
-                # take minutes, or fail), then on to the model's
-                a, plan = get_plan(Path(file), "rules", False, rig=self.rig, style_genre=self._style_genre(file))
-                if not self.lightshow:
-                    self._install(file, a, plan, _label(a, "rules"))
-                    done = "rules"
-            # (re)build until the plan of the CURRENT model, in the current named show, is installed
-            while self.wanted() != done or (a is not None and not self._in_style(a)):
-                director = self.wanted()
-                if director not in ("rules", SHOW_PIECE) and not _programmed(a):
-                    self._step(file, ai="running", ai_done=0, ai_total=0, ai_model=director)
-                try:
-                    a, plan = get_plan(
-                        Path(file),
-                        director,
-                        False,
-                        cancel=lambda d=director, n=self.named: self.wanted() != d or self.named != n,
-                        rig=self.rig,
-                        style_genre=self._style_genre(file),
-                        progress=lambda k, n, f=file: self.status[f].update(ai_done=k, ai_total=n),
-                    )
-                except Cancelled:
-                    print(f"  ✗ {Path(file).name}: stopped {director} (decision model or named show switched)")
-                    continue
-                if director == self.wanted() and _programmed(a) and director != SHOW_PIECE:
-                    # a cinematic track is lit by its own program, whichever model is chosen: the model is never
-                    # asked, so it didn't fail either
-                    self._install(file, a, plan, _label(a, director))
-                    self.stood_in.pop(file, None)
-                    if director != "rules":
-                        self._step(file, ai="n/a")
-                elif director == self.wanted():
-                    model = director == "openai" or director.startswith("ollama")
-                    refused = model and aikey.stood_in(plan, director)
-                    self._install(file, a, plan, "rules" if refused else director)
-                    if refused:
-                        self.stood_in[file] = time.monotonic()
-                        self._step(file, ai="failed")
-                    else:
-                        self.stood_in.pop(file, None)
-                        if director not in ("rules", SHOW_PIECE):
-                            self._step(file, ai="done", ai_done=len(plan), ai_total=len(plan))
-                done = director
+            then = fn(file, *args)
+            if then is not None:
+                step, fn, *args = then
+                self.pool.add(step, self._step_of, file, fn, *args)
         except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
             self.failed[file] = time.monotonic()  # not again for every packet: in RETRY_S, if it's still on a deck
             print(f"  ⚠ could not prepare {Path(file).name}: {e} (trying again in {RETRY_S:.0f} s)")
         finally:
-            with self.lock:
-                self.pending.discard(file)
+            if then is None:  # (else still being prepared: the next step waits its turn)
+                with self.lock:
+                    self.pending.discard(file)
+
+    def _quick(self, file: str) -> str:
+        """The show that needs no model, installed; gives the director that planned it."""
+        from amadeus.pipeline import get_plan
+
+        quick = SHOW_PIECE if self.lightshow else "rules"  # (the timecode show needs no model either)
+        a, plan = get_plan(Path(file), quick, False, rig=self.rig, style_genre=self._style_genre(file))
+        self._step(file, analysis="done")
+        self._install(file, a, plan, _label(a, quick))
+        return quick
+
+    def _first_show(self, file: str) -> tuple:
+        self._step(file, analysis="running")
+        return STEMS, self._instruments, self._quick(file)
+
+    def _instruments(self, file: str, done: str) -> tuple:
+        try:
+            if self._separate(file):  # the lights ran meanwhile; now the show gets the synth notes
+                done = self._quick(file)
+        except GiveWay:
+            print(f"  ⧗ {Path(file).name}: separating it waits, a track on a deck goes first", flush=True)
+            self._step(file, stems=None)
+            return STEMS, self._instruments, done
+        return PLAN, self._direct, done
+
+    def _direct(self, file: str, done: str | None) -> None:
+        """The chosen director's plan, when `done` (the plan installed last; None: planned again) isn't it already."""
+        from amadeus.director import Cancelled
+        from amadeus.pipeline import get_plan
+
+        with self.lock:
+            showing = self.shows.get(file)
+        a = showing[0] if showing is not None else None
+        restyled = a is not None and not self._in_style(a)
+        if done is None and not self.lightshow and showing is not None and (showing[3] == SHOW_PIECE or restyled):
+            # the timecode show switched off, or a named show on or off: the rules' show at once (a model's plan can
+            # take minutes, or fail), then on to the model's
+            a, plan = get_plan(Path(file), "rules", False, rig=self.rig, style_genre=self._style_genre(file))
+            if not self.lightshow:
+                self._install(file, a, plan, _label(a, "rules"))
+                done = "rules"
+        # (re)build until the plan of the CURRENT model, in the current named show, is installed
+        while self.wanted() != done or (a is not None and not self._in_style(a)):
+            director = self.wanted()
+            if director not in ("rules", SHOW_PIECE) and not _programmed(a):
+                self._step(file, ai="running", ai_done=0, ai_total=0, ai_model=director)
+            try:
+                a, plan = get_plan(
+                    Path(file),
+                    director,
+                    False,
+                    cancel=lambda d=director, n=self.named: self.wanted() != d or self.named != n,
+                    rig=self.rig,
+                    style_genre=self._style_genre(file),
+                    progress=lambda k, n, f=file: self.status[f].update(ai_done=k, ai_total=n),
+                )
+            except Cancelled:
+                print(f"  ✗ {Path(file).name}: stopped {director} (decision model or named show switched)")
+                continue
+            if director == self.wanted() and _programmed(a) and director != SHOW_PIECE:
+                # a cinematic track is lit by its own program, whichever model is chosen: the model is never
+                # asked, so it didn't fail either
+                self._install(file, a, plan, _label(a, director))
+                self.stood_in.pop(file, None)
+                if director != "rules":
+                    self._step(file, ai="n/a")
+            elif director == self.wanted():
+                model = director == "openai" or director.startswith("ollama")
+                refused = model and aikey.stood_in(plan, director)
+                self._install(file, a, plan, "rules" if refused else director)
+                if refused:
+                    self.stood_in[file] = time.monotonic()
+                    self._step(file, ai="failed")
+                else:
+                    self.stood_in.pop(file, None)
+                    if director not in ("rules", SHOW_PIECE):
+                        self._step(file, ai="done", ai_done=len(plan), ai_total=len(plan))
+            done = director
 
     def _separate(self, file: str) -> bool:
         """Separate the instruments in a background process (own memory, the light loop isn't disturbed)
@@ -294,11 +328,16 @@ class TrackShows:
             proc = None
             while stemlib.running(src):
                 time.sleep(1.0)
+                if self.pool.gives_way(STEMS, file):
+                    raise GiveWay
         else:
             print(f"  ⧗ {name}: separating instruments in the background (the show already runs) …", flush=True)
             proc = stemlib.start_background(src, beside_show=True)
             while proc.poll() is None:
                 time.sleep(1.0)
+                if proc.poll() is None and self.pool.gives_way(STEMS, file):
+                    stemlib.stop(proc, src)
+                    raise GiveWay
         if stemlib.load_notes(src) is None:
             err = (
                 (proc.stderr.read() or b"").decode(errors="replace").strip().splitlines()[-1:]

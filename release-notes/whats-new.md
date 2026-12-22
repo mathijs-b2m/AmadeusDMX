@@ -21,6 +21,8 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Amadeus Link** can fetch the copies of streamed tracks (Spotify) itself, on the DJ laptop, and send them to the lighting computer: switch on *Light streamed tracks* in Link. The lighting computer then needs no setting and no internet for them. Off by default.
 - The pairing code is remembered: Amadeus Link keeps its code until you press *New Code*, and *Start with a DJ Laptop…* fills in the last DJ laptop and its code.
 - With a DJ laptop, a deck whose track is still on its way is lit on its tempo meanwhile, and one bad moment on the connection no longer leaves the show waiting for the DJ laptop.
+- Two songs on the decks: the one that **plays** goes first now, for its copy (Spotify) as well as its show, in Amadeus DMX and in Amadeus Link. Songs that left the decks no longer keep the playing one waiting on the lights of its tempo, sometimes for minutes on a slower computer.
+- **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
 - **Windows:** the screen stays on while a show runs.
 
 ### Español
@@ -33,6 +35,8 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Amadeus Link** puede descargar por sí mismo las copias de los tracks en streaming (Spotify), en la laptop del DJ, y enviarlas a la computadora de iluminación: activa *Light streamed tracks* en Link. Así la computadora de iluminación no necesita ningún ajuste ni internet para ellos. Desactivado por defecto.
 - El código de emparejamiento se recuerda: Amadeus Link conserva su código hasta que presionas *New Code*, y al iniciar con la laptop de un DJ ya aparecen la última laptop y su código.
 - Con la laptop de un DJ, un deck cuyo track todavía está en camino se ilumina mientras tanto con su tempo, y un mal momento en la conexión ya no deja el show esperando a la laptop del DJ.
+- Con dos canciones en los decks, ahora va primero la que **suena**, tanto para su copia (Spotify) como para su show, en Amadeus DMX y en Amadeus Link. Las canciones que ya salieron de los decks no hacen esperar a la que suena con las luces de su tempo, a veces por minutos en una computadora más lenta.
+- **Amadeus Link** muestra todos los decks en su ventana: un título largo ya no oculta el deck de abajo.
 - **Windows:** la pantalla se queda encendida mientras corre un show.
 
 ## 1.12.1

@@ -324,6 +324,14 @@ async def run(
                     print(f"  {dj} connected" if alive else f"  {dj} silent: lights dark")
                     was_alive = alive
 
+                # the tracks heard now are prepared, and their copies fetched, before the ones only loaded
+                heard = [d for d in listener.decks.values() if d.play and d.vol > 0.01] if alive else []
+                heard.sort(key=lambda d: -d.vol)
+                on_deck = [d.file for d in listener.decks.values() if d.file] if alive else []
+                shows.pool.prefer((d.file for d in heard if d.file), on_deck)
+                if fetcher := getattr(listener, "fetcher", None):
+                    fetcher.prefer(d.title for d in heard)
+
                 # every audible deck renders its own show at its own position
                 parts, decks = [], []
                 for deck in sorted(listener.decks.values(), key=lambda d: d.deck) if alive else []:

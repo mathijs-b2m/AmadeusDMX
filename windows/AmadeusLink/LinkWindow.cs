@@ -100,7 +100,9 @@ public sealed class LinkMenu(LinkServer link, Action quit, Func<string, string, 
             if (link.Current == LinkServer.Software.Mixxx && link.ReaderNote.Contains("loopMIDI", StringComparison.Ordinal))
                 rows.Add(UI.Link("Get loopMIDI", () => _ = Launcher.LaunchUriAsync(new Uri(Readers.LoopMidiUrl))).Font(Font.Callout));
         }
-        if (connected && link.DeckSummary.Length > 0) rows.Add(UI.Text(link.DeckSummary, Font.MonoCaption).Secondary().Wrap(4));
+        if (connected)  // every deck its own two lines: a long title never hides the next deck
+            foreach (var deck in link.DeckSummary.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                rows.Add(UI.Text(deck, Font.MonoCaption).Secondary().Wrap(2));
         return UI.VStack(8, [.. rows]);
     }
 

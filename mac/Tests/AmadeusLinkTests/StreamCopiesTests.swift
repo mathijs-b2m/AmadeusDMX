@@ -18,9 +18,12 @@ private final class Pretend: @unchecked Sendable {
     let lock = NSLock()
     var calls: [[String]] = []
     var results: String, lengths: [String: Double], error: String?
+    let gate = DispatchSemaphore(value: 0)
+    var held = false  // the first request waits for the gate
     init(_ results: String, _ lengths: [String: Double] = [:], error: String? = nil) { (self.results, self.lengths, self.error) = (results, lengths, error) }
 
     func run(_ a: [String]) throws -> Data {
+        if lock.withLock({ held && calls.isEmpty }) { gate.wait() }
         lock.lock(); defer { lock.unlock() }
         calls.append(a)
         if let error { throw StreamCopies.Failure(message: error) }
@@ -82,6 +85,23 @@ private let results = """
     let guess = try await settle(c, StreamedTrack.guessed(title: isla.title, artist: isla.artist, length: 183))
     guard case .done = guess else { Issue.record("no copy"); return }
     #expect(c.state(of: isla) == guess)  // never a moment without a file
+}
+
+@Test func playingTrackGoesFirst() async throws {
+    let dir = try folder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let y = Pretend(#"{"entries":[]}"#)
+    y.held = true
+    let c = y.copies(dir)
+    func track(_ id: String) -> StreamedTrack { StreamedTrack(service: "spotify", id: id, title: id, artist: "", isrc: "isrc-\(id)", length: 100) }
+    let loaded = [track("one"), track("two")], playing = track("three")
+    for s in loaded { #expect(c.state(of: s) != .failed) }
+    while c.state(of: loaded[0]) != .running { try await Task.sleep(for: .milliseconds(5)) }  // its first request is under way
+    #expect(c.state(of: playing, playing: true) == .waiting)
+    y.gate.signal()
+    for _ in 0..<300 where c.state(of: playing, playing: true) != .failed { try await Task.sleep(for: .milliseconds(10)) }
+    for s in loaded { #expect(try await settle(c, s) == .failed) }  // back in the queue, not forgotten
+    #expect(y.calls.prefix(2).map { $0.last! } == ["ytsearch8:isrc-one", "ytsearch8:isrc-three"])  // it gave way at its next request
 }
 
 @Test func failuresAreSaid() async throws {

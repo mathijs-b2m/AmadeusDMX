@@ -29,7 +29,6 @@ from __future__ import annotations
 import glob
 import hashlib
 import json
-import queue
 import re
 import sqlite3
 import struct
@@ -361,15 +360,22 @@ def score(stream: Stream, hit: dict) -> float | None:
     return s
 
 
+class GiveWay(Exception):
+    """This track's fetch stops for one that is playing: it goes back in the queue."""
+
+
 class Fetcher:
     """Local copies of streamed tracks, kept in the cache. Gentle on YouTube: one search or download at a time,
-    GAP_S apart, and only for tracks on a deck (a track the DJ has unloaded again by its turn is skipped)."""
+    GAP_S apart, and only for tracks on a deck (a track the DJ has unloaded again by its turn is skipped). The one
+    that plays goes first: before those that wait, and a fetch under way for another gives way at its next request."""
 
     def __init__(self, folder: Path = FOLDER):
         import yt_dlp  # noqa: F401 (fail here, at start, when it isn't installed)
 
         self.folder = folder
-        self.queue: queue.Queue[Stream] = queue.Queue()
+        self.queue: list[Stream] = []
+        self.titles: list[str] = []  # of the tracks heard now, loudest first
+        self.playing: list[tuple] = []  # and their words
         self.state: dict[str, str] = {}  # stream id → "waiting" | "running" | "done" | "failed"
         self.why: dict[str, str] = {}
         self.offline_at: dict[str, float] = {}  # stream id → when its fetch failed for want of a connection
@@ -377,6 +383,7 @@ class Fetcher:
         self.stand_in: dict[str, Path] = {}  # stream id → the guess's copy (another version) lighting it meanwhile
         self.last = 0.0  # when we last asked YouTube anything
         self.lock = threading.Lock()
+        self.queued = threading.Condition(self.lock)
         threading.Thread(target=self._work, daemon=True, name="fetch").start()
 
     def _stem(self, s: Stream) -> str:
@@ -430,7 +437,8 @@ class Fetcher:
                 del self.offline_at[s.id], self.state[s.id]  # perhaps back online: once more
             if s.id not in self.state:
                 self.state[s.id] = "waiting"
-                self.queue.put(s)
+                self.queue.append(s)
+                self.queued.notify()
 
     def _adopt(self, s: Stream, g: Stream) -> str:
         """The guess's copy, when it is the same recording as `s` (its length): kept under its own name (the
@@ -461,9 +469,29 @@ class Fetcher:
         print(f"  ✓ {s.name}: the copy found by its title is the same recording ({delta})", flush=True)
         return str(f)
 
+    def prefer(self, titles):
+        """The titles of the tracks heard now, loudest first: their copies are fetched before the others'."""
+        titles = list(titles)
+        if titles != self.titles:  # (called every frame)
+            self.titles, self.playing = titles, [tuple(words(t)) for t in titles]
+
+    def _turn(self, s: Stream) -> int:
+        """Whose turn is it? 0: the loudest track; as many as are heard: a track that is only loaded."""
+        title = tuple(words(s.title))
+        playing = self.playing
+        return playing.index(title) if title in playing else len(playing)
+
+    def _next(self) -> Stream:
+        with self.queued:
+            while not self.queue:
+                self.queued.wait()
+            s = min(self.queue, key=self._turn)  # (the first of equals: in the order they came)
+            self.queue.remove(s)
+            return s
+
     def _work(self):
         while True:
-            s = self.queue.get()
+            s = self._next()
             if time.monotonic() - self.asked.get(s.id, 0.0) > WANTED_S:
                 with self.lock:  # no longer on a deck: forget it (it is queued again if it comes back)
                     self.state.pop(s.id, None)
@@ -471,20 +499,24 @@ class Fetcher:
             self.state[s.id] = "running"
             self._fetch(s)
 
-    def _polite(self):
-        """At most one request to YouTube every GAP_S."""
+    def _polite(self, s: Stream):
+        """At most one request to YouTube every GAP_S; none for `s` when a playing track waits for its copy."""
         time.sleep(max(0.0, self.last + GAP_S - time.monotonic()))
+        with self.lock:
+            heard = len(self.playing)
+            if self._turn(s) >= heard and any(self._turn(q) < heard for q in self.queue):
+                raise GiveWay
         self.last = time.monotonic()
 
     def _fetch(self, s: Stream):
         t0 = time.monotonic()
+        best = None  # (how far off, file, hit, length)
         try:
             how = "not in the library yet, by artist and title" if s.guess else f"streamed from {s.service.title()}"
             print(f"  ⇣ {s.name}: {how}, looking for the same recording …", flush=True)
             hits = self._search(s)
             if not hits:
                 raise LookupError("no copy of the same length found")
-            best = None  # (how far off, file, hit, length)
             for hit in hits[:DOWNLOADS]:
                 got = self._download(s, hit)
                 if got is None:
@@ -513,6 +545,13 @@ class Fetcher:
                     "length": length, "fetched": time.strftime("%Y-%m-%d %H:%M:%S")}  # fmt: skip
             keep.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
             self.state[s.id] = "done"
+        except GiveWay:
+            if best:
+                best[1].unlink(missing_ok=True)
+            print(f"  ⇣ {s.name}: waits, the track that plays goes first", flush=True)
+            with self.queued:
+                self.state[s.id] = "waiting"
+                self.queue.append(s)
         except Exception as e:  # a failed fetch leaves the deck dark, as before; say why once
             self.state[s.id], self.why[s.id] = "failed", str(e)
             if offline(e):
@@ -529,7 +568,7 @@ class Fetcher:
         queries = ([s.isrc] if s.isrc else []) + [f"{s.artist.split(',')[0]} {s.title}", f"{s.name} audio"]
         with yt_dlp.YoutubeDL(opts) as y:
             for q in queries:
-                self._polite()
+                self._polite(s)
                 for hit in (y.extract_info(f"ytsearch{SEARCH}:{q}", download=False) or {}).get("entries") or []:
                     sc = score(s, hit)
                     if sc is not None and hit.get("id"):
@@ -548,7 +587,7 @@ class Fetcher:
         opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": QUALITY, "noplaylist": True,
                 "outtmpl": str(self.folder / f"{self._stem(s)}.{hit['id']}.%(ext)s")}  # fmt: skip
         for wait in (2.0, 5.0, None):  # YouTube refuses a download now and then (403): again, a bit later
-            self._polite()
+            self._polite(s)
             try:
                 with yt_dlp.YoutubeDL(opts) as y:
                     info = y.extract_info(f"https://www.youtube.com/watch?v={hit['id']}", download=True)
