@@ -69,8 +69,8 @@ struct GeneralSettings: View {
                     Text("The Amadeus DMX folder with its Python environment (.venv). The web UI uses the same folder, sets and fixtures.")
                 }
             }
-            UpdatesSection()
             PacksSection()
+            UpdatesSection()
             FlashLimitSection()
             SwiftUI.Section {
                 Picker("Mode", selection: Binding(get: { model.mode }, set: { model.setMode($0) })) {
@@ -177,33 +177,40 @@ struct UpdateToggles: View {
 /// The optional packs (amadeus/cli/packs.py): what each adds, and installing it.
 struct PacksSection: View {
     @Environment(AppModel.self) private var model
-    @State private var packs: [PackInfo] = []
-    @State private var installing: String?
     @State private var confirm: PackInfo?
-    @State private var failed: String?
 
     var body: some View {
         SwiftUI.Section {
-            ForEach(packs) { pack in
+            if model.missingGenrePack != nil {
+                Label("Genre recognition isn't installed: Amadeus can't tell what kind of music plays. Install it below, or Instrument analysis, which includes it.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(model.packs ?? []) { pack in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(pack.title)
+                        if pack.name == "genre", !pack.installed {
+                            Text("Recommended").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 2).background(.orange, in: .capsule)
+                        }
                         Spacer()
                         if pack.installed {
                             Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        } else if installing == pack.name {
+                        } else if model.packInstalling == pack.name {
                             ProgressView().controlSize(.small)
                         } else {
-                            Button("Install (\(pack.size))") { confirm = pack }.disabled(installing != nil)
+                            Button("Install (\(pack.size))") { confirm = pack }.disabled(model.packInstalling != nil)
                         }
                     }
                     Text(pack.about).font(.callout).foregroundStyle(.secondary)
-                    if installing == pack.name {
+                    if model.packInstalling == pack.name {
                         Text(model.packInstall.lastLine).font(.caption.monospaced()).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
-                    if failed == pack.name {
-                        Text("Not installed: \(model.packInstall.log.last(where: \.isError)?.text ?? model.packInstall.lastLine)")
+                    if model.packFailed == pack.name {
+                        Text("Not installed: \(model.packInstall.failure)")
                             .font(.callout).foregroundStyle(.red)
                     }
                 }
@@ -214,24 +221,27 @@ struct PacksSection: View {
         } footer: {
             Text("Downloaded from the internet when you install them, then they work offline. They take effect at the next show.")
         }
-        .task(id: model.workspace) { packs = await model.workspace?.packs() ?? [] }
-        .confirmationDialog("Install \(confirm?.title ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-                            presenting: confirm) { pack in
-            Button("Install (\(pack.size))") { install(pack.name) }
+        .task(id: model.workspace) { await model.refreshPacks() }
+        .confirmsPack($confirm)
+    }
+}
+
+extension View {
+    /// "Install …?", with what the pack's note says (its license), then the install.
+    func confirmsPack(_ pack: Binding<PackInfo?>) -> some View { modifier(PackConfirmation(confirm: pack)) }
+}
+
+private struct PackConfirmation: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var confirm: PackInfo?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Install \(confirm?.title ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+                                   presenting: confirm) { pack in
+            Button("Install (\(pack.size))") { Task { await model.installPack(pack.name) } }
             Button("Cancel", role: .cancel) {}
         } message: { pack in
             Text(pack.note.isEmpty ? pack.about : pack.note)
-        }
-    }
-
-    private func install(_ name: String) {
-        installing = name
-        failed = nil
-        Task {
-            let ok = await model.installPack(name)
-            packs = await model.workspace?.packs() ?? []
-            installing = nil
-            if !ok { failed = name }
         }
     }
 }

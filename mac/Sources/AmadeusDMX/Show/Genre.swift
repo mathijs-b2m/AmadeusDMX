@@ -29,7 +29,7 @@ enum Genre {
         case "ai": "From the artist and title (Decisions API)"
         case "tag": "From the file's genre tag"
         case "sound": "From its sound (EffNet-Discogs)"
-        default: "From the audio: groove, bass and tempo"
+        default: "From the audio: how it sounds"
         }
     }
 }
@@ -43,7 +43,14 @@ struct GenreChip: View {
     private var restyled: Bool { !style.isEmpty && style != genre }
 
     var body: some View {
-        if !genre.isEmpty {
+        if genre.isEmpty, source == "unknown" {
+            Label("GENRE UNKNOWN", systemImage: "questionmark.circle")
+                .font(.caption2.weight(.bold))
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .foregroundStyle(.orange)
+                .background(.quaternary, in: .capsule)
+                .help("Amadeus can't tell this track's genre, so it gets the everyday show. Genre recognition (Settings ▸ General ▸ Optional packs) hears most genres, and an OpenAI API key (Settings ▸ Director) knows them by artist and title.")
+        } else if !genre.isEmpty {
             Label(restyled ? "\(genre.uppercased()) → \(style.uppercased())" : genre.uppercased(),
                   systemImage: Genre.symbol(genre))
                 .font(.caption2.weight(.bold))

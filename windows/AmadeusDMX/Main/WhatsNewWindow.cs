@@ -126,16 +126,17 @@ public sealed partial class FeedbackWindow : Window
         };
         ScrollViewer.SetVerticalScrollBarVisibility(_message, ScrollBarVisibility.Auto);
 
-        var details = UI.Text(string.Join("\n", Details()), Font.MonoCaption).Secondary().Selectable().Wrap();
+        var details = UI.Text(string.Join("\n", [.. Details(), .. Logs()]), Font.MonoCaption).Secondary().Selectable().Wrap();
         var detailsCard = UI.Card(details, 8, 6).Visible(false);
         var show = UI.Link(L("Show|verb"), () => { });
         show.Click += (_, _) =>
         {
             var on = detailsCard.Visibility != Visibility.Visible;
+            details.Text = string.Join("\n", [.. Details(), .. Logs()]);  // (as it goes now)
             detailsCard.Visible(on);
             show.Content = on ? L("Hide") : L("Show|verb");
         };
-        var check = UI.Check(L("Add details about this computer and the show"), true, v =>
+        var check = UI.Check(L("Add details about this computer and the show, and the log's last errors"), true, v =>
         {
             _withDetails = v;
             show.IsEnabled = v;
@@ -189,7 +190,7 @@ public sealed partial class FeedbackWindow : Window
             spinner.Visible(true);
             _noteRow.Visible(false);
             Enable();
-            var error = await Feedback.Send(new Feedback.Submission(_kind, _message.Text, _withDetails ? Details() : [],
+            var error = await Feedback.Send(new Feedback.Submission(_kind, _message.Text, _withDetails ? [.. Details(), .. Logs()] : [],
                                                                      _model.Updates.Version, "Windows", _replyTo.Text));
             sending = false;
             spinner.Visible(false);
@@ -211,6 +212,7 @@ public sealed partial class FeedbackWindow : Window
         {
             if (kinds.SelectedIndex >= 0) _kind = Feedback.Kinds[kinds.SelectedIndex];
             _message.PlaceholderText = Prompt(_kind);
+            details.Text = string.Join("\n", [.. Details(), .. Logs()]);
             _noteRow.Visible(false);
         };
         Enable();
@@ -247,14 +249,26 @@ public sealed partial class FeedbackWindow : Window
     };
 
     string Subject => Feedback.Subject(_kind, _model.Updates.Version, "Windows", _message.Text);
-    string BodyText
+    string BodyText => Text([.. Details(), .. Logs()]);
+
+    string Text(List<string> given)
     {
-        get
-        {
-            var d = _withDetails ? Details() : [];
-            if (_replyTo.Text.Trim() is { Length: > 0 } r) d.Add($"Reply to: {r}");
-            return Feedback.Body(_message.Text, d);
-        }
+        var d = _withDetails ? given : [];
+        if (_replyTo.Text.Trim() is { Length: > 0 } r) d.Add($"Reply to: {r}");
+        return Feedback.Body(_message.Text, d);
+    }
+
+    /// A problem comes with what the logs say went wrong: the show's, the last pack install's and
+    /// a crash of the app itself (the kept ones when the app was started again since).
+    List<string> Logs()
+    {
+        if (_kind != Feedback.Kind.Problem) return [];
+        static Feedback.Log Of(string name, EngineProcess p) => new(name, [.. p.Log.Select(l => ($"{l.Date:HH:mm:ss} {l.Text}", l.IsError))]);
+        static Feedback.Log Kept(string name) => new(name, [.. CrashLog.Recent("Amadeus DMX", name + ".log").Select(l => (l, true))]);
+        return Feedback.LogDetails([
+            Of("show", _model.Engine),
+            _model.PackInstall.Log.Count > 0 ? Of("packs", _model.PackInstall) : Kept("packs"),
+            Kept("crash")]);
     }
 
     /// What helps to answer: the version, the computer, what plays. Shown before it goes, and it can be left out.
@@ -313,7 +327,7 @@ public sealed partial class FeedbackWindow : Window
 
     async void OpenMail()
     {
-        if (Feedback.Mailto(Subject, BodyText) is not { } url) return;
+        if (Feedback.Mailto(Subject, Text(Details())) is not { } url) return;
         // some mail apps cut a long mailto: (Outlook near 2,000 characters): the whole message is on the clipboard too
         var longOne = url.Length > 1800;
         if (longOne) Copy();

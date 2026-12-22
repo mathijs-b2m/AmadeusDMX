@@ -54,7 +54,7 @@ def available() -> bool:
 
 def download() -> None:
     """Fetch the two models (~21 MB) and their descriptions into MODELS."""
-    import urllib.request
+    from amadeus import net
 
     _adopt_old_models()
     MODELS.mkdir(parents=True, exist_ok=True)
@@ -62,7 +62,7 @@ def download() -> None:
         for ext in (".onnx", ".json"):
             dest = MODELS / f"{Path(f).name}{ext}"
             if not dest.exists():
-                urllib.request.urlretrieve(BASE + f + ext, dest)
+                net.download(BASE + f + ext, dest)
 
 
 @cache

@@ -114,14 +114,15 @@ function onHello(msg) {
   dir.textContent = msg.director === "openai" ? "Decisions API · gpt-6-luna" : "rule-based director";
   dir.className = "badge " + msg.director;
   const g = $("genre");  // the genre; a program of its own (cinematic) stands out
-  g.style.display = msg.genre ? "" : "none";
+  const unknown = !msg.genre && msg.genre_source === "unknown";  // nothing but a tempo to go by
+  g.style.display = msg.genre || unknown ? "" : "none";
   const styled = msg.style && msg.style !== msg.genre ? ` · ${msg.style.toUpperCase()} STYLE` : "";
   const banner = { cinematic: ["🎬 CINEMATIC PROGRAM", "Every hit played by its own fixtures, exactly on time"],
     lightshow: ["✨ LIGHTSHOW", "Every hit played, building up section by section (switched on by hand)"] }[msg.program];
-  g.textContent = banner ? banner[0] : (msg.genre || "").toUpperCase() + styled;
+  g.textContent = banner ? banner[0] : unknown ? "GENRE UNKNOWN" : msg.genre.toUpperCase() + styled;
   g.style.background = banner ? "linear-gradient(90deg, #f2731a, #8c1a99)" : "";
   g.style.color = banner ? "#fff" : "";
-  g.title = banner ? banner[1] : `genre (${msg.genre_source || "audio"})`;
+  g.title = banner ? banner[1] : unknown ? "It plays the everyday show. The Genre recognition pack lets Amadeus hear it (amadeus packs install genre)" : `genre (${msg.genre_source || "audio"})`;
   const tl = $("timeline");
   tl.querySelectorAll(".seg").forEach(e => e.remove());
   msg.plan.forEach((d, i) => {

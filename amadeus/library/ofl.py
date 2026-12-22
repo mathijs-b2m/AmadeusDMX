@@ -15,11 +15,10 @@ import io
 import json
 import re
 import tarfile
-import urllib.request
 from functools import cache
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import net, paths
 from amadeus.library import fixtures as fxlib
 from amadeus.library import parts, strobe
 
@@ -43,7 +42,7 @@ def ensure_downloaded() -> Path:
     if not (OFL_DIR / "fixtures").exists():
         print("Downloading the Open Fixture Library …")
         OFL_DIR.mkdir(parents=True, exist_ok=True)
-        data = urllib.request.urlopen(OFL_TARBALL, timeout=120).read()
+        data = net.urlopen(OFL_TARBALL, timeout=120).read()
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             for m in tar.getmembers():
                 parts = m.name.split("/", 1)

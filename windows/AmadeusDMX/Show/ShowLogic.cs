@@ -445,7 +445,7 @@ public static class Decks
 
     /// What the card shows, without the volumes and the link's numbers (which move all the time): the card is rebuilt only when this changes.
     public static string Shape(IReadOnlyList<DeckInfo> decks, LinkStatus? link) =>
-        string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.Style}:{d.Status}"))
+        string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.GenreSource}:{d.Style}:{d.Status}"))
         + (link is null ? "" : $"#{link.Name}:{link.Up}:{string.Join(",", link.Fetching)}");
 }
 
@@ -548,8 +548,12 @@ public static class Genre
         "ai" => L("From the artist and title (Decisions API)"),
         "tag" => L("From the file's genre tag"),
         "sound" => L("From its sound (EffNet-Discogs)"),
-        _ => L("From the audio: groove, bass and tempo"),
+        _ => L("From the audio: how it sounds"),
     };
+
+    /// Nothing but a tempo to go by (no AI answer, no tag, Genre recognition not installed): said, not guessed.
+    public static bool Unknown(string genre, string source) => genre.Length == 0 && source == "unknown";
+    public static string UnknownHelp => L("Amadeus can't tell this track's genre, so it gets the everyday show. Genre recognition (Settings › General › Optional packs) hears most genres, and an OpenAI API key (Settings › Director) knows them by artist and title.");
 
     static bool Restyled(string genre, string style) => style.Length > 0 && style != genre;
 

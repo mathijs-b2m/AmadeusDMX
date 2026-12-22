@@ -156,7 +156,7 @@ public sealed class DecksCard(AppModel model)
                 Number(deck),
                 UI.Text(deck.Track, Font.Callout).Lines(1),
                 deck.Genre == "cinematic" ? UI.Icon("film.stack").Foreground(Tint.Orange).Tooltip(L("Cinematic program")) : null,  // a program of its own: say so
-                GenreChip.Build(deck.Genre ?? "", style: deck.Style ?? ""),
+                GenreChip.Build(deck.Genre ?? "", deck.GenreSource ?? "", deck.Style ?? ""),
                 UI.Spacer(),
                 UI.Icon(deck.Play ? "play.fill" : "pause.fill", Theme.Size(Font.Caption)).Secondary()),
             volume,

@@ -119,13 +119,13 @@ struct FeedbackView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Toggle("Add details about this Mac and the show", isOn: $withDetails)
+                    Toggle("Add details about this Mac and the show, and the log's last errors", isOn: $withDetails)
                     Spacer()
                     Button(showDetails ? "Hide" : "Show") { showDetails.toggle() }
                         .buttonStyle(.link).disabled(!withDetails)
                 }
                 if withDetails && showDetails {
-                    Text(details.joined(separator: "\n"))
+                    Text((details + logs).joined(separator: "\n"))
                         .font(.caption.monospaced()).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -201,8 +201,10 @@ struct FeedbackView: View {
         Feedback.subject(kind: kind, version: model.updates.version, platform: "Mac", message: message)
     }
 
-    private var bodyText: String {
-        var d = withDetails ? details : []
+    private var bodyText: String { text(withDetails ? details + logs : []) }
+
+    private func text(_ given: [String]) -> String {
+        var d = given
         if !replyTo.trimmingCharacters(in: .whitespaces).isEmpty { d.append("Reply to: \(replyTo.trimmingCharacters(in: .whitespaces))") }
         return Feedback.body(message: message, details: d)
     }
@@ -227,6 +229,15 @@ struct FeedbackView: View {
         return out
     }
 
+    /// A problem comes with what the logs say went wrong: the show's, the last pack install's and the setup service's.
+    private var logs: [String] {
+        guard kind == .problem else { return [] }
+        let time = Date.FormatStyle(date: .omitted, time: .standard)
+        return Feedback.logDetails([("show", model.engine), ("packs", model.packInstall), ("setup", model.setup)].map { name, p in
+            .init(name: name, lines: p.log.map { ("\($0.date.formatted(time)) \($0.text)", $0.isError) })
+        })
+    }
+
     private func copy() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(Feedback.plainText(subject: subject, body: bodyText), forType: .string)
@@ -235,7 +246,7 @@ struct FeedbackView: View {
     private func send() async {
         sending = true
         note = nil
-        let s = Feedback.Submission(kind: kind, message: message, details: withDetails ? details : [],
+        let s = Feedback.Submission(kind: kind, message: message, details: withDetails ? details + logs : [],
                                     version: model.updates.version, platform: "Mac", replyTo: replyTo)
         let error = await Feedback.send(s)
         sending = false
@@ -255,8 +266,9 @@ struct FeedbackView: View {
         NSWorkspace.shared.open(url)
     }
 
+    /// (without the log: a mailto: link only takes a short message)
     private func openMail() {
-        guard let url = Feedback.mailto(subject: subject, body: bodyText) else { return }
+        guard let url = Feedback.mailto(subject: subject, body: text(withDetails ? details : [])) else { return }
         if NSWorkspace.shared.urlForApplication(toOpen: url) != nil, NSWorkspace.shared.open(url) {
             note = ("Your mail app has the message: press Send there. Thank you!", false)
         } else {

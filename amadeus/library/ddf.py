@@ -23,7 +23,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from amadeus import paths
+from amadeus import net, paths
 from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 
@@ -496,7 +496,7 @@ def _get(url: str, tries: int = 4) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "AmadeusDMX fixture catalogue"})
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with net.urlopen(req, timeout=60) as r:
                 return r.read()
         except OSError:  # a dropped connection or a DNS hiccup: wait and try again
             if attempt == tries - 1:

@@ -362,6 +362,7 @@ async def run(
                                 **({"lights": STANDIN} if standin else {}),
                             },
                             "genre": show[0].genre if show else "",
+                            "genre_source": show[0].genre_source if show else "",
                             "style": show[0].style if show else "",
                         }
                     )

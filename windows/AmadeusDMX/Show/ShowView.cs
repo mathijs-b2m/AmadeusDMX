@@ -104,7 +104,31 @@ public sealed class ShowView(AppModel model)
                 .Tooltip(L("Settings › Director: enter a new OpenAI API key"))), 10, 10) : null;
         key.Bind(feed, nameof(LiveFeed.AiKey), Key).Bind(model, nameof(AppModel.AiKeyChecked), Key);
 
-        var cards = UI.VStack(12, key, top, UI.Spacer(), bottom).Padding(16)
+        // Without Genre recognition a track's genre is unknown (unless the AI or a tag names it), and the pack is a
+        // scroll away in Settings: the Show page asks for it, and installs it right here
+        var genre = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+        genre.Bind(model, nameof(AppModel.Workspace), c => { _ = model.RefreshPacks(); });
+        genre.Bind(model, [nameof(AppModel.Packs), nameof(AppModel.PackInstalling), nameof(AppModel.PackFailed), nameof(AppModel.GenrePackLater)], c =>
+        {
+            var pack = model.GenrePackLater ? null : model.MissingGenrePack;
+            c.Visible(pack is not null);
+            if (pack is null) { c.Content = null; return; }
+            var installing = model.PackInstalling == pack.Name;
+            var text = installing ? L("Installing Genre recognition…")
+                : model.PackFailed == pack.Name ? L("Genre recognition isn't installed: {0}", model.PackInstall.Failure)
+                : L("Amadeus can't hear what genre a track is yet, so many tracks get the same everyday show. Install Genre recognition to give every genre its own.")
+                    + (KeySource.Current(Keychain.OpenAIKey, model.Workspace).Where == KeySource.Kind.None ? " " + L("An OpenAI API key (Settings › Director) helps too.") : "");
+            c.Content = ShowUI.Glass(UI.HStack(10, Form.Note("waveform", text, Tint.Orange).Grow(),
+                installing ? UI.Spinner() : null,
+                installing ? null : UI.Link(L("Don't Ask Again"), () => model.HideGenrePack(true))
+                    .Tooltip(L("You can still install it: Settings › General › Optional packs")),
+                installing ? null : UI.Button(L("Not Now"), () => model.HideGenrePack(false)),
+                installing ? null : UI.Button(L("Install ({0})…", pack.Size), () => _ = PacksSection.Ask(genre.XamlRoot, model, pack))
+                    .Prominent().Disabled(model.PackInstalling is not null)), 10, 10);
+        });
+        var notes = UI.VStack(12, key, genre);
+
+        var cards = UI.VStack(12, notes, top, UI.Spacer(), bottom).Padding(16)
             .Bind(model, nameof(AppModel.CleanStage), c => c.Visible(!model.CleanStage));   // (none on a Clean Stage)
         // the night ends above the timeline: on a short page (a laptop screen) its body scrolls, not runs off.
         // Measured on the window (its XamlRoot): the page's own panels grow with what they hold, a card taller
@@ -114,15 +138,15 @@ public sealed class ShowView(AppModel model)
         {
             if (root.XamlRoot is not { } xr || xr.Size.Height <= 0) return;
             var pageTop = root.TransformToVisual(null).TransformPoint(default).Y;
-            // the padding, the key's row and the stack's gaps (key, top, spacer, bottom: three gaps of 12)
-            var room = xr.Size.Height - pageTop - 32 - key.ActualHeight - 36 - bottom.ActualHeight;
+            // the padding, the notes' row and the stack's gaps (notes, top, spacer, bottom: three gaps of 12)
+            var room = xr.Size.Height - pageTop - 32 - notes.ActualHeight - 36 - bottom.ActualHeight;
             nightCard.Room = Math.Max(160, room);
         }
         void Root(XamlRoot xr, XamlRootChangedEventArgs e) => Fit();
         root.Loaded += (_, _) => { root.XamlRoot.Changed -= Root; root.XamlRoot.Changed += Root; Fit(); };
         root.Unloaded += (_, _) => { if (root.XamlRoot is { } xr) xr.Changed -= Root; };
         bottom.SizeChanged += (_, _) => Fit();
-        key.SizeChanged += (_, _) => Fit();
+        notes.SizeChanged += (_, _) => Fit();
         var stage = UI.ZStack(back, noSet, cards);
 
         // the night and the director, in the side column at the right (Ctrl+Alt+I, the toolbar's button)

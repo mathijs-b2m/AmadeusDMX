@@ -21,6 +21,47 @@ struct AIKeyBanner: View {
     }
 }
 
+/// Without Genre recognition a track's genre is unknown (unless the AI or a tag names it), and the pack is a scroll
+/// away in Settings: the Show page asks for it, and installs it right here.
+struct GenrePackBanner: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("genrePackNever") private var never = false
+    @State private var confirm: PackInfo?
+
+    var body: some View {
+        Group {
+            if let pack = model.missingGenrePack, !never, !model.genrePackLater {
+                HStack(spacing: 10) {
+                    Label(text(pack), systemImage: "waveform.badge.magnifyingglass").font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if model.packInstalling == pack.name {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Don't Ask Again") { never = true }
+                            .buttonStyle(.link)
+                            .help("You can still install it: Settings ▸ General ▸ Optional packs")
+                        Button("Not Now") { model.genrePackLater = true }
+                        Button("Install (\(pack.size))…") { confirm = pack }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.packInstalling != nil)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.regularMaterial, in: .rect(cornerRadius: 10))
+            }
+        }
+        .confirmsPack($confirm)
+    }
+
+    private func text(_ pack: PackInfo) -> String {
+        if model.packInstalling == pack.name { return "Installing Genre recognition…" }
+        if model.packFailed == pack.name { return "Genre recognition isn't installed: \(model.packInstall.failure)" }
+        let key = KeySource.current(model.workspace) == .none ? " An OpenAI API key (Settings ▸ Director) helps too." : ""
+        return "Amadeus can't hear what genre a track is yet, so many tracks get the same everyday show. Install Genre recognition to give every genre its own.\(key)"
+    }
+}
+
 /// The show's side column: the night first (what the operator plays during the night), the director's reasoning
 /// as a second tab.
 struct SidePanel: View {
@@ -85,6 +126,7 @@ struct ShowView: View {
     private var cards: some View {
             VStack(spacing: 12) {
                 if let warning = model.aiKeyWarning { AIKeyBanner(text: warning) }
+                GenrePackBanner()
                 HStack(alignment: .top, spacing: 12) {
                     NowPlayingCard()
                     Spacer(minLength: 12)
@@ -107,5 +149,7 @@ struct ShowView: View {
                 }
             }
             .padding(16)
+            // for GenrePackBanner: on the cards, a view that shows nothing never starts its task
+            .task(id: model.workspace) { await model.refreshPacks() }
     }
 }

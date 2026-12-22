@@ -925,7 +925,9 @@ class SetGenre:
         with self.lock:
             if file in self.decided:
                 return self.decided[file]
-            if genre not in STYLES:  # no genre, or a program of its own: the set's genre stays
+            if not genre:  # unknown so far: the everyday show, and asked again once it is (the pack, a key)
+                return ""
+            if genre not in STYLES:  # a program of its own: the set's genre stays
                 self.decided[file] = genre
                 return genre
             self.recent.append(genre)

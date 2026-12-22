@@ -111,6 +111,40 @@ public static class Feedback
         return out_ + "\n";
     }
 
+    /// One of the app's logs, for `LogDetails`: its lines ("21:34:30 …"), and whether each was an error.
+    public sealed record Log(string Name, IReadOnlyList<(string Text, bool IsError)> Lines);
+
+    /// The log lines that say what went wrong, as details: per log the last errors and warnings. In pieces of at most
+    /// 400 characters, 4 per log (the relay takes 20 details of 400). The home folder and API keys are left out.
+    public static List<string> LogDetails(IEnumerable<Log> logs, string? home = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var all = new List<string>();
+        foreach (var log in logs)
+        {
+            var pieces = new List<string>();
+            var piece = "";
+            // from the newest back, until the pieces are full
+            foreach (var (text, isError) in log.Lines.Reverse().Where(l => l.IsError || l.Text.Contains('⚠') || l.Text.Contains("Traceback") || l.Text.Contains("Error")))
+            {
+                var t = home.Length == 0 ? text : text.Replace(home, "~", StringComparison.OrdinalIgnoreCase);
+                t = Regex.Replace(t, @"sk-[A-Za-z0-9_\-]{6,}", "sk-…");
+                if (t.Length > 300) t = t[..280] + "…";
+                if (piece.Length + t.Length + 1 > 370)
+                {
+                    pieces.Insert(0, piece);
+                    piece = "";
+                    if (pieces.Count == 4) break;
+                }
+                piece = piece.Length == 0 ? t : t + "\n" + piece;
+            }
+            if (piece.Length > 0 && pieces.Count < 4) pieces.Insert(0, piece);
+            if (pieces.Count > 0) pieces[0] = $"Log ({log.Name}):\n{pieces[0]}";
+            all.AddRange(pieces);
+        }
+        return all;
+    }
+
     /// The whole email as text, for when there is no mail app: copy it into any mail.
     public static string PlainText(string subject, string body) => $"To: {Address}\nSubject: {subject}\n\n{body}";
 

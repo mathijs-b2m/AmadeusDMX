@@ -115,3 +115,15 @@ private func fresh() -> UserDefaults {
     let idea = try #require(Feedback.betaReport(kind: .idea, message: "x", details: [], version: "1", platform: "Mac"))
     #expect(!idea.absoluteString.contains("didnt") && !idea.absoluteString.contains("worked"))
 }
+
+@Test func feedbackBringsTheLogsErrors() {
+    let traceback = [("21:34:29 Downloading the instrument models", false), ("21:34:30   File \"/Users/ann/x.py\", line 9", true),
+                     ("21:34:30 URLError: CERTIFICATE_VERIFY_FAILED sk-proj-abcdef123456", true)]
+    let d = Feedback.logDetails([.init(name: "show", lines: [("20:00:00 ✓ song.mp3: 12 phrases", false)]),
+                                 .init(name: "packs", lines: traceback)], home: "/Users/ann")
+    #expect(d == ["Log (packs):\n21:34:30   File \"~/x.py\", line 9\n21:34:30 URLError: CERTIFICATE_VERIFY_FAILED sk-…"])
+    // a long log: the newest errors, never more than the relay takes
+    let many = Feedback.logDetails([.init(name: "show", lines: (0..<500).map { ("⚠ problem number \($0) " + String(repeating: "é", count: 90), true) })])
+    #expect(many.count == 4 && many.allSatisfy { $0.utf16.count <= 400 })
+    #expect(many.last!.contains("number 499") && many.first!.hasPrefix("Log (show):"))
+}

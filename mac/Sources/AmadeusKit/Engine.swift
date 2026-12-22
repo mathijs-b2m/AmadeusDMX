@@ -36,6 +36,11 @@ public final class EngineProcess {
 
     public init(name: String) { self.name = name }
 
+    /// Why it failed: the last error it printed (not our own "engine exited" line, which says nothing).
+    public var failure: String {
+        log.last { $0.isError && !$0.text.hasPrefix("engine exited") && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }?.text ?? lastLine
+    }
+
     /// The engine's process id while it runs (for the power meter).
     public var pid: Int32? { process.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
 

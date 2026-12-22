@@ -67,18 +67,21 @@ stops: it plays with the rule-based director instead.
 
 ## 4. ⭐ Install the optional packs
 
-Two packs are left out of the download to keep it small. Install both: **Settings › General › Optional
+Three packs are left out of the download to keep it small. Install them all: **Settings › General › Optional
 packs** › **Install** next to each one.
 
 <img src="screenshots/guide/settings-general.png" alt="Settings › General: the Updates switches, and the Optional packs with an Install button for Instrument analysis (about 1 GB) and Streamed tracks (about 20 MB)" width="100%">
 
-- **Instrument analysis** (about 1 GB) brings the **two extra models**:
+- **Genre recognition** (about 20 MB) hears what kind of music plays, so hardstyle, disco, cumbia and the rest get
+  their own show. Without it (and without an OpenAI key or a genre tag in the file) a track's genre is **unknown**
+  and it gets the everyday show. The Show page offers it too. Its models are free for **non-commercial use**.
+- **Instrument analysis** (about 1 GB) includes Genre recognition, and brings the **two extra models**:
   - **instrument separation** (Demucs) splits every track into drums, bass, vocals and the rest;
   - **instrument recognition** (the MTG-Jamendo models) names what plays: synth, piano, guitar, strings, voice…
 
   With them, the accents follow the instrument that leads (the piano in a piano intro, the guitar in a
   rock song), rock and metal play the **drum kit** (kick and snare, the snare ringing out with its reverb),
-  songs get proper **verses and choruses**, and **disco** is recognised by its sound. A track takes about half
+  and songs get proper **verses and choruses**. A track takes about half
   a minute extra to prepare, on your Mac. The recognition models are free for **non-commercial use**.
 - **Streamed tracks** (about 20 MB) is what step 5 needs.
 
