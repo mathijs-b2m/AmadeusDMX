@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from functools import cache
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import net, paths
 from amadeus.dmx import lamps
 from amadeus.library import beam_ranges, parts, strobe
 from amadeus.library import fixtures as fxlib
@@ -156,9 +156,7 @@ def _load(rel: str) -> ET.Element:
             local = QLC_DIR / "files" / rel
             if not local.exists():
                 local.parent.mkdir(parents=True, exist_ok=True)
-                local.write_bytes(
-                    urllib.request.urlopen(RAW_URL.format(path=urllib.request.quote(rel)), timeout=30).read()
-                )
+                local.write_bytes(net.urlopen(RAW_URL.format(path=urllib.request.quote(rel)), timeout=30).read())
     return ET.parse(local).getroot()
 
 

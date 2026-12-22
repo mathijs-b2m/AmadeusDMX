@@ -345,8 +345,12 @@ public struct DeckInfo: Decodable, Sendable, Identifiable, Equatable {
     public var ready: Bool
     public var status: TrackStatus?
     public var genre: String?
+    /// "unknown": nothing but its tempo to go by (genre is empty then).
+    public var genreSource: String?
     public var style: String?
     public var id: Int { deck }
+
+    enum CodingKeys: String, CodingKey { case deck, track, vol, play, ready, status, genre, genreSource = "genre_source", style }
 }
 
 /// A gobo picture from the fixture libraries (amadeus/library/gobos.py): how much light it lets through.

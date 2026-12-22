@@ -19,6 +19,25 @@ public sealed class AppModel : Observable
     public EngineProcess Setup { get; } = new("setup");
     /// Installs an optional pack (Settings › General).
     public EngineProcess PackInstall { get; } = new("packs");
+    /// The optional packs and whether they're there (null: not read yet), the one being installed, and the last that
+    /// failed: Settings › General and the Show page's prompt share them.
+    IReadOnlyList<PackInfo>? _packs;
+    public IReadOnlyList<PackInfo>? Packs { get => _packs; private set => Set(ref _packs, value); }
+    string? _packInstalling, _packFailed;
+    public string? PackInstalling { get => _packInstalling; private set => Set(ref _packInstalling, value); }
+    public string? PackFailed { get => _packFailed; private set => Set(ref _packFailed, value); }
+    /// "Not Now" on the prompt for Genre recognition: until the app starts again. "Don't Ask Again": for good.
+    bool _genrePackLater;
+    public bool GenrePackLater { get => _genrePackLater || Defaults.Standard.Bool("genrePackNever"); private set => Set(ref _genrePackLater, value); }
+    public void HideGenrePack(bool forGood)
+    {
+        if (forGood) Defaults.Standard.Set("genrePackNever", true);
+        GenrePackLater = true;
+    }
+    /// Genre recognition, while it isn't installed: without it a track's genre is a guess, so the apps ask for it.
+    public PackInfo? MissingGenrePack => Packs?.FirstOrDefault(p => p.Name == "genre" && !p.Installed);
+    public async Task RefreshPacks() => Packs = Workspace is { } ws ? await ws.Packs() : [];
+
     /// Updates (NetSparkle; a release build only: App.cs gives it its updater).
     public Updates Updates { get; }
     public LiveFeed Feed { get; } = new();
@@ -414,6 +433,18 @@ public sealed class AppModel : Observable
 
     /// Installs an optional pack; afterwards the engine runs with it (a release: the packs' environment).
     public async Task<bool> InstallPack(string name)
+    {
+        if (PackInstalling is not null) return false;
+        PackFailed = null;
+        PackInstalling = name;
+        var ok = await RunPackInstall(name);
+        await RefreshPacks();
+        PackInstalling = null;
+        if (!ok) PackFailed = name;
+        return ok;
+    }
+
+    async Task<bool> RunPackInstall(string name)
     {
         if (Workspace is not { } ws || PackInstall.IsRunning) return false;
         // the setup service first: it may run the packs' own python.exe, which Windows won't let the install

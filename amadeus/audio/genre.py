@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from amadeus import aikey, paths
-from amadeus.audio import afro, cumbia, dubstep, hardcore, hardstyle, rhythm, sound
+from amadeus.audio import afro, cumbia, dubstep, hardcore, hardstyle, rhythm, sound, styles
 from amadeus.audio.dembow import dembow
 from amadeus.audio.model import Analysis
 
@@ -153,7 +153,7 @@ TAG_WORDS = {  # words in a file's genre tag → our word (first match wins: spe
 @dataclass
 class GenreCall:
     genre: str
-    source: str  # "you", "ai", "tag", "sound" (heard for certain), "audio" (a guess)
+    source: str  # "you", "ai", "tag", "sound" (heard for certain), "audio" (a guess), "unknown" (genre "")
     facts: dict = field(default_factory=dict)
 
     @property
@@ -265,6 +265,21 @@ def is_amapiano(f: dict) -> bool:
     return afro.heard(f)
 
 
+def reads_as(f: dict) -> str:
+    """The genre the whole sound reads as (amadeus/audio/styles.py), when it clearly leads and the audio agrees
+    ("" otherwise, and without the style model)."""
+    genre = f.get("reads_as") or ""
+    return genre if f.get("reads_lead", 0.0) >= styles.SURE_LEAD and plausible(genre, f) else ""
+
+
+def can_tell(f: dict) -> bool:
+    """Is there more to go by than tempo and groove? The sound reads as a genre, a voice sings through it (a song),
+    or the snare plays the dembow. Without any of these from_audio only names the genre whose tempo it is, and is
+    wrong 7 times in 10 (hardstyle came out as psytrance or cinematic, pop as house): then the genre is unknown, and
+    the track gets the show of no genre in particular."""
+    return bool(reads_as(f) or f.get("song")) or is_dembow(f) or is_disco(f)
+
+
 def from_audio(f: dict) -> str:
     if is_cumbia(f):  # the sound says cumbia, song or not (it is sung, at hip-hop's tempo)
         return "cumbia"
@@ -286,6 +301,8 @@ def from_audio(f: dict) -> str:
         if f["bpm"] < HIPHOP_BPM and f.get("guitar_led", 0.0) < HIPHOP_GUITAR:
             return "hiphop"
         return "pop"
+    if read := reads_as(f):  # a club track, or one whose form it can't tell: what its whole sound is like
+        return read
     if f["groove"] < CINEMATIC_GROOVE:
         if f["pump_db"] < 15 and f["tonal"] >= 0.6:
             return "cinematic" if f["dynamics_db"] >= 10 or f["hat_density"] >= 0.5 else "ambient"
@@ -418,6 +435,8 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
         return GenreCall(_kind_of(tagged, f), "tag", f)
     if heard:  # heard, not guessed from a tempo: the track keeps its own style in any set
         return GenreCall(from_audio(f), "sound", f)
+    if not can_tell(f):  # no guess from a tempo: the apps say so, and offer the instrument pack
+        return GenreCall("", "unknown", f)
     return GenreCall(from_audio(f), "audio", f)
 
 

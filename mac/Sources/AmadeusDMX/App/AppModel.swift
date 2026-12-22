@@ -15,6 +15,13 @@ final class AppModel {
     let setup = EngineProcess(name: "setup")
     /// Installs an optional pack (Settings › General).
     let packInstall = EngineProcess(name: "packs")
+    /// The optional packs and whether they're there (nil: not read yet), the one being installed, and the last that
+    /// failed: Settings › General and the Show page's prompt share them.
+    var packs: [PackInfo]?
+    var packInstalling: String?
+    var packFailed: String?
+    /// "Not Now" on the prompt for Genre recognition: until the app starts again.
+    var genrePackLater = false
     /// Updates (Sparkle; a release build only).
     let updates = Updates()
     let feed = LiveFeed()
@@ -358,7 +365,24 @@ final class AppModel {
     }
 
     /// Installs an optional pack; afterwards the engine runs with it (a release: the packs' environment).
+    @discardableResult
     func installPack(_ name: String) async -> Bool {
+        guard packInstalling == nil else { return false }
+        packInstalling = name
+        packFailed = nil
+        let ok = await runPackInstall(name)
+        packs = await workspace?.packs() ?? []
+        packInstalling = nil
+        if !ok { packFailed = name }
+        return ok
+    }
+
+    func refreshPacks() async { packs = await workspace?.packs() ?? [] }
+
+    /// Genre recognition, while it isn't installed: without it a track's genre is a guess, so the apps ask for it.
+    var missingGenrePack: PackInfo? { packs?.first { $0.name == "genre" && !$0.installed } }
+
+    private func runPackInstall(_ name: String) async -> Bool {
         guard let ws = workspace, !packInstall.isRunning else { return false }
         packInstall.clearLog()
         packInstall.start(ws, ["packs", "install", name], environment: engineEnvironment)

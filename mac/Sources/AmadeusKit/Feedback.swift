@@ -101,6 +101,41 @@ public enum Feedback {
         return out + "\n"
     }
 
+    /// One of the app's logs, for `logDetails`: its lines ("21:34:30 …"), and whether each was an error.
+    public struct Log: Sendable {
+        public var name: String
+        public var lines: [(text: String, isError: Bool)]
+        public init(name: String, lines: [(text: String, isError: Bool)]) { self.name = name; self.lines = lines }
+    }
+
+    /// The log lines that say what went wrong, as details: per log the last errors and warnings. In pieces of at most
+    /// 400 characters, 4 per log (the relay takes 20 details of 400). The home folder and API keys are left out.
+    public static func logDetails(_ logs: [Log], home: String = NSHomeDirectory()) -> [String] {
+        logs.flatMap { log -> [String] in
+            var pieces: [String] = []
+            var piece = ""
+            // from the newest back, until the pieces are full
+            for line in log.lines.reversed() where tells(line.text, line.isError) {
+                var t = home.isEmpty ? line.text : line.text.replacingOccurrences(of: home, with: "~")
+                t = t.replacingOccurrences(of: #"sk-[A-Za-z0-9_\-]{6,}"#, with: "sk-…", options: .regularExpression)
+                if t.utf16.count > 300 { t = String(t.prefix(140)) + "…" }
+                if piece.utf16.count + t.utf16.count + 1 > 370 {
+                    pieces.insert(piece, at: 0)
+                    piece = ""
+                    if pieces.count == 4 { break }
+                }
+                piece = piece.isEmpty ? t : t + "\n" + piece
+            }
+            if !piece.isEmpty, pieces.count < 4 { pieces.insert(piece, at: 0) }
+            if let first = pieces.first { pieces[0] = "Log (\(log.name)):\n" + first }
+            return pieces
+        }
+    }
+
+    private static func tells(_ text: String, _ isError: Bool) -> Bool {
+        isError || text.contains("⚠") || text.contains("Traceback") || text.contains("Error")
+    }
+
     /// The whole email as text, for when there is no mail app: copy it into any mail.
     public static func plainText(subject: String, body: String) -> String {
         "To: \(address)\nSubject: \(subject)\n\n\(body)"

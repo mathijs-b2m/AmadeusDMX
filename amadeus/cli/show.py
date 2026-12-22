@@ -202,7 +202,8 @@ def analyze(args):
     from amadeus.audio.analysis import analyze as run
 
     a = run(args.wav, paths.CACHE, tempo=args.tempo)
-    print(f"{a.duration:.0f} s, {a.bpm:.1f} BPM, {len(a.beats)} beats, {len(a.phrases)} phrases, genre {a.genre}")
+    genre = a.genre or "unknown"
+    print(f"{a.duration:.0f} s, {a.bpm:.1f} BPM, {len(a.beats)} beats, {len(a.phrases)} phrases, genre {genre}")
 
 
 def genre_command(args):
@@ -220,7 +221,14 @@ def genre_command(args):
         "tag": "the file's tag",
         "sound": "its sound (EffNet-Discogs)",
     }
-    print(f"{a.genre}  (from {sources.get(a.genre_source, 'the audio')})")
+    if a.genre:
+        print(f"{a.genre}  (from {sources.get(a.genre_source, 'the audio')})")
+    else:
+        print(
+            "unknown: no AI answer or genre tag, and its sound doesn't tell (or Genre recognition isn't installed). "
+            "To let it hear the genre: "
+            "`amadeus packs install genre`; or set it: `amadeus genre TRACK GENRE`"
+        )
     print(f"  measured: {a.genre_facts}")
     from amadeus.audio import rhythm  # what a new genre's rhythm is measured from: each drum's share per 16th
 

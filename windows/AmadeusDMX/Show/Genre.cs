@@ -13,6 +13,9 @@ public static class GenreChip
 {
     public static FrameworkElement? Build(string genre, string source = "", string style = "")
     {
+        if (Genre.Unknown(genre, source))
+            return ShowUI.Capsule(UI.Label("questionmark.circle.fill", L("GENRE UNKNOWN"), Font.Caption2).Bold().Foreground(Tint.Orange), ShowUI.Quaternary)
+                .Tooltip(Genre.UnknownHelp);
         if (genre.Length == 0) return null;
         return ShowUI.Capsule(UI.Label(Genre.Symbol(genre), Genre.Chip(genre, style), Font.Caption2).Bold(), ShowUI.Quaternary)
             .Tooltip(Genre.ChipHelp(genre, source, style));

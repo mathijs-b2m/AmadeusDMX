@@ -197,7 +197,7 @@ struct DeckRow: View {
                 if deck.genre == "cinematic" {  // a program of its own: say so
                     Image(systemName: "film.stack").foregroundStyle(.orange).help("Cinematic program")
                 }
-                GenreChip(genre: deck.genre ?? "", style: deck.style ?? "")
+                GenreChip(genre: deck.genre ?? "", source: deck.genreSource ?? "", style: deck.style ?? "")
                 Spacer()
                 Image(systemName: deck.play ? "play.fill" : "pause.fill").font(.caption).foregroundStyle(.secondary)
             }

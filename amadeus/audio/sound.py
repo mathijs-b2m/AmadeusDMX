@@ -13,9 +13,12 @@ from pathlib import Path
 
 from amadeus import paths
 from amadeus.audio import afro, cumbia, disco, dubstep, families, hardcore, hardstyle
+from amadeus.audio import styles as stylelib
 
 CACHE = paths.CACHE / "styles"
-VERSION = 6  # (3: hardstyle and hardcore, heard in the same pass; 4: cumbia; 5: dubstep; 6: amapiano, families)
+# 3: hardstyle and hardcore, heard in the same pass; 4: cumbia; 5: dubstep; 6: amapiano, families; 7: the genre the
+# whole sound reads as
+VERSION = 7
 
 
 def _cached(path: Path) -> Path:
@@ -53,6 +56,7 @@ def facts(path: str | Path) -> dict:
         **dubstep.judge(styles, names),
         **afro.judge(styles, names),
         **families.facts(styles, names),  # (the world's sounds: amadeus/audio/families.py)
+        **stylelib.facts(styles, names),
     }
     CACHE.mkdir(parents=True, exist_ok=True)
     cached.write_text(json.dumps(out), encoding="utf-8")

@@ -69,7 +69,7 @@ def test_a_club_track_is_never_lit_calm(monkeypatch, call, source):
     else:
         monkeypatch.setattr(genre, "from_model", lambda artist, title: (call, 0.9))
     club = genre.detect(a)
-    assert club.genre not in genre.CALM and club.source in ("audio", "sound")
+    assert club.genre not in genre.CALM and club.source in ("audio", "sound", "unknown")
     assert genre.detect(a, song={"song": True}).genre == call  # (a sung song: the tag or the model is right)
 
 

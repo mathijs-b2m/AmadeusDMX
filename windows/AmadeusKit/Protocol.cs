@@ -532,6 +532,8 @@ public sealed record DeckInfo
     public bool Ready { get; init; }
     public TrackStatus? Status { get; init; }
     public string? Genre { get; init; }
+    /// "unknown": nothing but its tempo to go by (Genre is empty then).
+    public string? GenreSource { get; init; }
     public string? Style { get; init; }
     public int Id => Deck;
 
@@ -539,7 +541,7 @@ public sealed record DeckInfo
     {
         Deck = J.Req(c, "deck", J.Int), Track = J.Req(c, "track", J.String), Vol = J.Req(c, "vol", J.Double),
         Play = J.Req(c, "play", J.Bool), Ready = J.Req(c, "ready", J.Bool), Status = J.Ref(c, "status", TrackStatus.From),
-        Genre = J.Ref(c, "genre", J.String), Style = J.Ref(c, "style", J.String),
+        Genre = J.Ref(c, "genre", J.String), GenreSource = J.Try(() => J.Ref(c, "genre_source", J.String)), Style = J.Ref(c, "style", J.String),
     };
 }
 

@@ -49,7 +49,11 @@ BUILDS = {
 
 SEPARATES = (
     "Separates every track into drums, bass, vocals and the rest (Demucs) and recognises the instruments in it, "
-    "so accents follow the synth, the piano or the guitar."
+    "so accents follow the synth, the piano or the guitar. Includes Genre recognition."
+)
+MODEL_LICENSE = (
+    "The models (Music Technology Group, Universitat Pompeu Fabra) are CC BY-NC-SA 4.0: "
+    "free for non-commercial use only."
 )
 
 
@@ -66,6 +70,18 @@ class Pack:
 
 
 PACKS = {
+    # the instrument pack's models without the separation: onnxruntime comes with the apps, so it's a small download
+    "genre": Pack(
+        title="Genre recognition",
+        about="Hears what kind of music plays, so hardstyle, disco, cumbia, dubstep and the rest get their own show. "
+        "Without it Amadeus can't tell a track's genre, unless the AI or the file's genre tag names it. "
+        f"Runs on {HERE}, about a second per track.",
+        size="about 20 MB",
+        requirements=("onnxruntime==1.31.0",),
+        modules=("onnxruntime",),
+        note=MODEL_LICENSE,
+        after="instrument-models",
+    ),
     "instruments": Pack(
         title="Instrument analysis",
         about=f"{SEPARATES} Runs on {HERE}; a track takes "
@@ -77,8 +93,7 @@ PACKS = {
         size="about 1 GB",
         requirements=(f"torch=={TORCH}", f"torchaudio=={TORCHAUDIO}", "demucs==4.1.0", "onnxruntime==1.31.0"),
         modules=("torch", "demucs", "onnxruntime"),
-        note="The instrument models (Music Technology Group, Universitat Pompeu Fabra) are CC BY-NC-SA 4.0: "
-        "free for non-commercial use only.",
+        note=MODEL_LICENSE,
         after="instrument-models",
     ),
     "streamed": Pack(
@@ -93,7 +108,7 @@ PACKS = {
 
 
 def add_commands(sub) -> dict:
-    p = sub.add_parser("packs", help="optional packs: instrument analysis, streamed tracks")
+    p = sub.add_parser("packs", help="optional packs: genre recognition, instrument analysis, streamed tracks")
     p.add_argument("action", nargs="?", choices=["install"], help="install a pack")
     p.add_argument("name", nargs="?", choices=sorted(PACKS))
     p.add_argument("--json", action="store_true", help="the list as JSON")
@@ -209,9 +224,8 @@ def _name(requirement: str) -> str:
     return re.split(r"[\[=<>!~; ]", requirement, maxsplit=1)[0].lower().replace("_", "-").replace(".", "-")
 
 
-def install(name: str, build: str | None = None):
-    p = pack(name, build)
-    print(f"Installing {p.title} ({p.size}) …", flush=True)
+def _pip(name: str, p: Pack):
+    """The pack's packages, into the Python packs go into."""
     python = target_python()
     # what's already here stays as it is (the show's results depend on numpy and scipy), but the pack's own
     # packages: an installed torch 2.14.1+cpu would keep out the graphics card's 2.14.1+cu130
@@ -243,10 +257,23 @@ def install(name: str, build: str | None = None):
         raise SystemExit(f"Could not install {p.title} (pip exited with {e.returncode})") from None
     finally:
         Path(constraints).unlink(missing_ok=True)
+
+
+def install(name: str, build: str | None = None):
+    p = pack(name, build)
+    print(f"Installing {p.title} ({p.size}) …", flush=True)
+    if name != "genre" or not all(importlib.util.find_spec(m) for m in p.modules):
+        _pip(name, p)
     if p.after == "instrument-models":
-        print("Downloading the instrument models (~21 MB) …", flush=True)
+        print("Downloading the models that recognise genres and instruments (~21 MB) …", flush=True)
         from amadeus.audio import instruments
 
-        instruments.download()
+        try:
+            instruments.download()
+        except OSError as e:  # (URLError: no internet, the server down, its certificate refused)
+            raise SystemExit(
+                f"Could not download the models: {e}. Check the internet connection and press Install again: "
+                "what is already installed stays."
+            ) from None
         print(p.note, flush=True)
     print(f"Installed {p.title}. It takes effect at the next show.", flush=True)

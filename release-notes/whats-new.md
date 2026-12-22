@@ -22,6 +22,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The pairing code is remembered: Amadeus Link keeps its code until you press *New Code*, and *Start with a DJ Laptop…* fills in the last DJ laptop and its code.
 - With a DJ laptop, a deck whose track is still on its way is lit on its tempo meanwhile, and one bad moment on the connection no longer leaves the show waiting for the DJ laptop.
 - **Windows:** the screen stays on while a show runs.
+- When Amadeus can't tell a track's genre, it says *Genre unknown* and plays the everyday show, instead of guessing from the tempo (hardstyle came out as psytrance or cinematic, pop as house).
+- **Genre recognition** is a small download of its own (about 20 MB): it hears what kind of music plays, so every genre gets its own show. The Show page offers it while it isn't installed, and the optional packs now come first in Settings › General.
+- **Windows:** installing *Instrument analysis* no longer fails at its last step on some computers, with a certificate error. An install that fails now says why.
+- **Send Feedback** adds the log's last errors to a problem report. You can see them before you send it, and leave them out.
 
 ### Español
 
@@ -34,6 +38,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El código de emparejamiento se recuerda: Amadeus Link conserva su código hasta que presionas *New Code*, y al iniciar con la laptop de un DJ ya aparecen la última laptop y su código.
 - Con la laptop de un DJ, un deck cuyo track todavía está en camino se ilumina mientras tanto con su tempo, y un mal momento en la conexión ya no deja el show esperando a la laptop del DJ.
 - **Windows:** la pantalla se queda encendida mientras corre un show.
+- Cuando Amadeus no puede saber el género de una pista, dice *Género desconocido* y toca el show de siempre, en lugar de adivinar por el tempo (el hardstyle salía como psytrance o cinematic, el pop como house).
+- **Genre recognition** es ahora una descarga pequeña aparte (unos 20 MB): escucha qué tipo de música suena, para que cada género tenga su propio show. La página del show la ofrece mientras no está instalada, y los paquetes opcionales ahora aparecen primero en Configuración › General.
+- **Windows:** la instalación de *Instrument analysis* ya no falla en el último paso en algunas computadoras, con un error de certificado. Si una instalación falla, ahora dice por qué.
+- **Enviar comentarios** agrega los últimos errores del registro al reporte de un problema. Puedes verlos antes de enviarlo, y quitarlos.
 
 ## 1.12.1
 

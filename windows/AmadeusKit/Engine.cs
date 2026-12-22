@@ -56,6 +56,10 @@ public sealed class EngineProcess : Observable
         _ui = new UIThread(context ?? SynchronizationContext.Current);
     }
 
+    /// Why it failed: the last error it printed (not our own "engine exited" line, which says nothing).
+    public string Failure =>
+        _log.LastOrDefault(l => l.IsError && !l.Text.StartsWith("engine exited", StringComparison.Ordinal) && l.Text.Trim().Length > 0)?.Text ?? LastLine;
+
     /// The engine's process id while it runs (for the power meter).
     public int? Pid
     {

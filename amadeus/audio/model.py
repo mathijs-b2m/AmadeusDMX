@@ -72,7 +72,7 @@ class Analysis:
     # from the separated synth/melody instrument (Demucs "other"), if available: (times, strengths, pitch 0..1)
     synth_notes: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
     # what kind of music it is (amadeus/audio/genre.py): one word, where that came from, and the facts
-    genre: str = ""
+    genre: str = ""  # "": unknown (genre_source "unknown": nothing but its tempo to go by)
     genre_source: str = ""
     genre_facts: dict = field(default_factory=dict)
     style: str = ""  # the genre whose house style the plan follows (a live set's genre can differ from `genre`)

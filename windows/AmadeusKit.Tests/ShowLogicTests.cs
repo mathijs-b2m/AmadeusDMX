@@ -370,6 +370,8 @@ public class ShowLogicTests
     public void GenreChips()
     {
         Assert.Equal("TECHNO", Genre.Chip("techno", ""));
+        Assert.True(Genre.Unknown("", "unknown"));
+        Assert.False(Genre.Unknown("", ""));  // (not analysed yet)
         Assert.Equal("POP → HOUSE", Genre.Chip("pop", "house"));
         Assert.Equal("POP", Genre.Chip("pop", "pop"));
         Assert.Equal("Genre: pop. From the file's genre tag. Lit in the set's house style, so the set looks like one show.", Genre.ChipHelp("pop", "tag", "house"));

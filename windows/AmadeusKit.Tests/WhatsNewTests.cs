@@ -117,6 +117,21 @@ public class WhatsNewTests
             Assert.Null(Feedback.Mailto(s, b));
     }
 
+    [Fact]
+    public void FeedbackBringsTheLogsErrors()
+    {
+        var d = Feedback.LogDetails([
+            new("show", [("20:00:00 ✓ song.mp3: 12 phrases", false)]),
+            new("packs", [("21:34:29 Downloading the instrument models", false), (@"21:34:30   File ""C:\Users\Ann\x.py"", line 9", true),
+                          ("21:34:30 URLError: CERTIFICATE_VERIFY_FAILED sk-proj-abcdef123456", true)])], @"C:\Users\ann");
+        Assert.Equal(["Log (packs):\n21:34:30   File \"~\\x.py\", line 9\n21:34:30 URLError: CERTIFICATE_VERIFY_FAILED sk-…"], d);
+        // a long log: the newest errors, never more than the relay takes
+        var many = Feedback.LogDetails([new("show", [.. Enumerable.Range(0, 500).Select(i => ($"⚠ problem number {i} " + new string('é', 90), true))])]);
+        Assert.Equal(4, many.Count);
+        Assert.All(many, m => Assert.True(m.Length <= 400));
+        Assert.Contains("number 499", many[^1]);
+    }
+
     sealed class Stub(int status, string body) : HttpMessageHandler
     {
         public string? Sent;

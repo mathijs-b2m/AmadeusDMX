@@ -58,7 +58,7 @@ public sealed class GeneralSettings(AppModel model)
     {
         _engine.Bind(model, nameof(AppModel.Workspace), c => c.Content = EngineSection());
         var mode = UI.Live(model, ModeSection, nameof(AppModel.Mode));
-        return Form.Page(680, _engine, new UpdatesSection(model).Build(), new PacksSection(model).Build(),
+        return Form.Page(680, _engine, new PacksSection(model).Build(), new UpdatesSection(model).Build(),
             new FlashLimitSection(model).Build(), mode, LanguageSection());
     }
 
@@ -171,62 +171,47 @@ public sealed class UpdatesSection(AppModel model)
 /// The optional packs (amadeus/cli/packs.py): what each adds, and installing it.
 public sealed class PacksSection(AppModel model)
 {
-    IReadOnlyList<PackInfo> _packs = [];
-    string? _installing, _failed;
     readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
 
     public FrameworkElement Build()
     {
-        Show();
-        return _host.Bind(model, nameof(AppModel.Workspace), c => { _ = Load(); });
-    }
-
-    async Task Load()
-    {
-        _packs = model.Workspace is { } ws ? await ws.Packs() : [];
-        Show();
+        _host.Bind(model, nameof(AppModel.Workspace), c => { _ = model.RefreshPacks(); });
+        return _host.Bind(model, [nameof(AppModel.Packs), nameof(AppModel.PackInstalling), nameof(AppModel.PackFailed)], _ => Show());
     }
 
     void Show()
     {
-        var rows = _packs.Select(pack =>
+        var rows = new List<UIElement?>();
+        if (model.MissingGenrePack is not null)
+            rows.Add(Form.Note("exclamationmark.triangle", L("Genre recognition isn't installed: Amadeus can't tell what kind of music plays. Install it below, or Instrument analysis, which includes it."), Tint.Orange));
+        rows.AddRange((model.Packs ?? []).Select(pack =>
         {
             UIElement action;
             if (pack.Installed) action = UI.Label("checkmark.circle.fill", L("Installed")).Foreground(Tint.Green);
-            else if (_installing == pack.Name) action = UI.Spinner();
-            else action = UI.Button(L("Install ({0})", pack.Size), () => Confirm(pack)).Disabled(_installing is not null);
+            else if (model.PackInstalling == pack.Name) action = UI.Spinner();
+            else action = UI.Button(L("Install ({0})", pack.Size), () => _ = Ask(_host.XamlRoot, model, pack)).Disabled(model.PackInstalling is not null);
+            var title = UI.HStack(8, UI.Text(pack.Title),
+                pack.Name == "genre" && !pack.Installed ? UI.Text(L("Recommended"), Font.Caption).Bold().Foreground(Tint.Orange) : null);
             return (UIElement)UI.VStack(6,
-                Form.Row(pack.Title, action),
+                Form.Row(title, action),
                 UI.Text(pack.About, Font.Callout).Secondary().Wrap(),
-                _installing == pack.Name
+                model.PackInstalling == pack.Name
                     ? UI.Text("", Font.MonoCaption).Secondary().Bind(model.PackInstall, nameof(EngineProcess.LastLine), t => t.Text = model.PackInstall.LastLine)
                     : null,
-                _failed == pack.Name
-                    ? UI.Text(L("Not installed: {0}", model.PackInstall.Log.LastOrDefault(l => l.IsError)?.Text ?? model.PackInstall.LastLine), Font.Callout)
-                        .Foreground(Tint.Red).Wrap()
+                model.PackFailed == pack.Name
+                    ? UI.Text(L("Not installed: {0}", model.PackInstall.Failure), Font.Callout).Foreground(Tint.Red).Wrap()
                     : null);
-        }).ToList();
+        }));
         _host.Content = Form.Section(L("Optional packs"), rows,
             L("Downloaded from the internet when you install them, then they work offline. They take effect at the next show."));
     }
 
-    async void Confirm(PackInfo pack)
+    /// "Install …?", with what the pack's note says (its license), then the install.
+    public static async Task Ask(XamlRoot? root, AppModel model, PackInfo pack)
     {
-        if (await Dialogs.Confirm(_host.XamlRoot, L("Install {0}?", pack.Title), pack.Note.Length == 0 ? pack.About : pack.Note,
+        if (await Dialogs.Confirm(root, L("Install {0}?", pack.Title), pack.Note.Length == 0 ? pack.About : pack.Note,
                                   L("Install ({0})", pack.Size)))
-            Install(pack.Name);
-    }
-
-    async void Install(string name)
-    {
-        _installing = name;
-        _failed = null;
-        Show();
-        var ok = await model.InstallPack(name);  // `amadeus packs install NAME`: its stdin stays open while it runs
-        _packs = model.Workspace is { } ws ? await ws.Packs() : [];
-        _installing = null;
-        if (!ok) _failed = name;
-        Show();
+            await model.InstallPack(pack.Name);  // `amadeus packs install NAME`: its stdin stays open while it runs
     }
 }
 
