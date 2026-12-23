@@ -215,3 +215,49 @@ def test_a_track_the_rules_stood_in_for_is_planned_again_later(monkeypatch):
     now[0] += aikey.RETRY_S
     shows.get(__file__)
     assert submitted == [(shows._build, __file__, False)]
+
+
+def test_without_a_key_the_rules_light_the_track_and_nothing_fails(monkeypatch, tmp_path):
+    """OpenAI chosen on a computer without a key: every track failed ("Missing credentials"), its AI icon at work
+    for ever. Now the rules decide, the apps say why, and the track counts as prepared."""
+    monkeypatch.delenv("OPENAI_API_KEY")
+    d = OpenAIDirector(tmp_path / "cache.json")  # (no error)
+    with pytest.raises(KeyRefused):
+        d._ask("phrase 1")
+    assert aikey.problem() == aikey.NO_KEY and not aikey.may_ask()
+    st = build(monkeypatch, "rules")
+    assert st["lights"] == "rules" and st["ai"] == "n/a"
+    assert __file__ not in build.last.stood_in and __file__ not in build.last.failed  # not planned again and again
+    build.last.set_director("rules")  # another model chosen: no warning any more
+    assert aikey.problem() is None
+
+
+def test_a_key_entered_later_is_asked(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    aikey.note_missing()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert aikey.may_ask()
+
+
+def test_a_step_that_crashes_does_not_stay_at_work(monkeypatch):
+    from amadeus import pipeline
+    from amadeus.rig.loader import load_rig
+    from amadeus.show import tracks
+
+    def crash(*args, **kw):
+        raise RuntimeError("no such thing")
+
+    monkeypatch.setattr(pipeline, "get_plan", crash)
+    shows = tracks.TrackShows(load_rig("tests/sets/small.json"), "openai", Path("."))
+    shows.shows[__file__] = (SimpleNamespace(genre="techno", style=""), [], None, "rules")
+    shows._build(__file__, first=False)
+    st = shows.progress(__file__)
+    assert st["ai"] == "failed" and st["lights"] == "rules"
+
+
+def test_a_copys_id_is_not_part_of_its_title():
+    from amadeus.show.feed import shown, track_title
+
+    assert shown("Brennan Heart - Adagio For Strings [streamed-4a00d7334fb5]") == "Brennan Heart - Adagio For Strings"
+    assert track_title("/c/A - T [spotify-6SStk4CHslASlHdTXXURKt].m4a", 1) == "Deck 1: A - T.m4a"
+    assert shown("Song [Extended Mix]") == "Song [Extended Mix]" and shown("Song [remix-2020]") == "Song [remix-2020]"

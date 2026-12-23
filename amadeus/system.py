@@ -6,6 +6,7 @@ Everything else in the engine is the same on every system. Windows parts use cty
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -76,13 +77,47 @@ def replace(tmp: Path, dest: Path, tries: int = 20):
             time.sleep(0.025)
 
 
+NAME_MAX = 255  # a file name's bytes on macOS (APFS), Linux and Windows
+PATH_MAX = 259 if WINDOWS else 0  # a whole path's characters (Windows, unless long paths are switched on); 0: no limit
+
+
+def fit(folder: Path, stem: str, tail: str, name_room: int = 0, path_room: int = 0) -> Path:
+    """`folder / (stem + tail)`, the stem cut when the disk wouldn't take that: a long title (a classical recording
+    naming every performer), above all on Windows, where the whole path has to fit in 259 characters. A cut stem ends
+    in a hash of the whole, so it stays its own; one that fits is left as it is (what was cached stays found).
+    `name_room`: bytes to leave for a longer tail next to it. `path_room`: characters to leave after the path (the
+    files in a folder, a download's own endings)."""
+    folder = Path(folder)
+    before = len(os.path.abspath(folder)) + 1
+
+    def fits(s: str) -> bool:
+        name = s + tail
+        if len(name.encode()) + name_room > NAME_MAX:
+            return False
+        return not PATH_MAX or before + len(name.encode("utf-16-le", "surrogatepass")) // 2 + path_room <= PATH_MAX
+
+    if fits(stem):
+        return folder / f"{stem}{tail}"
+    tag = "~" + hashlib.sha1(stem.encode()).hexdigest()[:8]
+    keep = stem
+    while keep and not fits(keep + tag):
+        keep = keep[:-1]
+    return folder / f"{keep}{tag}{tail}"
+
+
+def _temporary(path: Path) -> Path:
+    """A name to write `path` under first, this thread's own: short, however long the file's own name is."""
+    short = hashlib.sha1(path.name.encode()).hexdigest()[:8]
+    return path.with_name(f".{short}.{os.getpid()}.{threading.get_ident()}.tmp")
+
+
 def save_npz(path: Path, compressed: bool = True, **arrays):
     """np.savez(_compressed) as one step: written under a name of its own, then put in place, so another
     process (a second engine, a test worker) never reads a half-written cache file."""
     import numpy as np
 
     path = Path(path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp = _temporary(path)
     try:
         with open(tmp, "wb") as f:
             (np.savez_compressed if compressed else np.savez)(f, **arrays)
@@ -94,7 +129,7 @@ def save_npz(path: Path, compressed: bool = True, **arrays):
 def write_text(path: Path, text: str):
     """Path.write_text (UTF-8) as one step, like save_npz."""
     path = Path(path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp = _temporary(path)
     try:
         tmp.write_text(text, encoding="utf-8")
         replace(tmp, path)

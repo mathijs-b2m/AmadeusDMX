@@ -358,8 +358,8 @@ async def run(
                     decks.append(
                         {
                             "deck": deck.deck,
-                            "track": Path(deck.file).stem
-                            if deck.file and not deck.stream
+                            "track": feedlib.shown(Path(deck.file).stem)
+                            if deck.file and not deck.stream and not (deck.artist and feedlib.COPY_ID.search(deck.file))
                             else f"{deck.artist} – {deck.title}".strip(" –"),
                             "vol": round(deck.vol, 2),
                             "play": deck.play,

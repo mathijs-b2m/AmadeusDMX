@@ -11,7 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import paths, system
 from amadeus.audio import afro, cumbia, disco, dubstep, families, hardcore, hardstyle
 from amadeus.audio import styles as stylelib
 
@@ -24,7 +24,7 @@ VERSION = 7
 def _cached(path: Path) -> Path:
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime}|{VERSION}".encode()).hexdigest()[:12]
-    return CACHE / f"{path.stem}.{key}.json"
+    return system.fit(CACHE, path.stem, f".{key}.json")
 
 
 def facts(path: str | Path) -> dict:

@@ -45,7 +45,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import paths, system
 from amadeus.show.sources import streamed
 from amadeus.show.vdj import Deck
 
@@ -467,7 +467,7 @@ class RemoteListener:
                 name = Path(remote.replace("\\", "/")).name
                 folder = self.cache / head["sha256"][:16]
                 folder.mkdir(parents=True, exist_ok=True)
-                path = folder / name
+                path = system.fit(folder, Path(name).stem, Path(name).suffix, path_room=5)  # (.part)
                 if not (path.exists() and path.stat().st_size == head["size"]):
                     h = hashlib.sha256(rest)
                     tmp = path.with_suffix(path.suffix + ".part")

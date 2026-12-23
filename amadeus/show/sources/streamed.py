@@ -41,6 +41,8 @@ from amadeus import paths, system
 from amadeus.show.sources.resolve import words
 
 FOLDER = paths.CACHE / "streamed"
+NAME_CHARS = 100  # of "artist - title" in a copy's file name
+ARTIST_CHARS = 40  # of which at least this many are the artist's
 LENGTH_MATCH_S = 1.0  # the copy's length vs the stream's: further off is another version (edit, intro, …)
 GUESS_SLACK_S = 1.0  # more for a guess: its length comes from the deck's clock, to the second
 EXACT_S = 0.1  # this close: the same master (most are within 30 ms); between the two, try one more candidate
@@ -387,15 +389,22 @@ class Fetcher:
         threading.Thread(target=self._work, daemon=True, name="fetch").start()
 
     def _stem(self, s: Stream) -> str:
-        safe = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "_", s.name)[:150]
-        return f"{safe} [{s.service}-{s.id}]"
+        """The copy's file name, without its ending. Short: Windows takes 259 characters for a whole path, and the
+        track's other files repeat this name. The id at its end is what the copy is found by."""
+        name = s.name
+        if len(name) > NAME_CHARS and s.artist and s.title:  # (a recording naming all its performers): some of both
+            title = s.title[: NAME_CHARS - ARTIST_CHARS]
+            name = f"{s.artist[: NAME_CHARS - 3 - len(title)].rstrip(' ,&')} - {title}"
+        safe = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "_", name[:NAME_CHARS])
+        return system.fit(self.folder, safe, f" [{s.service}-{s.id}]", name_room=30, path_room=30).name
 
     def cached(self, s: Stream) -> str:
         """The copy's path. A guess's copy linked under s's name is given by its own path: the one the deck's
         show was prepared from (another path, and the decode, the analysis and the plans would all start over)."""
         if self.folder.is_dir():
-            for f in self.folder.glob(glob.escape(self._stem(s)) + ".*"):
-                if f.suffix not in {".json", ".part", ".ytdl"} and f.stem == self._stem(s):
+            mine = f"[{s.service}-{s.id}]"  # (the name before it was longer once)
+            for f in self.folder.glob(f"*{glob.escape(mine)}.*"):
+                if f.suffix not in {".json", ".part", ".ytdl"} and f.stem.endswith(mine):
                     try:
                         of = json.loads(f.with_suffix(".json").read_text(encoding="utf-8")).get("copy_of")
                     except (OSError, ValueError):

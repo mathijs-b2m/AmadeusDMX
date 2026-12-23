@@ -204,7 +204,7 @@ def load_or_detect(path: str | Path, cache_dir: Path = paths.CACHE) -> Hits:
     path = Path(path)
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime}|{VERSION}".encode()).hexdigest()[:12]
-    cached = Path(cache_dir) / f"{path.stem}.{key}.hits.npz"
+    cached = system.fit(cache_dir, path.stem, f".{key}.hits.npz")
     if cached.exists():
         z = np.load(cached)
         return Hits(z["t"], z["strength"], z["decay"], z["voice"], z["impact"], z["pitch"], z["low"], float(z["fps"]))

@@ -17,6 +17,11 @@ NO_CREDIT = (
     "or enter another key in Settings › Director."
 )
 
+NO_KEY = (
+    "This set's decision model is OpenAI, but there is no API key on this computer: the rule-based director lights "
+    "the tracks. Enter a key, or choose the rule-based director, in Settings › Director."
+)
+
 RETRY_S = 120.0  # a refused key is asked again this much later: credit added, or the key fixed at OpenAI
 CREDIT_WORDS = ("quota", "credit", "billing")
 
@@ -51,6 +56,26 @@ def note(e: BaseException) -> bool:
     return found is not None
 
 
+def missing() -> bool:
+    """Is there no key at all? (An empty one is none.)"""
+    return not os.environ.get("OPENAI_API_KEY", "").strip()
+
+
+def note_missing():
+    """OpenAI is chosen, without a key: the apps say so (once in the log), and the rules light the tracks."""
+    global _problem
+    if _problem != NO_KEY:
+        _problem = NO_KEY
+        print(f"  ⚠ {NO_KEY}", flush=True)
+
+
+def not_needed():
+    """Another decision model was chosen: no key isn't a problem any more."""
+    global _problem
+    if _problem == NO_KEY:
+        _problem = None
+
+
 def answered():
     """OpenAI answered: the key works (again), the warning goes."""
     global _problem
@@ -60,8 +85,11 @@ def answered():
 
 
 def may_ask() -> bool:
-    """Ask OpenAI? Not while a refusal is fresh (not once more for every phrase); after RETRY_S once more."""
-    return _problem is None or time.monotonic() - _refused_at >= RETRY_S
+    """Ask OpenAI? Not without a key, nor while a refusal is fresh (not once more for every phrase); after RETRY_S
+    once more."""
+    if missing():
+        return False
+    return _problem in (None, NO_KEY) or time.monotonic() - _refused_at >= RETRY_S
 
 
 def problem() -> str | None:

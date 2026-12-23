@@ -125,7 +125,7 @@ A style is a **lean, not a rule**: the genre sets the colours, and the music of 
 
 The song's arc and the drop rules have the last word. A style describes looks, not fixtures, so it works on any rig. Tracks without a genre are directed as before.
 
-**The set's genre (live).** A genre guessed from the audio alone is noisy: one such track must not flip the style for one song. In a live set, a guessed track is lit in the set's style, and the app shows it as `POP → HOUSE`; a new genre takes over after **two tracks in a row**. A track whose genre is known (your choice, the Decisions API from its artist and title, its tag) keeps its own style: a Coldplay song in a techno set is still pop. A cinematic track plays its own program and leaves the set's genre alone. For a single track, `--style GENRE` lights it in another genre's style.
+**The set's genre (live).** A genre guessed from the audio alone is noisy: one such track must not flip the style for one song. In a live set, a guessed track is lit in the set's style, and the app shows it as `POP → HOUSE`; a new genre takes over after **two tracks in a row**. A track whose genre is known (your choice, the Decisions API from its artist and title, its tag, or a sound the *Genre recognition* pack hears clearly) keeps its own style: a Coldplay song in a techno set is still pop. Only close neighbours by sound (house, techno, trance, psytrance, EDM) are lit as one set. A cinematic track plays its own program and leaves the set's genre alone. For a single track, `--style GENRE` lights it in another genre's style.
 
 ### Themes from the title
 

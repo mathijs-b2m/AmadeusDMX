@@ -100,6 +100,51 @@ public class DjayOscTests
         public string Note => "the window's note";
     }
 
+    sealed class TitlesWindow : IDjayWindow<string>
+    {
+        readonly Dictionary<string, string> _says = new()
+        {
+            ["Title, Deck 1"] = "Adagio For Strings", ["Artist, Deck 1"] = "Brennan Heart", ["Duration, Deck 1"] = "03:05",
+            ["Title, Deck 2"] = "", ["Artist, Deck 2"] = "",
+        };
+        public void Attach() { }
+        public Dictionary<string, List<string>> Scan() => _says.Keys.ToDictionary(k => k, k => new List<string> { k });
+        public string? Read(string control) => _says.GetValueOrDefault(control);
+        public string Note => "";
+    }
+
+    /// Loaded before Link started and not played yet: djay sends 0:00, as for an empty deck; the window says which.
+    [Fact]
+    public async Task ALoadedDeckAtZeroIsNamedByTheWindow()
+    {
+        using var w = new TempWorkspace();
+        int port;
+        using (var free = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+        {
+            free.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            port = ((IPEndPoint)free.LocalEndPoint!).Port;
+        }
+        var reader = new DjayReader<string>(new TitlesWindow(), Path.Combine(w.Root, "none.db"), new Resolver([Path.Combine(w.Root, "Music")]), new DjayOsc(port));
+        try
+        {
+            using var djay = new UdpClient();
+            IReadOnlyList<DeckReading> decks = [];
+            for (var i = 0; i < 200 && !(decks.Count > 0 && decks[0].Stream is not null); i++)
+            {
+                foreach (var n in new[] { 1, 2 })
+                    await djay.SendAsync(Message($"/djay/turntable{n}/playback/time", 0.0), new IPEndPoint(IPAddress.Loopback, port));
+                await Task.Delay(50);
+                decks = reader.Decks(Clock.Monotonic());
+            }
+            var d = Assert.Single(decks);  // deck 2 is empty: not listed, no note about it
+            Assert.Equal((1, "Adagio For Strings", false, 0.0), (d.Deck, d.Title, d.Play, d.Pos));
+            Assert.Equal(StreamedTrack.Guessed("Adagio For Strings", "Brennan Heart", 185).Id, d.Stream?.Id);
+            Assert.Equal("", reader.Note);
+            Assert.DoesNotContain("2:", reader.Summary(Clock.Monotonic()));
+        }
+        finally { reader.Stop(); }
+    }
+
     [Fact]
     public async Task TheReaderFollowsWhatDjaySends()
     {

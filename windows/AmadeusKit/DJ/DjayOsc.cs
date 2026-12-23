@@ -68,8 +68,10 @@ public sealed class OscDeck
 
     public double Speed => Bpm > 1 && SongBpm > 1 ? Bpm / SongBpm : 1;
 
-    /// A track is on it, but we began listening after djay named it.
-    public bool Unnamed => Title is null && Loaded != false && (Clock.Last ?? 0) > 0;
+    /// djay hasn't named a track on it since we listen, nor said that it is empty: it may have one.
+    public bool Nameless => Title is null && Loaded != false;
+    /// A track is surely on it (it isn't at 0:00, as an empty deck is), but we began listening after djay named it.
+    public bool Unnamed => Nameless && (Clock.Last ?? 0) > 0;
 
     /// Playing: djay says so (or hasn't said) and its time moves (or it just started).
     public bool Play(double t)
@@ -205,11 +207,11 @@ public sealed class DjayOsc
         }
     }
 
-    /// The decks with a track whose title djay hasn't sent since we listen (`Unnamed`), or has.
+    /// The decks djay hasn't said are empty: with a title, or without (surely a track: `Unnamed`; at 0:00: maybe).
     public IReadOnlyList<(int Deck, string? Title, string Artist, double Length, bool Unnamed)> Tracks()
     {
         lock (_lock)
-            return [.. _decks.Where(d => d.Value.Loaded != false && (d.Value.Title is not null || d.Value.Unnamed)).OrderBy(d => d.Key)
+            return [.. _decks.Where(d => d.Value.Loaded != false).OrderBy(d => d.Key)
                              .Select(d => (d.Key, d.Value.Title, d.Value.Artist ?? "", d.Value.Duration, d.Value.Unnamed))];
     }
 

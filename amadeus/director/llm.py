@@ -63,7 +63,9 @@ class OpenAIDirector:
     ):
         from openai import OpenAI  # imported lazily so the rules mode works without a key
 
-        self.client = OpenAI()
+        self.client = None if aikey.missing() else OpenAI()  # (without a key OpenAI() raises)
+        if self.client is None:
+            aikey.note_missing()  # the rules decide every phrase (KeyRefused)
         self.model = model
         self.cache_file = cache_file
         self.cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}

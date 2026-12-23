@@ -33,7 +33,7 @@ def rig_id(rig: dict) -> str:
 def path_for(track: str | Path, rig: dict) -> Path:
     stem = Path(track).name.split(".decoded")[0].removesuffix(".wav")
     stem = re.sub(r"\.[0-9a-f]{8}$", "", stem)  # (a decoded copy's name carries its source's hash)
-    return DIR / f"{stem}.{rig_id(rig)}.timecode.json"
+    return system.fit(DIR, stem, f".{rig_id(rig)}.timecode.json", name_room=5, path_room=5)  # (.dmx.npz)
 
 
 def load(path: Path, key: str | None = None) -> dict | None:

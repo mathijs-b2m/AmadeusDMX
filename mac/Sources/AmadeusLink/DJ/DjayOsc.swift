@@ -73,8 +73,10 @@ struct OscDeck {
 
     var speed: Double { bpm > 1 && songBpm > 1 ? bpm / songBpm : 1 }
 
-    /// A track is on it, but we began listening after djay named it.
-    var unnamed: Bool { title == nil && loaded != false && (clock.last ?? 0) > 0 }
+    /// djay hasn't named a track on it since we listen, nor said that it is empty: it may have one.
+    var nameless: Bool { title == nil && loaded != false }
+    /// A track is surely on it (it isn't at 0:00, as an empty deck is), but we began listening after djay named it.
+    var unnamed: Bool { nameless && (clock.last ?? 0) > 0 }
 
     /// Playing: djay says so (or hasn't said) and its time moves (or it just started).
     func play(_ t: Double) -> Bool {

@@ -17,7 +17,8 @@ From strong to weak:
    by its sound too (amadeus/audio/hardcore.py), song or not. Then hardstyle, by its sound as well
    (amadeus/audio/hardstyle.py): the distorted kick, at psytrance's tempo. Then dubstep, by its growl
    (amadeus/audio/dubstep.py): its tempo is anything from 110 to 150 and its drops groove too loosely. None of
-   these sounds is a guess, so the track keeps its own style in a set (source "sound"). Then its form
+   these sounds is a guess, nor what the whole sound clearly reads as (amadeus/audio/styles.py), so the track
+   keeps its own style in a set (source "sound"). Then its form
    (amadeus/audio/form.py): a song, with a voice singing through its loud parts, is rock when guitars lead it,
    hip-hop when it is slow and they don't,
    else pop; never a beat-less genre, however loose its groove. Otherwise how much of the track grooves (the
@@ -112,6 +113,7 @@ DISCO, DISCO_LEAD = 0.35, 0.5  # a track that sounds like disco this much on ave
 # leading ≤ 0.18, afrobeat-funk 0.44 leading 0.14)
 CLEARLY_DISCO, CLEARLY_DISCO_LEAD = 0.55, 0.65  # this much: a funk or house call is disco after all
 HARDSTYLE_BPM = hardstyle.BPM
+CLUB = {"house", "techno", "trance", "psytrance", "edm"}  # close neighbours: a set of them is one show
 HARD_CLUB = ("edm", "techno", "trance", "psytrance")  # what a hardstyle track gets called by a tag or the model
 DUB_CLUB = ("edm", "house", "techno", "dnb", "hiphop", "pop")  # and a dubstep track (Bangarang: house, Kill
 # Everybody: edm, Make It Bun Dem: hip-hop or pop for its toasting)
@@ -437,7 +439,11 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
         return GenreCall(from_audio(f), "sound", f)
     if not can_tell(f):  # no guess from a tempo: the apps say so, and offer the instrument pack
         return GenreCall("", "unknown", f)
-    return GenreCall(from_audio(f), "audio", f)
+    genre, read = from_audio(f), reads_as(f)
+    # what the whole sound clearly reads as is heard too, and a song that reads as no club genre is surely none
+    # (Macy Gray, read as rock, was lit as techno in a techno set)
+    clear = bool(read) and (read == genre or read not in CLUB)
+    return GenreCall(genre, "sound" if clear else "audio", f)
 
 
 def _kind_of(genre: str, f: dict) -> str:

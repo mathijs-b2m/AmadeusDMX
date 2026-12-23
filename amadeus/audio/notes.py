@@ -245,7 +245,7 @@ def _key(path: Path, part: str) -> str:
 def load_or_transcribe(path: str | Path, part: str, audio: np.ndarray, sr: int, cache_dir: Path = paths.CACHE) -> Notes:
     """A part's notes, cached per track and part ("other", "bass", "vocals", "mix")."""
     path = Path(path)
-    f = Path(cache_dir) / "notes" / f"{path.stem}.{part}.{_key(path, part)}.npz"
+    f = system.fit(Path(cache_dir) / "notes", path.stem, f".{part}.{_key(path, part)}.npz")
     if f.exists():
         z = np.load(f)
         return Notes(z["t"], z["dur"], z["pitch"], z["vel"])

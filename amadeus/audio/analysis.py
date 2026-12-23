@@ -54,8 +54,9 @@ def cache_paths(path: Path, cache_dir: Path, tempo: str | None = None):
     key = hashlib.sha1(
         f"{path.resolve()}|{st.st_size}|{st.st_mtime}|{ANALYSIS_VERSION}|{tempo or ''}".encode()
     ).hexdigest()[:12]
-    base = cache_dir / f"{path.stem}.{key}"
-    return Path(f"{base}.analysis.npz"), Path(f"{base}.analysis.json")
+    tail = f".{key}.analysis"
+    base = system.fit(cache_dir, path.stem, tail, name_room=5, path_room=5)
+    return Path(f"{base}.npz"), Path(f"{base}.json")
 
 
 FFMPEG_PLACES = ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")  # Homebrew (Apple Silicon, Intel)
@@ -89,7 +90,7 @@ def readable_audio(path: str | Path, cache_dir: str | Path = paths.CACHE) -> Pat
         pass
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:8]
-    out = Path(cache_dir) / f"{path.stem}.{key}.decoded.wav"
+    out = system.fit(cache_dir, path.stem, f".{key}.decoded.wav", path_room=10)  # (winmf's .noedit copy)
     if out.exists() and out.stat().st_size > 44:  # more than a WAV header: a decode that went wrong isn't kept
         return out
     out.unlink(missing_ok=True)

@@ -98,7 +98,7 @@ def kick_envelope(path: str | Path) -> tuple[np.ndarray, float]:
 def _cached_envelope(path: Path, cache_dir: Path) -> tuple[np.ndarray, float]:
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime}|{VERSION}".encode()).hexdigest()[:12]
-    f = Path(cache_dir) / f"{path.stem}.{key}.kick.npz"
+    f = system.fit(cache_dir, path.stem, f".{key}.kick.npz")
     if f.exists():
         z = np.load(f)
         return z["db"], float(z["fps"])
