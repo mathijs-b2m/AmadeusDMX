@@ -124,8 +124,8 @@ try yours at home before a gig. Each one step by step, with what to check when i
 3. In Mixxx: **Preferences › Controllers › Amadeus DMX**, load the mapping **Amadeus DMX**, tick **Enabled**.
 
 **djay Pro 6** (with a Pro subscription)
-1. In djay: the menu at the top left › **Advanced** › under OSC, click **Start Sending** (leave the target as
-   it is: this computer, port 10000).
+1. In djay: the menu at the top left › **Advanced** › under OSC, switch it on, and start it if
+   its status says it's stopped (leave the target as it is: this computer, port 10000).
 2. **Start › Start Live Show (djay Pro)**.
 
 **DJ on another laptop?** Install **Amadeus Link** on the DJ laptop (Windows or Mac). It shows a 4-digit code

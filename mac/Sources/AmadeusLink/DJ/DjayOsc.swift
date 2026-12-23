@@ -1,7 +1,7 @@
 // djay Pro 6's OSC output on the DJ laptop: what djay itself sends about its decks, over UDP (a port of
 // amadeus/show/sources/djay_osc.py: the same messages, the same clock; change them together).
 //
-// djay Pro ▸ Settings ▸ Advanced ▸ OSC: Start Sending. Its default target is this computer, port 10000, where Link
+// djay Pro ▸ Settings ▸ Advanced ▸ OSC: Enable OSC. Its default target is this computer, port 10000, where Link
 // listens (on 127.0.0.1 only: djay runs on this laptop). About 50 times a second per deck it sends the position; the
 // track, play state, tempo and faders only when they change. No macOS permission is needed for any of it.
 import Foundation

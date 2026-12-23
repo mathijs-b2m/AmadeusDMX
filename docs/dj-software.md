@@ -25,7 +25,7 @@ the Music folder Windows knows, and `;` between folders). For Windows, see [On W
 |---|---|---|---|---|
 | **VirtualDJ** | our plugin (`vdj/`), UDP | exact, from VirtualDJ | the plugin as master effect | verified, live on a real rig |
 | **Mixxx** | its official controller scripting, over a virtual MIDI port | p95 10 ms from Mixxx's playhead, 51 readings/s | the "Amadeus DMX" controller mapping (copied for you), `python-rtmidi` | verified, Mixxx 2.5.6 (macOS) |
-| **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link when run from source | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: Start Sending in djay (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` (GPL: from source only, not in the app) | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
+| **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link when run from source | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: switched on in djay's Advanced settings (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` (GPL: from source only, not in the app) | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
 | **Serato DJ Pro** | the protocol of its Serato Remote app (OSC over TCP, Bonjour) | exact, from Serato (per its protocol notes) | nothing in Serato | branch `integrations/serato`, tested against a simulated Serato only |
 | **Engine DJ / Denon** | StageLinQ (community-documented) | exact, per the protocol | a Denon player on the network | not started: needs hardware |
 | **rekordbox / Pioneer** | PRO DJ LINK (Beat Link, community-documented) | exact on CDJ-3000, beat-precise on older players | Pioneer players on the network | not started: needs hardware |
@@ -55,8 +55,9 @@ a track's title or file, so the track is found in Mixxx's own library (read only
 
 djay Pro 6 (a Pro feature, macOS and Windows) sends its decks itself as OSC over UDP: macOS djay Pro ▸
 Settings ▸ Advanced, Windows the menu at the top left ▸ Advanced, at the bottom. Its default target is this
-computer, port 10000, which is where Amadeus DMX listens: **Start Sending** is all it takes (it starts again by
-itself with djay). For djay on another computer, type this computer's address as the target.
+computer, port 10000, which is where Amadeus DMX listens: switching it on is all it takes. On macOS that is
+the switch **Enable OSC**; if **Status** then says *Stopped*, click **Start** (it starts again by itself with djay). For djay on another computer, type
+the address of the computer with Amadeus DMX in **IP address**.
 
 - **What it sends** (measured on 6.0.1): 50 times a second per deck the position in seconds, bar, beat and beat
   phase, and the level; on change the track (title, artist, album, exact length, tempo, key), play/pause, the

@@ -159,7 +159,7 @@ public class DjayOscTests
         var reader = new DjayReader<string>(new NoWindow(), Path.Combine(w.Root, "none.db"), new Resolver([Path.Combine(w.Root, "Music")]), new DjayOsc(port));
         try
         {
-            Assert.Contains("Start Sending", reader.Note);
+            Assert.Contains("Advanced › OSC, switch it on", reader.Note);
             using var djay = new UdpClient();
             IReadOnlyList<DeckReading> decks = [];
             for (var i = 0; i < 200 && (decks.Count == 0 || decks[0].File.Length == 0); i++)

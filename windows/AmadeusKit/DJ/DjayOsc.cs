@@ -2,7 +2,7 @@
 // mac/Sources/AmadeusLink/DJ/DjayOsc.swift and amadeus/show/sources/djay_osc.py: the same messages, the same clock;
 // change them together).
 //
-// djay: the menu at the top left ▸ Advanced, at the bottom ▸ OSC: Start Sending. Its default target is this computer,
+// djay: the menu at the top left ▸ Advanced, at the bottom ▸ OSC: switch it on. Its default target is this computer,
 // port 10000, where Link listens (on 127.0.0.1 only: djay runs on this laptop, and Windows Firewall has nothing to
 // ask). About 50 times a second per deck it sends the position; the track, play state, tempo and faders only when
 // they change.
