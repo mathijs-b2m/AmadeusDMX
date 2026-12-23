@@ -117,6 +117,37 @@ public class ReadersTests
         Assert.Equal(77, m["seq"]);
     }
 
+    /// The same numbers as tests/test_mixxx.py test_the_clocks_numbers.
+    [Fact]
+    public void MixxxClockIsSteady()
+    {
+        var head = new MixxxPlayhead();
+        var want = new Dictionary<int, double> { [0] = 10.0, [3] = 10.0612, [4] = 10.0816, [7] = 10.1328, [30] = 10.5970928, [99] = 11.979434811, [100] = 41.955, [101] = 41.9754, [120] = 42.39224, [149] = 42.977263841, [150] = 47.025, [153] = 46.94, [170] = 46.6, [199] = 46.09, [204] = 64.0783, [230] = 64.59711552, [249] = 64.978741077, [256] = 65.117632862, [270] = 65.0, [289] = 65.0, [295] = 65.0 };
+        for (var i = 0; i < 300; i++)
+        {
+            var k = i * 20 / 85 * 85;
+            var raw = i < 100 ? 10000 + k : i < 150 ? 40000 + k : i < 200 ? 50000 - k : 60000 + Math.Min(k, 5000);
+            var pos = head.At(raw / 1000.0, 5 + i * 0.02, i < 290, 1.02);
+            if (want.TryGetValue(i, out var w)) Assert.True(Near(pos, w, 1e-6), $"{i}: {pos}, not {w}");
+        }
+    }
+
+    [Fact]
+    public void MixxxSetup()
+    {
+        using var w = new TempWorkspace();
+        var place = Path.Combine(w.Root, "Local", "Mixxx");
+        Assert.Null(MixxxReader.SettingsToUse([place], windows: false));
+        Assert.Equal(place, MixxxReader.SettingsToUse([place], windows: true));  // before Mixxx ever ran
+        w.Write("mapping/Amadeus-DMX.midi.xml", "<x/>");
+        Assert.NotNull(MixxxReader.InstallMapping(Path.Combine(w.Root, "mapping"), place));
+        Assert.True(File.Exists(Path.Combine(place, "controllers", "Amadeus-DMX.midi.xml")));
+        Assert.True(MixxxHelp.NeedsPort([]) && MixxxHelp.NeedsPort(["Some keyboard"]));
+        Assert.False(MixxxHelp.NeedsPort(["Some keyboard", "Amadeus DMX 1"]));
+        Assert.False(MixxxHelp.NeedsPort(["Bus"], "Bus"));
+        Assert.Contains("“Amadeus DMX”", MixxxHelp.Port);
+    }
+
     [Fact]
     public void MixxxCrossfader()
     {

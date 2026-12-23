@@ -1,11 +1,14 @@
 """Mixxx: its official controller scripting, through a MIDI port of our own.
 
 A controller script can't open a network socket, but it can talk MIDI. We create a virtual MIDI device,
-"Amadeus DMX" (on Windows, which can't, we open the port of that name the Windows app made: winmidi.py); in
+"Amadeus DMX" (on Windows, which can't, we open a port of that name made once in loopMIDI: winmidi.py); in
 Mixxx (Preferences → Controllers) it gets the "Amadeus DMX" mapping
 (mixxx/ in this repository, copied into Mixxx's controllers folder for you), whose script sends every deck's
 position, length, sample rate, speed, tempo, volume, loop state and the crossfader 50 times a second as
 SysEx (format in mixxx/Amadeus-DMX-scripts.js).
+
+Mixxx itself moves a deck's position only 15 times a second (a step of some 70-90 ms, the same one read again in
+between): MixxxPlayhead makes a steady clock of it.
 
 A script can't read a track's title or file, so we find the track in Mixxx's own library (read only) by
 its exact length in samples and its sample rate.
@@ -38,14 +41,17 @@ SETTINGS = [  # where Mixxx keeps its settings: sandboxed (the macOS download), 
     system.local_app_data() / "Mixxx",
 ]
 NO_PORT = (
-    "No MIDI port '{port}' on this computer. Windows can't make one for a program: the Amadeus DMX app makes it "
-    "(Windows MIDI Services, in Windows 11 24H2 and later), or make a port called "
-    "'{port}' in loopMIDI (tobias-erichsen.de); then start Mixxx and the show again."
+    "No MIDI port '{port}' on this computer: Mixxx sends its decks through it, and Windows can't make one for a "
+    "program. Make it once: install loopMIDI (free, tobias-erichsen.de) and add a port called '{port}'. Then "
+    "start the show, and (re)start Mixxx."
 )
 
 
 def settings_dir() -> Path | None:
-    return next((p for p in SETTINGS if p.is_dir()), None)
+    """Mixxx's settings folder. On Windows also when Mixxx never ran yet: it uses the folder that is there (the
+    other systems have more than one place for it, so there we wait for Mixxx's own)."""
+    found = next((p for p in SETTINGS if p.is_dir()), None)
+    return found or (SETTINGS[-1] if sys.platform == "win32" else None)
 
 
 def install_mapping() -> Path | None:
@@ -54,13 +60,56 @@ def install_mapping() -> Path | None:
     if folder is None:
         return None
     dest = folder / "controllers"
-    dest.mkdir(exist_ok=True)
-    for f in MAPPING.iterdir():
-        if f.suffix in (".xml", ".js") and (
-            not (dest / f.name).exists() or (dest / f.name).read_bytes() != f.read_bytes()
-        ):
-            shutil.copy2(f, dest / f.name)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for f in MAPPING.iterdir():
+            if f.suffix in (".xml", ".js") and (
+                not (dest / f.name).exists() or (dest / f.name).read_bytes() != f.read_bytes()
+            ):
+                shutil.copy2(f, dest / f.name)
+    except OSError as e:
+        print(f"  ⚠ The Mixxx mapping can't be copied into {dest}: {e}", flush=True)
+        return None
     return dest
+
+
+class MixxxPlayhead:
+    """A steady clock from a position that moves in steps. Mixxx sets a deck's position 15 times a second at most;
+    read 50 times a second, most readings repeat an old one. Only a position that just moved says where the track
+    is; in between the clock runs on at the deck's speed, and each move corrects it a little. (Ported to Amadeus
+    Link: MixxxPlayhead in windows/AmadeusKit/DJ/Mixxx.cs and mac/Sources/AmadeusLink/DJ/Mixxx.swift.)"""
+
+    JUMP_S = 0.1  # this far off: a seek or a loop, followed at once
+    GAIN = 0.2  # how much of what it is off a move corrects (the first moves more: their average)
+    BACK_S = 0.01  # at most this much back at once: less than a frame of the show, so its time never steps back
+    HOLD_S = 0.15  # no move for this long: the record is held still (Mixxx's own steps are under 0.1 s)
+
+    def __init__(self):
+        self.t = None  # the last reading's time; None: not running
+        self.pos = self.raw = self.moved = 0.0
+        self.speed = 1.0
+        self.moves = 0  # since the start or the last jump
+        self.jumped = self.wild = False  # the last move jumped; so did the one before (scratching, reverse)
+
+    def at(self, raw: float, now: float, play: bool, speed: float) -> float:
+        """The position at `now`, `raw` being what Mixxx says."""
+        if not play:
+            self.t = None
+            return raw
+        if self.t is None:
+            self.pos, self.moved, self.moves, self.jumped, self.wild = raw, now, 0, False, False
+        else:
+            self.pos += (now - self.t) * self.speed
+            if raw != self.raw:
+                off = raw - self.pos
+                jump = abs(off) > self.JUMP_S
+                self.wild, self.jumped = jump and self.jumped, jump
+                self.moves = 1 if jump else self.moves + 1
+                self.pos = raw if jump else self.pos + max(off * max(self.GAIN, 1 / self.moves), -self.BACK_S)
+                self.moved = now
+        self.t, self.raw, self.speed = now, raw, speed
+        # held still, or moved by hand or backwards: no running on at a speed that isn't the record's
+        return raw if self.wild or now - self.moved > self.HOLD_S else self.pos
 
 
 def u7(data: list[int], i: int, n: int) -> int:
@@ -141,14 +190,15 @@ class Mixxx(Source):
 
     def __init__(self, port: str = NAME, library: str = ""):
         super().__init__()
+        where = install_mapping()  # (first: it makes the folder when Mixxx never ran)
         folder = settings_dir()
         self.library = Library(Path(library) if library else (folder / "mixxxdb.sqlite" if folder else None))
         self.resolver = Resolver()
-        where = install_mapping()
         if where:
             print(f"  Mixxx mapping '{NAME}' is in {where}", flush=True)
         self.xfader = 0.0
         self.state: dict[int, dict] = {}
+        self.playheads: dict[int, MixxxPlayhead] = {}
         self.lost = 0
         self.seq = -1
         if sys.platform == "win32":
@@ -201,6 +251,9 @@ class Mixxx(Source):
         msg["since"] = now if new_track else old["since"]
         if old and not new_track and msg["loop"] != old["loop"]:
             self.book.emit(msg["deck"], "loop" if msg["loop"] else "loop_off", pos=round(msg["pos"], 3))
+        if new_track:
+            self.playheads[msg["deck"]] = MixxxPlayhead()
+        msg["pos"] = self.playheads[msg["deck"]].at(msg["pos"], now, msg["play"], msg["ratio"] or 1.0)
         self.state[msg["deck"]] = msg
         self._reading(now)
 

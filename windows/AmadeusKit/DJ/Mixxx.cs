@@ -13,6 +13,40 @@ using static AmadeusKit.Strings;
 
 namespace AmadeusKit.DJ;
 
+/// A steady clock from a position that moves in steps (mixxx.py MixxxPlayhead, number for number). Mixxx sets a deck's
+/// position 15 times a second at most; read 50 times a second, most readings repeat an old one. Only a position that
+/// just moved says where the track is; in between the clock runs on at the deck's speed.
+public sealed class MixxxPlayhead
+{
+    const double JumpS = 0.1, Gain = 0.2, BackS = 0.01, HoldS = 0.15;
+    double? _t;
+    double _pos, _raw, _moved, _speed = 1;
+    int _moves;
+    bool _jumped, _wild;
+
+    /// The position at `now`, `raw` being what Mixxx says.
+    public double At(double raw, double now, bool play, double speed)
+    {
+        if (!play) { _t = null; return raw; }
+        if (_t is not { } t) { _pos = raw; _moved = now; _moves = 0; _jumped = _wild = false; }
+        else
+        {
+            _pos += (now - t) * _speed;
+            if (raw != _raw)
+            {
+                var off = raw - _pos;
+                var jump = Math.Abs(off) > JumpS;  // a seek or a loop: followed at once
+                (_wild, _jumped) = (jump && _jumped, jump);
+                _moves = jump ? 1 : _moves + 1;
+                _pos = jump ? raw : _pos + Math.Max(off * Math.Max(Gain, 1.0 / _moves), -BackS);
+                _moved = now;
+            }
+        }
+        (_t, _raw, _speed) = (now, raw, speed);
+        return _wild || now - _moved > HoldS ? raw : _pos;  // held still, or moved by hand or backwards: as Mixxx says
+    }
+}
+
 /// The MIDI port can't be opened: what to tell the DJ.
 public sealed class MidiPortException(string message) : Exception(message);
 
@@ -38,8 +72,13 @@ public sealed class MixxxReader : IDJReader
 
     public static string? Settings(IReadOnlyList<string>? places = null) => (places ?? SettingsPlaces()).FirstOrDefault(Directory.Exists);
 
+    /// Also when Mixxx never ran yet on Windows: it uses the folder that is there (mixxx.py settings_dir).
+    public static string? SettingsToUse(IReadOnlyList<string>? places = null, bool? windows = null) =>
+        Settings(places) ?? (windows ?? OperatingSystem.IsWindows() ? (places ?? SettingsPlaces())[^1] : null);
+
     readonly Lock _lock = new();
     readonly Dictionary<int, Dictionary<string, double>> _state = [];
+    readonly Dictionary<int, MixxxPlayhead> _playheads = [];
     double _xfader;
     readonly string _portError = "";
     readonly IDisposable? _port;
@@ -57,7 +96,7 @@ public sealed class MixxxReader : IDJReader
     public MixxxReader(Func<Action<byte[]>, (IDisposable Port, string Name)>? open, string? mapping = null, string? settings = null,
                        Resolver? resolver = null)
     {
-        settings ??= Settings();
+        settings ??= SettingsToUse();
         _library = new MixxxLibrary(settings is null ? null : Path.Combine(settings, "mixxxdb.sqlite"));
         _resolver = resolver ?? new Resolver();
         if (mapping is not null && settings is not null) InstallMapping(mapping, settings);
@@ -117,6 +156,8 @@ public sealed class MixxxReader : IDJReader
             _state.TryGetValue(deck, out var old);
             var newTrack = old is null || old["samples"] != m["samples"] || old["rate"] != m["rate"];
             m["since"] = newTrack ? now : old!["since"];
+            if (newTrack) _playheads[deck] = new();
+            m["pos"] = _playheads[deck].At(m["pos"], now, m["play"] == 1, m["ratio"] == 0 ? 1 : m["ratio"]);
             _state[deck] = m;
         }
     }

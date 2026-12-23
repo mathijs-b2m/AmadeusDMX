@@ -581,7 +581,8 @@ public sealed class AppModel : Observable
     static string NextSource => Defaults.Standard.String("djSource") ?? "vdj";
 
     /// Start a live show as the operator asks for it (the Start button, its menu, Ctrl+R): with djay on this computer
-    /// first what it needs, until it has been followed here once. `edited`: plays what is being edited.
+    /// first what it needs, until it has been followed here once; with Mixxx how to make its MIDI port, while there is
+    /// none (without it the engine can't start). `edited`: plays what is being edited.
     public async Task AskAndStartLive(XamlRoot? root, string? source = null, bool edited = true)
     {
         if ((source ?? NextSource) == DjayHelp.Source && root is not null && !Defaults.Standard.Bool(DjayHelp.WorkedKey))
@@ -600,6 +601,24 @@ public sealed class AppModel : Observable
             finally { _asking = false; }
             if (answer == ContentDialogResult.Secondary) Dialogs.OpenURL(HelpLinks.DjayWindows);
             if (answer != ContentDialogResult.Primary || EngineRunning) return;
+        }
+        if ((source ?? NextSource) == MixxxHelp.Source && root is not null && MixxxHelp.NeedsPort(MidiPorts.Inputs(), Workspace?.IntegrationText(MixxxHelp.Source, "port")))
+        {
+            if (_asking) return;
+            _asking = true;
+            ContentDialogResult answer;
+            try
+            {
+                answer = await Dialogs.Show(new ContentDialog
+                {
+                    XamlRoot = root, Title = MixxxHelp.NoPortTitle, Content = UI.Text(MixxxHelp.Port).Wrap(), PrimaryButtonText = L("Get loopMIDI"),
+                    SecondaryButtonText = L("Open the Guide"), CloseButtonText = L("Cancel"), DefaultButton = ContentDialogButton.Primary,
+                });
+            }
+            finally { _asking = false; }
+            if (answer == ContentDialogResult.Primary) Dialogs.OpenURL(HelpLinks.LoopMidi);
+            if (answer == ContentDialogResult.Secondary) Dialogs.OpenURL(HelpLinks.MixxxWindows);
+            return;  // the port has to be there before Mixxx and the show start
         }
         if (edited) TakeEdited();
         StartLive(source: source);

@@ -185,11 +185,11 @@ def test_sysex_is_put_together_across_winmms_buffers():
     assert sx.feed(b"\x05\xf7") == []  # stray bytes outside a message
 
 
-def test_mixxx_on_windows_says_how_to_get_the_port(monkeypatch):
+def test_mixxx_on_windows_says_how_to_get_the_port(monkeypatch, tmp_path):
     from amadeus.show.sources import mixxx, winmidi
 
     monkeypatch.setattr(mixxx.sys, "platform", "win32")
-    monkeypatch.setattr(mixxx, "SETTINGS", [])
+    monkeypatch.setattr(mixxx, "SETTINGS", [tmp_path / "Mixxx"])
     monkeypatch.setattr(mixxx, "Resolver", lambda: None)
     monkeypatch.setattr(winmidi, "input_names", lambda: ["Microsoft GS Wavetable Synth"])
     with pytest.raises(SystemExit, match="loopMIDI"):

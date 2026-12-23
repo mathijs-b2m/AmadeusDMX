@@ -424,10 +424,10 @@ public sealed class MixxxSection
             : Form.Note("exclamationmark.triangle", L("No MIDI port “{0}” on this computer", MixxxPort.Name), Tint.Orange);
         var rows = new List<UIElement?> { Form.Row(status, UI.Button(L("Look Again"), Show)) };
         if (found is null)
-            rows.Add(UI.Text(
-                L("Windows can't make one for a program the way macOS does. On Windows 11 24H2 and later, Windows MIDI Services has loopback ports: make one called “{0}” in the MIDI Settings app. Or install loopMIDI (tobias-erichsen.de) and add a port called “{0}”. Then start Mixxx, and the show again.", MixxxPort.Name),
-                Font.Callout).Secondary().Wrap());
-        _host.Content = Form.Section(L("Mixxx"), rows,
-            L("In Mixxx, Preferences › Controllers: enable the “Amadeus DMX” controller with the Amadeus DMX mapping, once. Start the show first, then Mixxx; the port must be there before Mixxx starts."));
+        {
+            rows.Add(UI.Text(MixxxHelp.Port, Font.Callout).Secondary().Wrap());
+            rows.Add(UI.Link(L("Get loopMIDI"), () => Dialogs.OpenURL(HelpLinks.LoopMidi)).Font(Font.Callout));
+        }
+        _host.Content = Form.Section(L("Mixxx"), rows, MixxxHelp.Setup);
     }
 }

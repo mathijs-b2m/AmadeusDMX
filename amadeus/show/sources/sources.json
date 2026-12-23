@@ -23,9 +23,9 @@
     "verified": "Mixxx 2.5.6 (macOS): 51 readings/s; engine vs Mixxx's playhead over Amadeus Link p95 10 ms, max 13 ms",
     "waiting": "Play a track in Mixxx with the Amadeus DMX controller enabled (start Mixxx after the show).",
     "windows": {
-      "about": "Mixxx: its controller scripting, over the MIDI port 'Amadeus DMX' (a Windows MIDI Services loopback the app makes, or loopMIDI); opts port, library",
+      "about": "Mixxx: its controller scripting, over the MIDI port 'Amadeus DMX' (made once in loopMIDI); opts port, library",
       "verified": "built, not yet verified on Windows",
-      "waiting": "Play a track in Mixxx with the Amadeus DMX controller enabled (the 'Amadeus DMX' MIDI port must exist before Mixxx starts)."
+      "waiting": "Play a track in Mixxx. The first time: restart Mixxx, then in Preferences › Controllers › Amadeus DMX load the Amadeus DMX mapping and tick Enabled."
     }
   },
   {

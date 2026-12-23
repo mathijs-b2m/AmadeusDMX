@@ -24,6 +24,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Two songs on the decks: the one that **plays** goes first now, for its copy (Spotify) as well as its show, in Amadeus DMX and in Amadeus Link. Songs that left the decks no longer keep the playing one waiting on the lights of its tempo, sometimes for minutes on a slower computer.
 - **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
 - **djay Pro:** a track that was already on a deck, not played yet, when you start Amadeus Link or the show is found right away; before, you had to press play or load it again. On a Mac this needs the Accessibility permission.
+- **Mixxx:** the lights keep steadier time with the music. Mixxx gives its position only 15 times a second, which made the show's clock jump a little back and forth; it now runs evenly in between. In Amadeus DMX and in Amadeus Link.
+- **Mixxx:** las luces siguen la música con un tiempo más parejo. Mixxx da su posición solo 15 veces por segundo, y por eso el reloj del show saltaba un poco hacia adelante y hacia atrás; ahora avanza parejo entre una y otra. En Amadeus DMX y en Amadeus Link.
+- **Windows:** al iniciar un show con **Mixxx**, la app te avisa si todavía falta el puerto MIDI que necesita, con *Obtener loopMIDI* y la guía, y ya no hace falta abrir Mixxx una vez antes de que su mapeo *Amadeus DMX* quede en su lugar.
+- **Windows:** starting a show with **Mixxx** says so when the MIDI port it needs isn't there yet, with *Get loopMIDI* and the guide, and Mixxx no longer has to be opened once before its *Amadeus DMX* mapping can be put in place.
 - **Windows:** the screen stays on while a show runs.
 - **Windows:** a show with **djay Pro** on the same computer starts again when Amadeus DMX is installed for all users: it used to stop right away with an error.
 - **Windows:** choosing **djay Pro** on the same computer tells you first what it needs: a Pro subscription and its *OSC output* (the free version of djay 6 can't be followed). While the show waits, it says what djay is doing and what to switch on.
