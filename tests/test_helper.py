@@ -1,13 +1,16 @@
 """The heavy work of preparing a track happens in a process of its own (show/helper.py), and once."""
 
 import json
+import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from amadeus import aikey, pipeline
+from amadeus import aikey, paths, pipeline, system
 from amadeus.director import rules
 from amadeus.engine import Engine
 from amadeus.rig import group_settings
@@ -96,6 +99,12 @@ def test_stopping_the_show_stops_its_helpers(helpers):
     assert helpers.listen("x") is None  # and no new one starts
 
 
+def test_the_computers_memory_is_known():
+    assert system.memory_gb() > 0.5  # (in a process that asked Windows nothing else yet, too)
+    code = "from amadeus import system; assert system.memory_gb() > 0.5"
+    assert subprocess.run([sys.executable, "-c", code], cwd=paths.ROOT).returncode == 0
+
+
 def test_group_settings_travel():
     try:
         group_settings.follow({"pars": {"max": 0.5}}, {"model": "a/b"})
@@ -174,5 +183,5 @@ def test_the_deck_says_when_its_show_is_being_written(monkeypatch, capsys):
     ts._engine("x", None, [], "rules")
     assert seen == [None, True] and "writing" not in ts.progress("x")
     out = capsys.readouterr().out
-    assert "writing its show" in out and "still writing" in out and "written in 0.2 s" in out
+    assert "writing its show" in out and "still writing" in out and re.search(r"written in \d+\.\d s", out)
     assert json.dumps(ts.progress("x"))

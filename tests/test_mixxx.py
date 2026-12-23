@@ -238,6 +238,7 @@ def test_the_source_keeps_a_clock_per_deck(monkeypatch, tmp_path):
 
 def test_the_mapping_is_there_before_mixxx_ever_ran_on_windows(tmp_path, monkeypatch):
     monkeypatch.setattr(mixxx, "SETTINGS", [tmp_path / "other", tmp_path / "Local" / "Mixxx"])
+    monkeypatch.setattr(mixxx.sys, "platform", "darwin")
     assert mixxx.install_mapping() is None  # (macOS: Mixxx picks its place itself)
     monkeypatch.setattr(mixxx.sys, "platform", "win32")
     dest = mixxx.install_mapping()
