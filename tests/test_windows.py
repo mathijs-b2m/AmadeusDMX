@@ -338,6 +338,31 @@ def test_djays_window_is_looked_for_with_ui_automation():
 
 
 @windows_only
+def test_djays_window_needs_nothing_written_in_the_program_folder():
+    """Installed for all users, with Windows' files dated otherwise than on the build machine: comtypes made its
+    wrapper again, in Program Files, and the show stopped as it started."""
+    if importlib.util.find_spec("comtypes") is None:
+        pytest.skip("needs comtypes")
+    code = """
+import builtins, comtypes.client
+from comtypes.client import _generate
+_generate._get_existing_module = lambda tlib: None  # as when the dates differ
+real = builtins.open
+def guarded(file, mode="r", *a, **kw):
+    if "w" in mode and "gen" in str(file):
+        raise PermissionError(13, "Permission denied", str(file))
+    return real(file, mode, *a, **kw)
+builtins.open = guarded
+from amadeus.show.sources import djay
+djay.UiaWindow().scan()
+print("window ok")
+"""
+    code = "import sys; sys.coinit_flags = 0" + code
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert "window ok" in r.stdout, r.stderr
+
+
+@windows_only
 def test_known_folders():
     assert system.user_folder("Music").is_absolute() and system.user_folder("Documents").is_absolute()
 

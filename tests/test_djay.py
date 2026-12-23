@@ -2,6 +2,8 @@
 
 import random
 
+import pytest
+
 from amadeus.show.sources.djay import LATE_S, Playhead, clock, decks_in, percent, position
 
 
@@ -227,3 +229,24 @@ def test_streamed_tracks_switched_on_in_settings_get_their_fetcher(monkeypatch):
     assert d.streamed and d.fetcher == "fetcher" and made == [1]
     monkeypatch.setattr(djay, "enabled", lambda: False)
     assert djay.Djay(link=0, streamed=0).fetcher is None
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "Permission denied"), SystemExit("no"), RuntimeError("COM")])
+def test_a_window_that_cannot_be_read_never_stops_the_show(monkeypatch, capsys, error):
+    """djay Pro 6 sends its decks itself: whatever is wrong with its window, the show follows those."""
+    from unittest.mock import MagicMock
+
+    from amadeus.show.sources import djay
+
+    def broken():
+        raise error
+
+    for name in ("DjayStreams", "Resolver", "Library", "Osc"):
+        monkeypatch.setattr(djay, name, MagicMock())
+    monkeypatch.setattr(djay, "enabled", lambda: False)
+    monkeypatch.setattr(djay, "open_window", broken)
+    d = djay.Djay(link=0, streamed=0)
+    d.running = False
+    assert isinstance(d.window, djay.NoWindow) and "OSC output only" in capsys.readouterr().out
+    with pytest.raises(type(error)):  # neither its window nor its output: nothing to follow
+        djay.Djay(link=0, streamed=0, osc=0)

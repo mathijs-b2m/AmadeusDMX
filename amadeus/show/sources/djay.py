@@ -357,6 +357,11 @@ class UiaWindow(Controls):
                 import comtypes.client
             except ImportError:
                 raise SystemExit("djay on Windows needs comtypes (pip install comtypes)") from None
+            # The wrapper comes with the app, but comtypes makes it again when Windows' own files have another date than
+            # on the computer that built the app, in the program's folder: not ours to write in when it is installed
+            # for all users (it takes it for writable). So in memory; another folder is no way out, it would read the
+            # app's outdated files first.
+            comtypes.client.gen_dir = None
             self.comtypes = comtypes
             self.attach()
             # This thread ends here, and with it its share of the multithreaded apartment: the UI Automation objects
@@ -490,7 +495,7 @@ class Djay(Source):
                 print(f"  djay: streamed tracks (Spotify) stay {NO_YTDLP}", flush=True)
         try:
             self.window = open_window()
-        except (SystemExit, ImportError) as e:
+        except (SystemExit, Exception) as e:  # whatever is wrong with it: djay's own output needs no window
             if self.osc is None:
                 raise
             print(f"  djay: its window can't be read ({e}); following djay Pro 6's OSC output only", flush=True)

@@ -40,7 +40,7 @@
     "windows": {
       "about": "djay Pro for Windows: djay Pro 6's OSC output (UDP 10000: menu ▸ Advanced ▸ Start Sending), else its window read through UI Automation (needs comtypes; no permission to give); opt streamed=1: Spotify tracks lit from a local copy (needs yt-dlp; off by default)",
       "verified": "built, not yet verified on Windows",
-      "waiting": "Load a track in djay Pro with OSC on (menu ▸ Advanced ▸ Start Sending; djay Pro 6 for Windows can't be read otherwise)."
+      "waiting": "Load a track in djay Pro with OSC on (menu ▸ Advanced ▸ OSC: Start Sending). djay 6 for Windows needs a Pro subscription for that; the free version can't be followed."
     }
   },
   {
