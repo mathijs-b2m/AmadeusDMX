@@ -94,6 +94,8 @@ NO_YTDLP = "dark (yt-dlp isn't installed: Settings ▸ General ▸ Optional pack
 KEEP = 8  # ticks to keep: the least late of them anchors the playhead
 TRACKS_S = 0.2  # look up the decks' tracks this often (their own thread)
 SCAN_S = 2.0  # look for djay's controls again this often (tracks load, decks are added)
+LOOK_S = 3.0  # how often to look whether djay runs, while nothing comes from it
+SILENT_S = 10.0  # djay open this long without its decks coming in: the apps say what to switch on
 
 
 def clock(text: str) -> int | None:
@@ -388,7 +390,7 @@ class UiaWindow(Controls):
         """djay's top-level window: by its title, or by its program's name (djay.exe and the like)."""
         from amadeus.system import processes
 
-        pids = {pid for pid, cmd in processes() if "djay" in cmd.lower() and "amadeus" not in cmd.lower()}
+        pids = djay_pids(processes())
         wins = self.uia.GetRootElement().FindAll(SCOPE_CHILDREN, self.everything)
         for i in range(wins.Length):
             w = wins.GetElement(i)
@@ -442,6 +444,11 @@ class UiaWindow(Controls):
             return uia_text(value, toggle, rng, name)
         except self.comtypes.COMError:
             return None
+
+
+def djay_pids(processes) -> set[int]:
+    """djay's own processes, by their program's name (not ours, which may have djay in their command line)."""
+    return {pid for pid, cmd in processes if "djay" in cmd.lower() and "amadeus" not in cmd.lower()}
 
 
 def open_window() -> Controls:
@@ -501,6 +508,8 @@ class Djay(Source):
             print(f"  djay: its window can't be read ({e}); following djay Pro 6's OSC output only", flush=True)
             self.window = NoWindow()
         self.via_osc = False
+        self.open_since = None  # since when djay runs without its decks coming in, by OSC or its window
+        self.looked = -LOOK_S
         self.resolver = Resolver()
         self.library = Library(found=self.resolver.add)
         self.library._read()  # now: the folders it knows are indexed before the first track is loaded
@@ -521,6 +530,25 @@ class Djay(Source):
         while self.running:
             time.sleep(SCAN_S if self.window.controls else 5.0 if self._osc_on() else 0.5)
             self.window.scan()
+            self._look(time.monotonic())
+
+    def _look(self, now: float):
+        """Is djay open without telling us anything? (Asked every few seconds: listing the processes takes a while.)"""
+        if self.window.controls or self._osc_on(now):
+            self.open_since = None
+        elif now - self.looked >= LOOK_S:
+            self.looked = now
+            if not djay_pids(system.processes()):
+                self.open_since = None
+            elif self.open_since is None:
+                self.open_since = now
+
+    def hint(self) -> str | None:
+        now = time.monotonic()
+        if self.window.controls or self._osc_on(now):
+            return "sending"
+        since = self.open_since
+        return "silent" if since is not None and now - since >= SILENT_S else None
 
     def _tracks(self):
         """Which track each deck has: djay's library, the music folders, a streamed track's copy. Its own thread:

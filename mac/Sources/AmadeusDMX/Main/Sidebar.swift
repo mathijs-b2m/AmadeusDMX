@@ -99,7 +99,7 @@ struct EngineFooter: View {
                 }
             }
             if case .failed(let why) = state {
-                Text(why).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(why).font(.caption).foregroundStyle(.secondary).lineLimit(6)
             } else if let link = model.feed.link, model.engineRunning {
                 Label(link.up ? "\(link.name) · \(String(format: "%.0f", link.jitterMs)) ms jitter" : "\(link.name): link down",
                       systemImage: link.up ? "laptopcomputer" : "exclamationmark.triangle.fill")

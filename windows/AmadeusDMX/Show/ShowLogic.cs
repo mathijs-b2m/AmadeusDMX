@@ -414,7 +414,11 @@ public static class Decks
     /// works; the hover says which step and how it stands.
     public sealed record Step(string Title, string Icon, string? State, string? Extra = null, string? Note = null)
     {
-        public string Hint => Note is null ? Word : $"{Word} ({Note})";
+        public string Hint => NeedsPack ? L("Instruments: Instrument analysis isn't installed. Click to install it.") : Note is null ? Word : $"{Word} ({Note})";
+
+        /// Grey because the optional pack that separates the instruments isn't there (the engine's only "n/a" for them).
+        public bool NeedsPack => Icon == InstrumentsIcon && State == "n/a";
+        public const string InstrumentsIcon = "slider.vertical.3";
 
         string Word => State switch
         {
@@ -434,13 +438,20 @@ public static class Decks
         var steps = new List<Step>();
         if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), "arrow.down.circle", s.Copy == "waiting" ? "running" : s.Copy));
         steps.Add(new(L("Analysis"), "waveform", s.Analysis));
-        steps.Add(new(L("Instruments"), "slider.vertical.3", s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
+        steps.Add(new(L("Instruments"), Step.InstrumentsIcon, s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
         if (s.Timecode == "running" || (s.Timecode is not null && s.Lights == "timecode"))  // writing it, or where it came from
             steps.Add(new(L("Timecode"), "metronome", s.Timecode, s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}" : null,
                 s.Timecode == "running" ? null : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
         else
             steps.Add(new(L("AI"), "sparkles", s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
         return steps;
+    }
+
+    /// The chips on the card: one mark once all is done, and the instruments beside it while their pack is missing.
+    public static IReadOnlyList<Step> Shown(TrackStatus s)
+    {
+        var all = Steps(s);
+        return GenreArt.Ready(all.Select(x => x.State)) ? [new(L("Ready"), "checkmark", "done"), .. all.Where(x => x.NeedsPack)] : all;
     }
 
     /// What the card shows, without the volumes and the link's numbers (which move all the time): the card is rebuilt only when this changes.

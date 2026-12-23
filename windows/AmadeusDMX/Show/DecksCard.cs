@@ -30,6 +30,11 @@ public sealed class DecksCard(AppModel model)
             }
             Update();
         });
+        // the instruments' chip follows their pack: missing, being installed, there
+        host.Bind(model, [nameof(AppModel.Packs), nameof(AppModel.PackInstalling), nameof(AppModel.PackFailed)], c =>
+        {
+            if (c.Content is not null) c.Rebuild(Content);
+        });
         var card = ShowUI.Glass(host, padding: 0).Frame(width: Width);
         // Perform Only: no stage to keep clear, the card and its picture grow
         card.Bind(model, nameof(AppModel.Mode), e =>
@@ -175,12 +180,9 @@ public sealed class DecksCard(AppModel model)
 
     /// How far a deck's track is prepared: the steps as icons, one mark once all are done; `label`: the kind of plan
     /// beside them. (They go on in a second line where they don't fit: Segoe UI is wider than the Mac's font.)
-    static FlowPanel Steps(TrackStatus s, bool label)
+    FlowPanel Steps(TrackStatus s, bool label)
     {
-        var all = Decks.Steps(s);
-        var steps = GenreArt.Ready(all.Select(x => x.State))
-            ? UI.Flow(6, StepChip(new Decks.Step(L("Ready"), "checkmark", "done")))
-            : UI.Flow(6, [.. all.Select(StepChip)]);
+        var steps = UI.Flow(6, [.. Decks.Shown(s).Select(x => x.NeedsPack ? InstrumentsChip(x) : StepChip(x))]);
         if (label && s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
         return steps;
     }
@@ -228,8 +230,34 @@ public sealed class DecksCard(AppModel model)
         return layer;
     }
 
+    /// The instruments, grey: Instrument analysis isn't installed. Says so, and a click installs it.
+    UIElement InstrumentsChip(Decks.Step step)
+    {
+        var installing = model.PackInstalling == "instruments";
+        var failed = model.PackFailed == "instruments";
+        if (model.Packs is null || (model.MissingInstrumentPack is null && !installing))  // installed since this show started
+            return StepChip(step).Tooltip(model.Packs is null ? L("Instruments: Instrument analysis isn't installed") : L("Instrument analysis is installed: it takes effect at the next show"));
+        if (installing) return StepChip(step with { State = "running" }).Tooltip(L("Installing Instrument analysis…"));
+        var b = new Button
+        {
+            Content = StepChip(step), Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0),
+            Background = Tint.Brush(Color.FromArgb(0, 0, 0, 0)), CornerRadius = new CornerRadius(6),
+        };
+        b.Click += async (_, _) =>
+        {
+            if (model.MissingInstrumentPack is not { } pack || model.PackInstalling is not null) return;
+            var text = (failed ? L("Not installed: {0}", model.PackInstall.Failure) + "\n\n" : "")
+                + L("Without it the lights still follow the music, but they can't play the drums, bass, vocals and other instruments one by one.")
+                + "\n\n" + pack.About + "\n\n" + L("It is a large download: best before or after a show. It takes effect at the next show.")
+                + (pack.Note.Length > 0 ? "\n\n" + pack.Note : "");
+            if (await Dialogs.Confirm(b.XamlRoot, L("Instrument analysis isn't installed"), text, L("Install ({0})", pack.Size)))
+                await model.InstallPack(pack.Name);
+        };
+        return b.Tooltip(failed ? L("Instruments: the install failed. Click to try again.") : step.Hint);
+    }
+
     /// A preparation step as its icon (static: a spinning icon would redraw the window every frame), explained on hover.
-    static UIElement StepChip(Decks.Step step) =>
+    static FrameworkElement StepChip(Decks.Step step) =>
         ShowUI.Capsule(UI.HStack(3, UI.Icon(step.Icon, Theme.Size(Font.Caption2)), step.Extra is null ? null : UI.Text(step.Extra, Font.Caption2)).Foreground(ShowUI.Brush(step.Tone)),
                        ShowUI.Brush(step.Tone, 0.18), 6, 3).Tooltip(step.Hint);
 }

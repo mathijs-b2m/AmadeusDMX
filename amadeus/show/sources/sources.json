@@ -38,7 +38,7 @@
     "verified": "djay Pro 6.0.1 OSC (macOS): djay's own playhead, 50 readings/s; djay Pro 5.6.8 (macOS): on SYNC with Ableton Link, within 6 ms (sd) of Link's beat; without SYNC, the label alone: sd 12-17 ms, up to ~70 ms",
     "waiting": "Load a track in djay Pro (djay Pro 6: Settings ▸ Advanced ▸ Start Sending; else Amadeus DMX reads its window: Accessibility permission).",
     "windows": {
-      "about": "djay Pro for Windows: djay Pro 6's OSC output (UDP 10000: menu ▸ Advanced ▸ Start Sending), else its window read through UI Automation (needs comtypes; no permission to give); opt streamed=1: Spotify tracks lit from a local copy (needs yt-dlp; off by default)",
+      "about": "djay Pro for Windows: djay Pro 6's OSC output (UDP 10000: menu ▸ Advanced ▸ Start Sending), needs a Pro subscription; djay 6's window tells Windows nothing, djay 5's is read through UI Automation (needs comtypes); opt streamed=1: Spotify tracks lit from a local copy (needs yt-dlp; off by default)",
       "verified": "built, not yet verified on Windows",
       "waiting": "Load a track in djay Pro with OSC on (menu ▸ Advanced ▸ OSC: Start Sending). djay 6 for Windows needs a Pro subscription for that; the free version can't be followed."
     }
