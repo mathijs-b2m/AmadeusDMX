@@ -153,7 +153,7 @@ def pulses(bite: np.ndarray, prof: np.ndarray, fps: float, t0: float = 0.0) -> G
 def _cache_file(path: Path, cache_dir: Path) -> Path:
     st = path.stat()
     key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime}|{VERSION}".encode()).hexdigest()[:12]
-    return Path(cache_dir) / f"{path.stem}.{key}.growl.npz"
+    return system.fit(cache_dir, path.stem, f".{key}.growl.npz")
 
 
 def growl(a, cache_dir: Path = paths.CACHE) -> Growl:

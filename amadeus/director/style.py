@@ -39,6 +39,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from amadeus.audio import dubstep, hardcore, hardstyle
+from amadeus.audio.genre import CLUB
 from amadeus.director.vocabulary import DEFAULT_PALETTES, PALETTES
 
 SWITCH_AFTER = 2  # a different genre this many tracks in a row becomes the set's genre
@@ -911,8 +912,9 @@ def check() -> list[str]:
 
 class SetGenre:
     """The genre a live set is in, from the tracks as they come: a new genre takes over only after
-    SWITCH_AFTER tracks in a row. A known genre (you, the Decisions API, a tag) is the track's own style; only
-    a guess from the audio follows the set."""
+    SWITCH_AFTER tracks in a row. A known genre (you, the Decisions API, a tag, a clear sound) is the track's own
+    style; only a guess from the audio follows the set, and one club genre heard in a set of another (techno mostly
+    sounds like house to the model)."""
 
     def __init__(self):
         self.current: str | None = None
@@ -935,7 +937,8 @@ class SetGenre:
                 if self.current not in (None, genre):
                     print(f"  ⇄ the set is {genre} now (was {self.current})")
                 self.current = genre
-            out = genre if source in KNOWN else self.current
+            neighbours = source == "sound" and genre in CLUB and self.current in CLUB
+            out = genre if source in KNOWN and not neighbours else self.current
             if out != genre:
                 print(f"  ♫ {file.rsplit('/', 1)[-1]}: {genre}, played in the set's {out} style")
             self.decided[file] = out

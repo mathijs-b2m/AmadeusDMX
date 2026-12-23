@@ -13,6 +13,7 @@ Clients may also talk back: each JSON message they send goes to `on_message` (th
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -298,6 +299,14 @@ class Feed:
         return out
 
 
+COPY_ID = re.compile(r" \[(?:streamed-[0-9a-f]{12}|spotify-[0-9A-Za-z]{22}|[a-z]+-[0-9]{5,})\](?=(?:\.\w+)?$)")
+
+
+def shown(name: str) -> str:
+    """A track's file name as people read it: a streamed track's copy without the id at its end."""
+    return COPY_ID.sub("", name)
+
+
 def track_title(file: str | Path, deck: int | None = None) -> str:
-    name = Path(file).name
+    name = shown(Path(file).name)
     return f"Deck {deck}: {name}" if deck is not None else name

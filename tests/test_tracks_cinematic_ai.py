@@ -11,6 +11,7 @@ from amadeus.show import tracks
 
 
 def shows_with(tmp_path, monkeypatch, genre, source):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     song = tmp_path / "one-day.m4a"
     song.write_bytes(b"")
     a = SimpleNamespace(genre=genre, style="")

@@ -24,9 +24,12 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Two songs on the decks: the one that **plays** goes first now, for its copy (Spotify) as well as its show, in Amadeus DMX and in Amadeus Link. Songs that left the decks no longer keep the playing one waiting on the lights of its tempo, sometimes for minutes on a slower computer.
 - **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
 - **Windows:** the screen stays on while a show runs.
+- **Windows:** tracks with a very long name (a live recording that names every performer) get their own show: they used to stay on the simple lights, with no copy or no analysis.
 - When Amadeus can't tell a track's genre, it says *Genre unknown* and plays the everyday show, instead of guessing from the tempo (hardstyle came out as psytrance or cinematic, pop as house).
-- **Genre recognition** is a small download of its own (about 20 MB): it hears what kind of music plays, so every genre gets its own show. The Show page offers it while it isn't installed, and the optional packs now come first in Settings › General.
+- **Genre recognition** is a small download of its own (about 20 MB): it hears what kind of music plays, so every genre gets its own show, also a pop or rock song in the middle of a techno set. The Show page offers it while it isn't installed, and the optional packs now come first in Settings › General.
 - **Windows:** installing *Instrument analysis* no longer fails at its last step on some computers, with a certificate error. An install that fails now says why.
+- When a set's decision model is OpenAI but the computer has no API key, the rule-based director lights the tracks and the Show page says so. Before, preparing every track ended in an error and its *AI* icon stayed at work.
+- The title of a streamed track that Amadeus lights from a copy no longer ends in a code.
 - **Send Feedback** adds the log's last errors to a problem report. You can see them before you send it, and leave them out.
 
 ### Español
@@ -42,9 +45,12 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Con dos canciones en los decks, ahora va primero la que **suena**, tanto para su copia (Spotify) como para su show, en Amadeus DMX y en Amadeus Link. Las canciones que ya salieron de los decks no hacen esperar a la que suena con las luces de su tempo, a veces por minutos en una computadora más lenta.
 - **Amadeus Link** muestra todos los decks en su ventana: un título largo ya no oculta el deck de abajo.
 - **Windows:** la pantalla se queda encendida mientras corre un show.
+- **Windows:** los tracks con un nombre muy largo (una grabación en vivo que nombra a todos los intérpretes) tienen su propio show: antes se quedaban con las luces simples, sin copia o sin análisis.
 - Cuando Amadeus no puede saber el género de una pista, dice *Género desconocido* y toca el show de siempre, en lugar de adivinar por el tempo (el hardstyle salía como psytrance o cinematic, el pop como house).
-- **Genre recognition** es ahora una descarga pequeña aparte (unos 20 MB): escucha qué tipo de música suena, para que cada género tenga su propio show. La página del show la ofrece mientras no está instalada, y los paquetes opcionales ahora aparecen primero en Configuración › General.
+- **Genre recognition** es ahora una descarga pequeña aparte (unos 20 MB): escucha qué tipo de música suena, para que cada género tenga su propio show, también una canción de pop o rock en medio de un set de techno. La página del show la ofrece mientras no está instalada, y los paquetes opcionales ahora aparecen primero en Configuración › General.
 - **Windows:** la instalación de *Instrument analysis* ya no falla en el último paso en algunas computadoras, con un error de certificado. Si una instalación falla, ahora dice por qué.
+- Cuando el modelo de decisión de un set es OpenAI pero la computadora no tiene clave de API, el director basado en reglas ilumina los tracks y la página del show lo dice. Antes, la preparación de cada track terminaba en un error y su ícono de *IA* se quedaba trabajando.
+- El título de un track en streaming que Amadeus ilumina con una copia ya no termina en un código.
 - **Enviar comentarios** agrega los últimos errores del registro al reporte de un problema. Puedes verlos antes de enviarlo, y quitarlos.
 
 ## 1.12.1

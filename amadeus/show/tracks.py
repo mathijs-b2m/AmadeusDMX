@@ -60,6 +60,8 @@ class TrackShows:
             return
         print(f"  ⇄ decision model: {self.director} → {director}")
         self.director = director
+        if director != "openai":
+            aikey.not_needed()
         self._replan()
 
     def set_lightshow(self, on: bool):
@@ -222,7 +224,11 @@ class TrackShows:
                 self.pool.add(step, self._step_of, file, fn, *args)
         except BaseException as e:  # noqa: BLE001 - a bad track must never stop the show
             self.failed[file] = time.monotonic()  # not again for every packet: in RETRY_S, if it's still on a deck
-            print(f"  ⚠ could not prepare {Path(file).name}: {e} (trying again in {RETRY_S:.0f} s)")
+            for step, state in list(self.status.get(file, {}).items()):
+                if state == "running":  # (the deck's icons: not at work for ever)
+                    self._step(file, **{step: "failed"})
+            again = "the show it has plays on" if file in self.shows else f"trying again in {RETRY_S:.0f} s"
+            print(f"  ⚠ could not prepare {Path(file).name}: {e} ({again})")
         finally:
             if then is None:  # (else still being prepared: the next step waits its turn)
                 with self.lock:
@@ -297,7 +303,10 @@ class TrackShows:
                 model = director == "openai" or director.startswith("ollama")
                 refused = model and aikey.stood_in(plan, director)
                 self._install(file, a, plan, "rules" if refused else director)
-                if refused:
+                if refused and director == "openai" and aikey.missing():
+                    self.stood_in.pop(file, None)  # no key: nothing to ask again, the rules' show is the show
+                    self._step(file, ai="n/a")
+                elif refused:
                     self.stood_in[file] = time.monotonic()
                     self._step(file, ai="failed")
                 else:

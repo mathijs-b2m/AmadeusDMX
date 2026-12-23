@@ -62,3 +62,24 @@ def test_an_unknown_track_has_no_style_and_asks_again():
 def test_the_form_still_comes_from_the_audio():
     call = genre.GenreCall("", "unknown")
     assert form.decide(call, {"song": False}) == "club" and form.decide(call, {"song": None}) == ""
+
+
+def test_a_clearly_heard_genre_keeps_its_own_style_in_a_set(monkeypatch):
+    """Macy Gray's "I Try" on a computer with the genre pack only: heard as rock (1.7 times the next genre), and lit
+    as techno, because a techno track came first."""
+    a = synthetic_analysis()
+    base = genre.facts(a)
+
+    def heard(reads, lead, **more):
+        monkeypatch.setattr(genre, "facts", lambda a: {**base, "reads_as": reads, "reads_lead": lead, **more})
+        call = genre.detect(a)
+        return call.genre, call.source
+
+    s = SetGenre()
+    assert s.genre_for("adagio", *heard("techno", 2.4)) == "techno"
+    assert heard("rock", 1.7) == ("rock", "sound")
+    assert s.genre_for("macy", *heard("rock", 1.7)) == "rock"
+    assert s.genre_for("house", *heard("house", 3.0)) == "techno"  # a neighbour: one show with the set
+    song = heard("rock", 1.7, song=True)  # its instruments separated: a song, by what leads it
+    assert song == ("pop", "sound") and s.genre_for("song", *song) == "pop"
+    assert heard("house", 1.7, song=True) == ("pop", "audio")  # sung house: the form alone is a guess
