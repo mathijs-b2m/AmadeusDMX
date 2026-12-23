@@ -368,9 +368,10 @@ def memory_gb() -> float:
             return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
         import ctypes
 
+        k = _kernel32()  # (first: it defines _MemoryStatus)
         m = _MemoryStatus()
         m.length = ctypes.sizeof(m)
-        _kernel32().GlobalMemoryStatusEx(ctypes.byref(m))
+        k.GlobalMemoryStatusEx(ctypes.byref(m))
         return m.total / 2**30
     except (OSError, ValueError, AttributeError):
         return 0.0
