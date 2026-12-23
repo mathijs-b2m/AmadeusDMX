@@ -232,15 +232,20 @@ struct DeckSteps: View {
         HStack(spacing: 5) {
             if GenreArt.ready(DeckRow.states(s)) {  // all prepared: one mark instead of the chips
                 StepChip(title: "Ready", icon: "checkmark", state: "done",
-                         hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis, instruments and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan")) done")
+                         hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis\(s.stems == "n/a" ? "" : ", instruments") and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan")) done")
+                if s.stems == "n/a" { InstrumentsChip() }
             } else {
                 if let stream = s.stream {
                     StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
                              state: s.copy == "waiting" ? "running" : s.copy)
                 }
                 StepChip(title: "Analysis", icon: "waveform", state: s.analysis)
-                StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
-                         extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
+                if s.stems == "n/a" {
+                    InstrumentsChip()
+                } else {
+                    StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
+                             extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
+                }
                 if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
                     StepChip(title: "Timecode", icon: "metronome", state: s.timecode,
                              extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)" : nil,
@@ -258,6 +263,49 @@ struct DeckSteps: View {
                 if let l = s.lights { Text(DeckRow.lights(l)).font(.caption2).foregroundStyle(.secondary) }
             }
         }
+    }
+}
+
+/// The instruments, grey: the optional pack that separates them isn't installed (the engine's only "n/a" for them).
+/// Says so, and a click installs it.
+private struct InstrumentsChip: View {
+    @Environment(AppModel.self) private var model
+    @State private var asks = false
+
+    private var installing: Bool { model.packInstalling == "instruments" }
+    private var failed: Bool { model.packFailed == "instruments" }
+
+    var body: some View {
+        if installing {
+            chip("running", "Installing Instrument analysis…")
+        } else if let pack = model.missingInstrumentPack {
+            Button { asks = true } label: {
+                chip("n/a", failed ? "Instruments: the install failed. Click to try again."
+                     : "Instruments: Instrument analysis isn't installed. Click to install it.")
+            }
+            .buttonStyle(.plain)
+            .disabled(model.packInstalling != nil)
+            .confirmationDialog("Instrument analysis isn't installed", isPresented: $asks) {
+                Button("Install (\(pack.size))") { Task { await model.installPack(pack.name) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(message(pack))
+            }
+        } else {
+            chip("n/a", model.packs == nil ? "Instruments: Instrument analysis isn't installed"
+                 : "Instrument analysis is installed: it takes effect at the next show")
+        }
+    }
+
+    private func chip(_ state: String, _ hint: String) -> StepChip {
+        StepChip(title: "Instruments", icon: "slider.vertical.3", state: state, hint: hint)
+    }
+
+    private func message(_ pack: PackInfo) -> String {
+        [failed ? "Not installed: \(model.packInstall.failure)" : "",
+         "Without it the lights still follow the music, but they can't play the drums, bass, vocals and other instruments one by one.",
+         pack.about, "It is a large download: best before or after a show. It takes effect at the next show.", pack.note]
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 }
 

@@ -25,7 +25,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
 - **djay Pro:** a track that was already on a deck, not played yet, when you start Amadeus Link or the show is found right away; before, you had to press play or load it again. On a Mac this needs the Accessibility permission.
 - **Windows:** the screen stays on while a show runs.
-- **Windows:** a show with **djay Pro** on the same computer starts again when Amadeus DMX is installed for all users: it used to stop right away with an error. While it waits, it says that djay 6 needs a Pro subscription: the free version doesn't send its decks.
+- **Windows:** a show with **djay Pro** on the same computer starts again when Amadeus DMX is installed for all users: it used to stop right away with an error.
+- **Windows:** choosing **djay Pro** on the same computer tells you first what it needs: a Pro subscription and its *OSC output* (the free version of djay 6 can't be followed). While the show waits, it says what djay is doing and what to switch on.
+- A show that stops on an error says so in plain words, with what to do next. The technical details are on the *Engine* page.
+- The decks' grey instruments icon says when **Instrument analysis** isn't installed: click it to install it.
 - **Windows:** tracks with a very long name (a live recording that names every performer) get their own show: they used to stay on the simple lights, with no copy or no analysis.
 - When Amadeus can't tell a track's genre, it says *Genre unknown* and plays the everyday show, instead of guessing from the tempo (hardstyle came out as psytrance or cinematic, pop as house).
 - **Genre recognition** is a small download of its own (about 20 MB): it hears what kind of music plays, so every genre gets its own show, also a pop or rock song in the middle of a techno set. The Show page offers it while it isn't installed, and the optional packs now come first in Settings › General.
@@ -48,7 +51,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Amadeus Link** muestra todos los decks en su ventana: un título largo ya no oculta el deck de abajo.
 - **djay Pro:** un track que ya estaba en un deck, sin haber sonado, cuando inicias Amadeus Link o el show se encuentra de inmediato; antes tenías que darle play o cargarlo otra vez. En una Mac esto necesita el permiso de Accesibilidad.
 - **Windows:** la pantalla se queda encendida mientras corre un show.
-- **Windows:** un show con **djay Pro** en la misma computadora vuelve a iniciar cuando Amadeus DMX está instalado para todos los usuarios: antes se detenía de inmediato con un error. Mientras espera, avisa que djay 6 necesita una suscripción Pro: la versión gratuita no envía sus decks.
+- **Windows:** un show con **djay Pro** en la misma computadora vuelve a iniciar cuando Amadeus DMX está instalado para todos los usuarios: antes se detenía de inmediato con un error.
+- **Windows:** al elegir **djay Pro** en la misma computadora, primero te dice lo que necesita: una suscripción Pro y su *salida OSC* (la versión gratuita de djay 6 no se puede seguir). Mientras el show espera, dice qué está haciendo djay y qué activar.
+- Un show que se detiene por un error lo dice con palabras claras, y qué hacer después. Los detalles técnicos están en la página *Motor*.
+- El icono gris de instrumentos en los decks avisa cuando **Instrument analysis** no está instalado: haz clic en él para instalarlo.
 - **Windows:** los tracks con un nombre muy largo (una grabación en vivo que nombra a todos los intérpretes) tienen su propio show: antes se quedaban con las luces simples, sin copia o sin análisis.
 - Cuando Amadeus no puede saber el género de una pista, dice *Género desconocido* y toca el show de siempre, en lugar de adivinar por el tempo (el hardstyle salía como psytrance o cinematic, el pop como house).
 - **Genre recognition** es ahora una descarga pequeña aparte (unos 20 MB): escucha qué tipo de música suena, para que cada género tenga su propio show, también una canción de pop o rock en medio de un set de techno. La página del show la ofrece mientras no está instalada, y los paquetes opcionales ahora aparecen primero en Configuración › General.

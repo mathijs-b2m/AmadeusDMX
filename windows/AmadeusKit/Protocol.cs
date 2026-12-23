@@ -781,6 +781,8 @@ public sealed class Frame
     public LinkStatus? Link { get; init; }
     /// OpenAI refuses the key: the warning to show.
     public string? AiKey { get; init; }
+    /// While the show waits: what the DJ software does, when the engine knows ("silent": open, sends nothing; "sending").
+    public string? Dj { get; init; }
     /// A timecode show playing live: the expressive pads and the song's feel dial (amadeus/show/padlive.py).
     public PadStatus? Pads { get; init; }
     /// A status frame (Perform mode): time, phrase, decks; no fixtures.
@@ -867,6 +869,7 @@ public sealed class Frame
         LaserGuard = J.Try(() => J.Ref(c, "guard", J.DictOf(J.String))),
         Link = J.Try(() => J.Ref(c, "link", LinkStatus.From)),
         AiKey = J.Try(() => J.Ref(c, "ai_key", J.String)),
+        Dj = J.Try(() => J.Ref(c, "dj", J.String)),
         Lite = J.Val(c, "lite", J.Bool) ?? false,
         Fog = J.Try(() => J.Ref(c, "fog", J.DictOf(J.Float))) ?? new Dictionary<string, float>(),
         Arc = J.Try(() => J.Ref(c, "arc", ArcStatus.From)),

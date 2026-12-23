@@ -286,6 +286,7 @@ async def run(
     aligned: dict[str, float] = {}  # per streamed track's copy: how much later in it the music comes (s)
     showing = None  # (deck, file, director, plan) the visualiser's hello describes
     phrase_of: dict[int, tuple] = {}  # per deck: (file, phrase) last logged
+    dj_hint = getattr(listener, "hint", lambda: None)  # why it still waits, for the apps (sources/base.py)
 
     httpd = serve_http(http_port, show)
     if remote:
@@ -513,6 +514,7 @@ async def run(
                         **({"link": listener.status()} if remote else {}),
                         **({"guard": guard} if guard else {}),
                         **({"ai_key": aikey.problem()} if aikey.problem() else {}),
+                        **({"dj": hint} if (hint := dj_hint()) else {}),
                     }
                     if parts and used == SHOW_PIECE:  # the timecode show: the pads and the feel dial
                         status["pads"] = pad_taps.status(deck.file, engine)

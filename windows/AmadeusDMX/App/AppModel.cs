@@ -34,6 +34,8 @@ public sealed class AppModel : Observable
         if (forGood) Defaults.Standard.Set("genrePackNever", true);
         GenrePackLater = true;
     }
+    /// Instrument analysis, while it isn't installed (the decks' grey instruments icon installs it).
+    public PackInfo? MissingInstrumentPack => Packs?.FirstOrDefault(p => p.Name == "instruments" && !p.Installed);
     /// Genre recognition, while it isn't installed: without it a track's genre is a guess, so the apps ask for it.
     public PackInfo? MissingGenrePack => Packs?.FirstOrDefault(p => p.Name == "genre" && !p.Installed);
     public async Task RefreshPacks() => Packs = Workspace is { } ws ? await ws.Packs() : [];
@@ -380,7 +382,8 @@ public sealed class AppModel : Observable
         Engine.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(EngineProcess.State) or nameof(EngineProcess.IsRunning)) ShowChanged(); };
         Feed.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(LiveFeed.State) or nameof(LiveFeed.Hello) or nameof(LiveFeed.Decks)) ShowChanged();
+            if (e.PropertyName is nameof(LiveFeed.State) or nameof(LiveFeed.Hello) or nameof(LiveFeed.Decks) or nameof(LiveFeed.Dj)) ShowChanged();
+            if (e.PropertyName is nameof(LiveFeed.Dj) && Feed.Dj == "sending" && FollowsDjay) Defaults.Standard.Set(DjayHelp.WorkedKey, true);
         };
         EngineProcess.StopLeftover("show");
         EngineProcess.StopLeftover("setup");
@@ -542,7 +545,7 @@ public sealed class AppModel : Observable
 
     public ShowState ShowState => Engine.State.Kind switch
     {
-        EngineStateKind.Failed => ShowState.Failed(Engine.State.Reason),
+        EngineStateKind.Failed => ShowState.Failed(PlainFailure.Text(Engine.State.Reason, PlayingFile is null ? DjName : null)),
         EngineStateKind.Starting => ShowState.Starting,
         EngineStateKind.Running when PlayingFile is not null =>
             Feed.State == FeedState.Connected && Feed.Hello is not null ? ShowState.Playing : ShowState.Starting,
@@ -562,15 +565,46 @@ public sealed class AppModel : Observable
     /// Who the show waits for or follows, for people: the DJ laptop, else the DJ software.
     public string DjName => RemoteDJ ?? LiveSource?.App ?? "VirtualDJ";
 
+    /// The live show follows djay on this computer (not a DJ laptop's, through Amadeus Link).
+    bool FollowsDjay => RemoteDJ is null && LiveSource?.Name == DjayHelp.Source;
+
     /// What to do while the show waits for the DJ software.
     public string DjWaiting => RemoteDJ is { } r ? L("Waiting for {0}…", r)
+        : FollowsDjay ? DjayHelp.Waiting(Feed.Dj)
         : LiveSource?.Waiting ?? L("Load a track in VirtualDJ with AmadeusLink as master effect.");
 
     /// The show's state for people: "Waiting for djay Pro" rather than a fixed name.
     public string ShowTitle => ShowState.Kind == ShowStateKind.WaitingForDJ ? L("Waiting for {0}", DjName) : ShowState.Title;
 
     /// The DJ software Start (Ctrl+R) follows: the last one chosen in the Start menu.
-    public string NextSourceName => Workspace?.DJSource(Defaults.Standard.String("djSource") ?? "vdj")?.App ?? "VirtualDJ";
+    public string NextSourceName => Workspace?.DJSource(NextSource)?.App ?? "VirtualDJ";
+    static string NextSource => Defaults.Standard.String("djSource") ?? "vdj";
+
+    /// Start a live show as the operator asks for it (the Start button, its menu, Ctrl+R): with djay on this computer
+    /// first what it needs, until it has been followed here once. `edited`: plays what is being edited.
+    public async Task AskAndStartLive(XamlRoot? root, string? source = null, bool edited = true)
+    {
+        if ((source ?? NextSource) == DjayHelp.Source && root is not null && !Defaults.Standard.Bool(DjayHelp.WorkedKey))
+        {
+            if (_asking) return;  // (Ctrl+R again while the note is open)
+            _asking = true;
+            ContentDialogResult answer;
+            try
+            {
+                answer = await Dialogs.Show(new ContentDialog
+                {
+                    XamlRoot = root, Title = DjayHelp.NoteTitle, Content = UI.Text(DjayHelp.Note).Wrap(), PrimaryButtonText = L("Start Show"),
+                    SecondaryButtonText = L("Open the Guide"), CloseButtonText = L("Cancel"), DefaultButton = ContentDialogButton.Primary,
+                });
+            }
+            finally { _asking = false; }
+            if (answer == ContentDialogResult.Secondary) Dialogs.OpenURL(HelpLinks.DjayWindows);
+            if (answer != ContentDialogResult.Primary || EngineRunning) return;
+        }
+        if (edited) TakeEdited();
+        StartLive(source: source);
+    }
+    bool _asking;
 
     /// With a DJ laptop: whether Windows Firewall keeps its decks (UDP) away from the engine.
     FirewallWatch? _engineFirewall;

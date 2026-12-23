@@ -250,3 +250,32 @@ def test_a_window_that_cannot_be_read_never_stops_the_show(monkeypatch, capsys, 
     assert isinstance(d.window, djay.NoWindow) and "OSC output only" in capsys.readouterr().out
     with pytest.raises(type(error)):  # neither its window nor its output: nothing to follow
         djay.Djay(link=0, streamed=0, osc=0)
+
+
+def test_the_apps_hear_what_djay_does_while_the_show_waits(monkeypatch):
+    """djay open without sending (free djay 6, or OSC off): said after a while, and gone as soon as it sends."""
+    from amadeus.show.sources import djay
+
+    d = djay.Djay.__new__(djay.Djay)
+    d.window, d.open_since, d.looked = djay.NoWindow(), None, -djay.LOOK_S
+    sending, running = [False], [[]]
+    monkeypatch.setattr(d, "_osc_on", lambda now=None: sending[0], raising=False)
+    monkeypatch.setattr(djay.system, "processes", lambda: running[0])
+    t = [100.0]
+    monkeypatch.setattr(djay.time, "monotonic", lambda: t[0])
+
+    def after(s):
+        for _ in range(int(s)):
+            t[0] += 1.0
+            d._look(t[0])
+        return d.hint()
+
+    assert after(30) is None  # djay isn't open: nothing to say but what to load
+    running[0] = [(7, r"C:\\Program Files\\WindowsApps\\djay Pro.exe"), (8, "python -m amadeus live --source djay")]
+    assert after(5) is None and after(15) == "silent"
+    sending[0] = True
+    assert after(1) == "sending"
+    sending[0] = False
+    assert after(1) is None and after(20) == "silent"
+    running[0] = running[0][1:]  # djay closed; our own engine isn't djay
+    assert after(5) is None

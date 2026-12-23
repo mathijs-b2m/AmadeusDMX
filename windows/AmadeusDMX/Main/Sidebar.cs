@@ -141,7 +141,7 @@ public sealed class EngineFooter(AppModel model, MainWindow window)
                 rows.Add(PowerWarning.Build(model.Power, () => model.SetMode(ShowMode.Perform)));
         }
         if (state.Kind == ShowStateKind.Failed)
-            rows.Add(UI.Text(state.Reason, Font.Caption).Secondary().Wrap(3));
+            rows.Add(UI.Text(state.Reason, Font.Caption).Secondary().Wrap(6));
         else if (model.Feed.Link is { } link && model.EngineRunning)
         {
             var line = UI.Label(link.Up ? "laptopcomputer" : "exclamationmark.triangle.fill", LinkLine(link), Font.Caption)

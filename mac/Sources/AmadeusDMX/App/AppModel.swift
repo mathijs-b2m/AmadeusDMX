@@ -379,6 +379,9 @@ final class AppModel {
 
     func refreshPacks() async { packs = await workspace?.packs() ?? [] }
 
+    /// Instrument analysis, while it isn't installed (the decks' grey instruments icon installs it).
+    var missingInstrumentPack: PackInfo? { packs?.first { $0.name == "instruments" && !$0.installed } }
+
     /// Genre recognition, while it isn't installed: without it a track's genre is a guess, so the apps ask for it.
     var missingGenrePack: PackInfo? { packs?.first { $0.name == "genre" && !$0.installed } }
 
@@ -461,7 +464,7 @@ final class AppModel {
 
     var showState: ShowState {
         switch engine.state {
-        case .failed(let why): return .failed(why)
+        case .failed(let why): return .failed(PlainFailure.text(why, dj: playingFile == nil ? djName : nil))
         case .starting: return .starting
         case .running:
             if playingFile != nil { return feed.state == .connected && feed.hello != nil ? .playing : .starting }

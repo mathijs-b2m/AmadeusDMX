@@ -176,6 +176,11 @@ class Source:
     def status(self) -> dict:
         return {"name": self.name, "source": self.label, "up": self.alive(), "packets": self.packets}
 
+    def hint(self) -> str | None:
+        """Why the show still waits, when the integration knows more than that nothing comes in: "silent" (the DJ
+        software is open but sends nothing), "sending" (it can be followed), None (can't say). The apps explain it."""
+        return None
+
     def close(self):
         pass
 
