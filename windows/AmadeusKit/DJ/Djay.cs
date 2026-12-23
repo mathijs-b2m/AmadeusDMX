@@ -198,14 +198,15 @@ public sealed class DjayReader<T> : IDJReader
         lock (_lock) c = _controls;
         Dictionary<int, OscTrack> found = [];
         HashSet<int> unknown = [];
-        foreach (var (n, sent, by, length, unnamed) in osc.Tracks())
+        foreach (var (n, sent, by, exact, _) in osc.Tracks())
         {
-            var (title, artist) = (sent ?? "", by);
-            if (unnamed)  // we started mid-set: ask djay again, and take it from the window meanwhile, if it says
+            var (title, artist, length) = (sent ?? "", by, exact);
+            if (sent is null)  // we started mid-set: ask djay again, and take it from the window meanwhile, if it says
             {
                 osc.AskAll(now);
                 title = Value(c, DjayLabels.Label(DjayLabels.Title, n)) ?? "";
                 artist = Value(c, DjayLabels.Label(DjayLabels.Artist, n)) ?? "";
+                if (title.Length > 0 && length <= 0) length = ShownLength(c, n);
             }
             if (title.Length == 0) continue;
             OscTrack? t;
@@ -388,8 +389,9 @@ public sealed class DjayReader<T> : IDJReader
     {
         IReadOnlyList<int> numbers;
         lock (_lock) numbers = _controls.Decks;
-        if (_osc is { } osc && osc.Fresh(now)) numbers = [.. osc.Tracks().Select(t => t.Deck)];
         var read = Decks(now).ToDictionary(d => d.Deck);
+        if (_osc is { } osc && osc.Fresh(now))
+            numbers = [.. osc.Tracks().Where(t => t.Title is not null || t.Unnamed || read.ContainsKey(t.Deck)).Select(t => t.Deck)];
         return string.Join("\n", numbers.Select(n => read.TryGetValue(n, out var d) ? d.Line : $"{n}: no track"));
     }
 }

@@ -99,11 +99,12 @@ final class Djay: DJReader, @unchecked Sendable {
         lock.unlock()
         var unknown: Set<Int> = []
         for (n, d) in osc.decks {
-            var title = d.title ?? "", artist = d.artist ?? ""
-            if d.unnamed {  // we started mid-set: ask djay again, and take it from the window meanwhile, if we may
+            var title = d.title ?? "", artist = d.artist ?? "", length = d.duration
+            if d.nameless {  // we started mid-set: ask djay again, and take it from the window meanwhile, if we may
                 osc.askAll(now)
                 title = value(c, "Title, Deck \(n)") ?? ""
                 artist = value(c, "Artist, Deck \(n)") ?? ""
+                if !title.isEmpty, length <= 0 { length = shownLength(c, n) }
             }
             guard !title.isEmpty, d.loaded != false else {
                 lock.lock(); oscTracks[n] = nil; lock.unlock()
@@ -114,7 +115,7 @@ final class Djay: DJReader, @unchecked Sendable {
             lock.unlock()
             if (title, artist) != (t.title, t.artist) || t.file.isEmpty {
                 (t.title, t.artist) = (title, artist)
-                (t.file, t.stream) = find(title: title, artist: artist, length: d.duration)
+                (t.file, t.stream) = find(title: title, artist: artist, length: length)
             }
             if t.file.isEmpty && t.stream == nil { unknown.insert(n) }
             lock.lock(); oscTracks[n] = t; lock.unlock()
@@ -302,8 +303,10 @@ final class Djay: DJReader, @unchecked Sendable {
         lock.lock()
         var numbers = controls.decks
         lock.unlock()
-        if osc.fresh(now) { numbers = osc.decks.filter { $0.value.title != nil || $0.value.unnamed }.keys.sorted() }
         let read = Dictionary(uniqueKeysWithValues: decks(at: now).map { ($0.deck, $0) })
+        if osc.fresh(now) {
+            numbers = osc.decks.filter { $0.value.title != nil || $0.value.unnamed || read[$0.key] != nil }.keys.sorted()
+        }
         return numbers.map { read[$0]?.line ?? "\($0): no track" }.joined(separator: "\n")
     }
 
