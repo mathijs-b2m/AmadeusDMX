@@ -320,6 +320,7 @@ public struct TrackStatus: Decodable, Sendable, Equatable {
     public var aiTotal: Int?
     public var lights: String?
     public var elapsed: Int?
+    public var writing: Bool?  // its show is being written for this rig (the plan is there)
     public var stream: String?  // a streamed track ("spotify"): its local copy is fetched first
     public var copy: String?
     /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
@@ -331,7 +332,7 @@ public struct TrackStatus: Decodable, Sendable, Equatable {
     public var timecodeFrom: String?
 
     enum CodingKeys: String, CodingKey {
-        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, stream, copy, timecode
+        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, writing, stream, copy, timecode
         case timecodeStep = "timecode_step", timecodeSteps = "timecode_steps", timecodeText = "timecode_text"
         case timecodeFrom = "timecode_from"
     }

@@ -66,7 +66,7 @@ struct DirectorChoiceSection: View {
             Text(model.selectedSet.isEmpty ? "Choose a set first."
                  : "For the set \(model.selectedSet) on the rig \(model.selectedRig), like the director menu in the toolbar. A running show switches at once; tracks already decided keep their plan until they are decided again. Rules: instant, offline. OpenAI: needs the key below, ~1 s per phrase. Local: free and offline in Ollama, slower (~7 s per phrase on a laptop).")
         }
-        .task(id: "\(model.selectedRig)|\(model.selectedSet)") { await load() }
+        .task(id: "\(model.selectedRig)|\(model.selectedSet)|\(model.directorChanges)") { await load() }
     }
 
     private func load() async {
@@ -101,7 +101,7 @@ struct DirectorChoiceSection: View {
         current = value
         Task {
             do {
-                try await model.api.setDirector(value, rig: model.selectedRig, set: model.selectedSet)
+                try await model.setDirector(value)
                 problem = nil
             } catch {
                 current = before

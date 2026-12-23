@@ -74,6 +74,9 @@ def lux_at(lm: float, beam_deg: float, dist_m: float) -> float:
 class DjSpots:
     """The rig's DJ spots and how each lights the DJ."""
 
+    def master(self) -> float:
+        return float(self.rig.get("safety", {}).get("master", 1.0))
+
     def __init__(self, rig: dict):
         fixtures = {f["id"]: f for f in rig.get("fixtures", [])}
         els = [e for e in rig.get("elements", []) if is_dj_spot(fixtures.get(e["fixture"], {}))]
@@ -82,7 +85,6 @@ class DjSpots:
         self.stage_ids = [
             e["id"] for e in rig.get("elements", []) if e["kind"] in STAGE_KINDS and e["id"] not in set(self.ids)
         ]
-        self.master = lambda: float(rig.get("safety", {}).get("master", 1.0))
         self._level: float | None = None  # the stage's light, followed slowly
         self._t: float | None = None
         self.spots: dict[str, dict] = {}

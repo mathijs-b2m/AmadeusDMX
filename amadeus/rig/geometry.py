@@ -164,6 +164,30 @@ def fk(fx: dict, defn: dict, pan_norm: float, tilt_norm: float) -> np.ndarray:
     return R @ d if R is not None else d
 
 
+class Aims:
+    """`fk` for many heads at once: what the visualisers get every frame, on a big rig the dearest part of it."""
+
+    def __init__(self, heads: list[tuple[dict, dict]]):
+        def each(f):
+            return np.array([f(fx, defn) for fx, defn in heads], dtype=float)
+
+        self.P, self.T, self.ph, self.th = each(_ranges).reshape(-1, 4).T
+        self.pan_way = each(lambda fx, _: -1 if fx.get("pan_invert") else 1)
+        self.tilt_way = each(lambda fx, _: -1 if fx.get("tilt_invert") else 1)
+        self.rot = each(lambda fx, _: fx.get("rot_deg", 0.0))
+        self.up = each(lambda fx, _: _up(fx))
+        self.rolled = [(k, R) for k, (fx, _) in enumerate(heads) if (R := mount_roll(fx)) is not None]
+
+    def __call__(self, pan, tilt) -> np.ndarray:
+        phi = np.radians((np.asarray(pan) * self.P - self.ph) * self.pan_way - self.rot)
+        theta = np.radians((np.asarray(tilt) * self.T - self.th) * self.tilt_way)
+        s = np.sin(theta)
+        d = np.stack([s * np.sin(phi), s * np.cos(phi), self.up * np.cos(theta)], axis=1)
+        for k, R in self.rolled:
+            d[k] = R @ d[k]
+        return d
+
+
 def ik(
     fx: dict, defn: dict, d: np.ndarray, prev: tuple[float, float] | None, w_pan: float = 1.0, w_tilt: float = 1.0
 ) -> tuple[float, float]:

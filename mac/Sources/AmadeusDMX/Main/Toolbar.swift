@@ -100,12 +100,13 @@ struct DirectorMenu: View {
         }
         .disabled(model.selectedSet.isEmpty)
         .help("Decision model of this set: \(options.first { $0.value == current }?.label ?? current)")
-        .task(id: "\(model.selectedRig)|\(model.selectedSet)") { await load() }
+        .task(id: "\(model.selectedRig)|\(model.selectedSet)|\(model.directorChanges)|\(current.isEmpty && model.setupReady)") { await load() }
     }
 
     private var short: String {
         switch current {
-        case "", "rules": "Rules"
+        case "": "Director"  // (not read yet)
+        case "rules": "Rules"
         case let d where d.hasPrefix("ollama:"): "AI · " + d.dropFirst(7)
         default: "AI"
         }
@@ -113,9 +114,11 @@ struct DirectorMenu: View {
 
     private func load() async {
         guard !model.selectedSet.isEmpty, await model.ensureSetupService() else { return }
+        // the set's own first: listing the models can take a while (it looks for a local one), or fail
+        if let raw = try? await model.api.rig(rig: model.selectedRig, set: model.selectedSet) {
+            current = raw["director"] as? String ?? "rules"
+        }
         options = (try? await model.api.directors()) ?? []
-        let raw = try? await model.api.rig(rig: model.selectedRig, set: model.selectedSet)
-        current = raw?["director"] as? String ?? "rules"
     }
 
     private func choose(_ value: String) {
@@ -123,7 +126,7 @@ struct DirectorMenu: View {
         current = value
         Task {
             do {
-                try await model.api.setDirector(value, rig: model.selectedRig, set: model.selectedSet)
+                try await model.setDirector(value)
                 problem = nil
             } catch {
                 current = before

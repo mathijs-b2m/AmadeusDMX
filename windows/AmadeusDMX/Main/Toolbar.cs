@@ -110,7 +110,8 @@ public sealed class DirectorMenu(AppModel model)
 
     string Short => _current switch
     {
-        "" or "rules" => L("Rules"),
+        "" => L("Director"),  // (not read yet)
+        "rules" => L("Rules"),
         var d when d.StartsWith("ollama:", StringComparison.Ordinal) => L("AI · {0}", d[7..]),
         _ => L("AI"),
     };
@@ -130,9 +131,11 @@ public sealed class DirectorMenu(AppModel model)
             return UI.Menu([.. items]);
         });
         Show();
-        // the set's director: read again whenever the show's set or rig changes (SwiftUI's .task(id:))
+        // the set's director: read again whenever the show's set or rig changes (SwiftUI's .task(id:)), it is chosen
+        // elsewhere (Settings), or the setup service comes up (later than the menu waited for it, on a slow computer)
+        _button.Bind(model, [nameof(AppModel.SetupReady)], b => { if (model.SetupReady && _current == "") _ = Load(); });
         _button.Bind(model, [nameof(AppModel.CompactToolbar)], _ => Show());
-        return _button.Bind(model, [nameof(AppModel.SelectedRig), nameof(AppModel.SelectedSet)], b => { _ = Load(); });
+        return _button.Bind(model, [nameof(AppModel.SelectedRig), nameof(AppModel.SelectedSet), nameof(AppModel.DirectorChanges)], b => { _ = Load(); });
     }
 
     void Show()
@@ -150,10 +153,12 @@ public sealed class DirectorMenu(AppModel model)
         if (set.Length == 0 || !await model.EnsureSetupService()) return;
         try
         {
-            _options = await model.Api.Directors();
+            // the set's own first: listing the models can take a while (it looks for a local one), or fail
             var raw = await model.Api.Rig(rig, set);
             if ((rig, set) != (model.SelectedRig, model.SelectedSet)) return;  // changed meanwhile: that load wins
             _current = raw.GetValueOrDefault("director")?.String ?? "rules";
+            Show();
+            _options = await model.Api.Directors();
         }
         catch (Exception e) when (e is HttpRequestException or SetupAPIException or TaskCanceledException or System.Text.Json.JsonException) { }
         Show();
@@ -166,7 +171,7 @@ public sealed class DirectorMenu(AppModel model)
         Show();
         try
         {
-            await model.Api.SetDirector(value, model.SelectedRig, model.SelectedSet);
+            await model.SetDirector(value);
             _problem = null;
         }
         catch (Exception e) when (e is HttpRequestException or SetupAPIException or TaskCanceledException or System.Text.Json.JsonException)

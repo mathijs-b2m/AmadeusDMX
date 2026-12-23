@@ -78,6 +78,7 @@ public final class LiveFeed {
         loop?.cancel(); loop = nil
         generation += 1
         state = .idle
+        decks = []  // (the show they were on is over, or this feed no longer follows it)
     }
 
     /// Tell the engine something (a JSON object), e.g. `["type": "arc", "knob": ["intensity": 0.7]]`.
@@ -154,7 +155,11 @@ public final class LiveFeed {
         }
         task.cancel(with: .goingAway, reason: nil)
         await feed?.set(state: .connecting, gen: gen)
+        await feed?.clearDecks(gen: gen)
     }
+
+    /// The show ended: its decks go. (The next one may be a file, whose frames name no decks.)
+    private func clearDecks(gen: Int) { if gen == generation, !decks.isEmpty { decks = [] } }
 
     private func set(state s: State, gen: Int) { if gen == generation, state != s { state = s } }
     private func set(hello h: Hello?, gen: Int) { if gen == generation { hello = h } }

@@ -31,6 +31,7 @@ from amadeus.show import feed as feedlib
 from amadeus.show import prefs
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
+from amadeus.show.helper import Helpers
 from amadeus.show.looklog import LookLog
 from amadeus.show.mixer import Mixer
 from amadeus.show.padlive import PadTaps
@@ -250,13 +251,15 @@ async def run(
     follow_set = director is None  # no --director: the set's decision model, following changes to it
     director = director or rig.get("director", "rules")
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
-    shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig))
+    helpers = Helpers()  # the tracks are prepared beside the light loop, not in it
+    shows = TrackShows(rig, director, cache, real_output=drives_real_lights(sender, rig), helpers=helpers)
     follower = DirectorFollower(show, shows, follow_set)
     standins = StandIns(
         rig,
         shows.real_output,
         lambda: shows.named or shows.set_genre.current or "",
         lambda: not arc.lightshow and prefs.ambient(arc.prefs),
+        helpers,
     )
     handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
     waiting: dict[int, tuple] = {}  # per deck: (its new plan's show, the track time it takes over, from when)
@@ -526,6 +529,7 @@ async def run(
                     feed.send(status, fixtures, states)
                 await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
         finally:
+            helpers.close()
             looks.close()
             arc.save(time.time())
             if sender:

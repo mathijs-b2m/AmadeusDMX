@@ -176,7 +176,9 @@ class StandIns:
     track's length. When the DJ software says which part of the track plays (djay: Buildup, Drop, Breakdown …), the
     groove plays as that part (KINDS); the part it says comes next is built ahead."""
 
-    def __init__(self, rig: dict, real_output: bool = False, style_genre=lambda: "", ambient=lambda: False):
+    def __init__(self, rig: dict, real_output: bool = False, style_genre=lambda: "", ambient=lambda: False,
+                 helpers=None):  # fmt: skip
+        self.helpers = helpers  # processes for the building, beside a running light loop (show/helper.py)
         self.rig, self.real_output, self.style_genre, self.ambient = rig, real_output, style_genre, ambient
         self.shows: dict[tuple, tuple] = {}  # (deck, bpm, style, kind) → show (an engine per deck: it keeps state)
         self.playing: dict[int, tuple] = {}  # deck → (kind, show) it last got: kept while the next kind builds
@@ -259,7 +261,9 @@ class StandIns:
     def _build(self, key: tuple):
         n, bpm, style, kind = key
         try:
-            show = build(self.rig, bpm, LOOP_PHRASES * BARS * 4 * 60.0 / bpm, style, self.real_output, kind)
+            what = (bpm, LOOP_PHRASES * BARS * 4 * 60.0 / bpm, style, self.real_output, kind)
+            show = self.helpers.groove(self.rig, *what) if self.helpers is not None else None
+            show = show or build(self.rig, *what)
         except BaseException as e:  # noqa: BLE001 - a stand-in must never stop the show
             print(f"  ⚠ no stand-in show at {bpm:.1f} BPM: {e}")
             show = None

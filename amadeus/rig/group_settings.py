@@ -94,6 +94,18 @@ def follow(groups: dict | None, main=_UNSET) -> None:
     _live_main = _UNSET if groups is None and main is _UNSET else main
 
 
+def current() -> tuple:
+    """What `follow` was told last, for a helper process (show/helper.py) that builds a show for this one."""
+    return _live, _live_main is not _UNSET, None if _live_main is _UNSET else _live_main
+
+
+def restore(now: tuple) -> None:
+    """`current()` of another process, here."""
+    global _live, _live_main
+    _live, has_main, main = now
+    _live_main = main if has_main else _UNSET
+
+
 def light_groups(rig: dict, heads: list[dict] | None = None) -> list[dict]:
     """Every group of lights on the rig: [{name, heads (a head group), cls, ids (fixture ids), auto (formed by where
     they stand or what they are, not by hand), how (why, in words), lead, max}], the head

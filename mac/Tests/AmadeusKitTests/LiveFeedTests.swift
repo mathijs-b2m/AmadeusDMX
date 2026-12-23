@@ -10,14 +10,18 @@ import Testing
 private final class FakeFeed: @unchecked Sendable {
     let listener: NWListener
     private let queue = DispatchQueue(label: "fake-feed")
+    private var clients: [NWConnection] = []
 
-    init() throws {
+    func stop() { queue.sync { listener.cancel(); clients.forEach { $0.cancel() } } }
+
+    init(decks: String = "") throws {
         let params = NWParameters.tcp
         params.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
         listener = try NWListener(using: params, on: .any)
-        listener.newConnectionHandler = { [queue] c in
+        listener.newConnectionHandler = { [queue, weak self] c in
             c.start(queue: queue)
-            let frame = Data(#"{"type": "frame", "lite": true, "t": 1.0, "phrase": 0}"#.utf8)
+            self?.clients.append(c)
+            let frame = Data(#"{"type": "frame", "lite": true, "t": 1.0, "phrase": 0\#(decks)}"#.utf8)
             func tick() {
                 let meta = NWProtocolWebSocket.Metadata(opcode: .text)
                 let ctx = NWConnection.ContentContext(identifier: "frame", metadata: [meta])
@@ -59,4 +63,22 @@ private final class FakeFeed: @unchecked Sendable {
         try await Task.sleep(for: .milliseconds(300))  // the stopped loop's last word arrives meanwhile
         #expect(feed.state == .connected, "switch \(i): still connected after the old connection ended")
     }
+}
+
+/// A show that stopped leaves no deck on screen: the next one may be a file, whose frames name no decks.
+@MainActor
+@Test func theDecksGoWithTheirShow() async throws {
+    let server = try FakeFeed(decks: #", "decks": [{"deck": 1, "track": "song", "vol": 1, "play": true, "ready": true}]"#)
+    let port = try await server.start()
+    let feed = LiveFeed(url: URL(string: "ws://127.0.0.1:\(port)")!)
+    feed.start()
+    func wait(_ until: () -> Bool) async throws {
+        for _ in 0..<150 where !until() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    try await wait { feed.decks.count == 1 }
+    #expect(feed.decks.count == 1)
+    server.stop()
+    try await wait { feed.decks.isEmpty }
+    #expect(feed.decks.isEmpty)
+    feed.stop()
 }

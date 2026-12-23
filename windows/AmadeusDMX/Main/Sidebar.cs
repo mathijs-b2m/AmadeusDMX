@@ -288,15 +288,16 @@ public static class PowerWarning
     {
         var ratio = (power.Stage.Cpu + power.Gpu) / Math.Max(power.Engine.Cpu, 0.05);
         string? why = power.Hot ? L("The computer is getting hot") : power.LowPower ? L("Battery saver is on") : power.OnBattery ? L("On battery") : null;
-        var cost = ratio >= 1.5 ? L("3D {0}× the lights", Math.Round(ratio)) : L("3D stage is heavy");
+        var cost = L("3D is heavy");
         var shortText = power.Hot ? L("Hot · {0}", cost) : power.LowPower ? L("Battery Saver · {0}", cost) : power.OnBattery ? L("Battery · {0}", cost) : cost;
         var longCost = ratio >= 1.5 ? L("the 3D stage takes {0}× what the lights do", Math.Round(ratio)) : L("the 3D stage adds to the load");
         var reason = why is null ? L("{0}. During a gig, Perform Only keeps the lights on time.", longCost)
             : L("{0}: {1}. During a gig, Perform Only keeps the lights on time.", why, longCost);
         var button = UI.Button(L("Perform Only"), performOnly).Font(Font.Caption).Padding(6, 2);
         return UI.HStack(6,
-            UI.Label("exclamationmark.triangle.fill", shortText, Font.Caption).Foreground(Tint.Orange),
-            UI.Spacer(4),
+            UI.Icon("exclamationmark.triangle.fill", Theme.Size(Font.Caption)).Foreground(Tint.Orange),
+            UI.Text(shortText, Font.Caption).Foreground(Tint.Orange).Lines(1),  // (on its own in the row: it gives way, not the button)
+            UI.Spacer(),
             button)
         .Tooltip(L("{0} Perform Only: the lights only, no 3D stage, so the computer's power goes to the show.", reason));
     }

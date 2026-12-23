@@ -22,7 +22,7 @@ public sealed class DirectorChoiceSection(AppModel model)
         var section = Form.Section(UI.Text(L("Who decides the show"), Font.Subheadline).Secondary().Bold(), [_body], _footer);
         Show();
         // read again whenever the show's set or rig changes (SwiftUI's .task(id:))
-        return section.Bind(model, [nameof(AppModel.SelectedRig), nameof(AppModel.SelectedSet)], c => { _ = Load(); });
+        return section.Bind(model, [nameof(AppModel.SelectedRig), nameof(AppModel.SelectedSet), nameof(AppModel.DirectorChanges)], c => { _ = Load(); });
     }
 
     void Show()
@@ -110,7 +110,7 @@ public sealed class DirectorChoiceSection(AppModel model)
         Show();
         try
         {
-            await model.Api.SetDirector(value, model.SelectedRig, model.SelectedSet);
+            await model.SetDirector(value);
             _problem = null;
         }
         catch (Exception e) when (IsApiError(e))

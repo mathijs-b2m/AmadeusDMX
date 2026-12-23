@@ -361,6 +361,21 @@ def system_stats() -> dict:
     return {"busy_s": total - _seconds(idle), "total_s": total, "mem_free_pct": 100 - int(m.load)}
 
 
+def memory_gb() -> float:
+    """The computer's memory, 0 when it can't be read."""
+    try:
+        if not WINDOWS:
+            return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        import ctypes
+
+        m = _MemoryStatus()
+        m.length = ctypes.sizeof(m)
+        _kernel32().GlobalMemoryStatusEx(ctypes.byref(m))
+        return m.total / 2**30
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
 def _win_processes(command_lines: bool = False) -> list[tuple[int, str, int, str]]:
     """Windows: (pid, program, threads, command line or "") of every process (a Toolhelp snapshot)."""
     import ctypes

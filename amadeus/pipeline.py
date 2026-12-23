@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import threading
 import time
@@ -98,14 +99,20 @@ def get_plan(
     rig: dict | None = None,
     progress=None,
     style_genre=None,
+    saved_only: bool = False,
+    analysis=None,
 ):
     """Analysis + plan for a track. With a rig of several head groups, the director also decides how the
     groups work together (and the plan is cached per group layout).
 
     The plan follows the house style of the track's genre, or of `style_genre`: a genre, or a function of the
-    analysis giving one (a live set's genre, amadeus/director/style.py). The plan is cached per style."""
+    analysis giving one (a live set's genre, amadeus/director/style.py). The plan is cached per style.
+
+    `saved_only`: OpenAI is chosen and there is no key: its plan only when an earlier answer of its is saved, else
+    None (the rules would stand in for every phrase, and their plan is there already).
+    `analysis`: the track's, just made (its helper process, show/helper.py)."""
     director = normalize_director(director)
-    a = analyze(wav, CACHE, tempo=tempo)
+    a = copy.copy(analysis) if analysis is not None else analyze(wav, CACHE, tempo=tempo)
     if director in (LIGHTSHOW, TIMECODE):  # switched on by hand: a show piece, for any track
         if a.hits is None:
             from amadeus.audio import hits
@@ -145,9 +152,11 @@ def get_plan(
         plan = load_plan(path)
         if not (model_plan and aikey.stood_in(plan, director)):  # (one saved by an older version, rules inside)
             return a, plan
+    base = plan_path(wav, director, tempo).name.split(f".{_file_tag(director)}.")[0]
+    if saved_only and director == "openai" and not (CACHE / f"{base}.decisions-cache.json").exists():
+        return a, None
     model = f" ({MODEL})" if director == "openai" else ""
     print(f"Directing {len(a.phrases)} phrases with the {director} director{model} …")
-    base = plan_path(wav, director, tempo).name.split(f".{_file_tag(director)}.")[0]
     if director == CINEMATIC:
         d = CinematicDirector()
     elif director == LIGHTSHOW:

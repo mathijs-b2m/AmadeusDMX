@@ -443,7 +443,11 @@ public static class Decks
             steps.Add(new(L("Timecode"), "metronome", s.Timecode, s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}" : null,
                 s.Timecode == "running" ? null : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
         else
-            steps.Add(new(L("AI"), "sparkles", s.Ai, s.Ai == "running" ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+        {
+            var deciding = s.Ai == "running" && s.Writing != true;  // (writing the show: the AI has decided every phrase)
+            steps.Add(new(L("AI"), "sparkles", s.Ai == "running" && !deciding ? "done" : s.Ai, deciding ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+            if (s.Writing == true) steps.Add(new(L("Show"), "pencil", "running", L("Writing the show")));
+        }
         return steps;
     }
 
@@ -476,6 +480,7 @@ public static class Director
     public static string RulesNote(IReadOnlyList<DeckInfo> decks)
     {
         var st = decks.Select(d => d.Status).FirstOrDefault(s => s?.Lights == "rules");
+        if (st?.Ai == "running" && st.Writing == true) return L("Quick plan for now: the AI has decided this track and its show is being written.");
         if (st?.Ai == "running")
             return L("Quick plan for now: the AI is still deciding this track ({0}/{1} phrases). It takes over when it is done.", st.AiDone ?? 0, st.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…");
         if (st?.Stems == "running") return L("Quick plan for now: the instruments are separated first, then the AI decides.");
