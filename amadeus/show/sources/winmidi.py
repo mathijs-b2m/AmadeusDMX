@@ -1,9 +1,9 @@
 """MIDI in on Windows, through WinMM (ctypes): what the Mixxx integration needs, SysEx included.
 
 Windows can't create a MIDI port from a program the way macOS can (python-rtmidi's virtual ports don't exist
-there), so the engine opens one that is already there, by its name: a Windows MIDI Services loopback (Windows 11
-24H2 and later, in the box; the Windows app makes "Amadeus DMX") or a loopMIDI port. Both are visible to WinMM
-programs like Mixxx and this one, and both let two programs open the same port.
+there), so the engine opens one that is already there, by its name: a loopMIDI port the user made, or a Windows
+MIDI Services loopback (Windows 11 24H2 and later; Amadeus Link makes one where it can, the app doesn't). Both are
+visible to WinMM programs like Mixxx and this one, and both let two programs open the same port.
 """
 
 from __future__ import annotations

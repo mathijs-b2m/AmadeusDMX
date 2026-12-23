@@ -56,6 +56,9 @@ public sealed partial record Workspace
     public bool IntegrationSetting(string source, string key) =>
         Integrations().GetValueOrDefault(source)?[key]?.Bool ?? false;
 
+    /// A setting that is a text ({"mixxx": {"port": "…"}}), or nil.
+    public string? IntegrationText(string source, string key) => Integrations().GetValueOrDefault(source)?[key]?.String;
+
     /// Saves one setting, keeping every other one in the file.
     public void SetIntegrationSetting(string source, string key, bool value)
     {

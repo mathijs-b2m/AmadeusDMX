@@ -22,7 +22,7 @@ static class Readers
         new[] { Path.Combine(AppContext.BaseDirectory, "mixxx"), AppSettings.EngineRoot is { } root ? Path.Combine(root, "mixxx") : null }
             .FirstOrDefault(Directory.Exists);
 
-    public const string LoopMidiUrl = "https://www.tobias-erichsen.de/software/loopmidi.html";
+    public const string LoopMidiUrl = HelpLinks.LoopMidi;
 
     /// The input of the port Mixxx sends to: a loopback, so what Mixxx sends comes back on it.
     static (IDisposable, string) OpenMixxxPort(Action<byte[]> message)

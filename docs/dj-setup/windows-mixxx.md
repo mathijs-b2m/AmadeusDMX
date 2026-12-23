@@ -1,8 +1,8 @@
 # Mixxx on Windows
 
-> ⚠️ **Not tested yet on Windows.** The Mixxx mapping and script are the same as on the Mac, where they are
-> tested (Mixxx 2.5.6). What is new on Windows is the MIDI port in between, and nobody has run Mixxx for Windows
-> with it yet. Try it at home before a gig, and please
+> ⚠️ **Tried once on Windows, not at a gig yet.** Mixxx 2.6.1 with loopMIDI on a Windows 11 PC lit a show: tracks
+> found, both decks, tempo, crossfader, seeks and loops followed, with test tracks and no real fixtures.
+> Try it at home before a gig, and please
 > [tell us](https://github.com/mathijs-b2m/AmadeusDMX/issues) how it went, with your Mixxx and Windows versions.
 
 [All DJ software guides](README.md)
@@ -28,27 +28,23 @@ Pick one:
 - **loopMIDI** (free, by Tobias Erichsen, from tobias-erichsen.de): install it, open it, type `Amadeus DMX` in
   the *New port-name* box and click **+**. The port exists while loopMIDI runs, so keep it running (it can
   start with Windows). This is the simplest choice.
-- **Windows MIDI Services** (Windows 11 24H2 and later, with the MIDI Settings app installed): make a
-  *loopback* endpoint called `Amadeus DMX` in MIDI Settings. Depending on your Windows build the loopback part may
-  need Microsoft's separate *Windows MIDI Services* tools installed first; if MIDI Settings has no loopbacks,
-  use loopMIDI.
+- **Windows MIDI Services** (Windows 11 24H2 and later): make a *loopback* endpoint called `Amadeus DMX` in
+  Microsoft's MIDI Settings app. It may not be on your PC: then it is a separate preview download of some 225 MB.
+  Not tried yet; loopMIDI is.
 
 The name must be exactly **Amadeus DMX** (Windows may add `1` or `group 1` behind it; that's fine). Check: in
 Amadeus DMX, **Settings** (Ctrl+,) **› Integrations › Mixxx** says *MIDI port "Amadeus DMX": ready*. Not there?
 Click **Look Again**.
 
-### 2. Let Mixxx make its settings folder (once)
-
-Start Mixxx once and quit it. (Skip this if you have used Mixxx on this PC before.)
-
-### 3. Copy the mapping (once)
+### 2. Copy the mapping (once)
 
 In Amadeus DMX: **▶ Start › Start Live Show (Mixxx)**. This copies the Amadeus DMX mapping into
-`%LOCALAPPDATA%\Mixxx\controllers`.
+`%LOCALAPPDATA%\Mixxx\controllers`, also when Mixxx has never run on this PC. While there is no MIDI port yet, it
+says so instead and offers loopMIDI.
 
-### 4. Enable it in Mixxx (once)
+### 3. Enable it in Mixxx (once)
 
-1. Start Mixxx (after the port exists: Mixxx looks for MIDI devices only when it starts).
+1. Start Mixxx, or restart it: it looks for mappings and MIDI devices only when it starts.
 2. **Preferences › Controllers**, choose **Amadeus DMX** in the list on the left.
 3. Load the mapping **Amadeus DMX**, tick **Enabled**, click **OK**.
 

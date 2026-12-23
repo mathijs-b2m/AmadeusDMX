@@ -9,6 +9,40 @@ import CoreMIDI
 import Foundation
 import SQLite3
 
+/// A steady clock from a position that moves in steps (mixxx.py MixxxPlayhead, number for number). Mixxx sets a deck's
+/// position 15 times a second at most; read 50 times a second, most readings repeat an old one. Only a position that
+/// just moved says where the track is; in between the clock runs on at the deck's speed.
+struct MixxxPlayhead {
+    static let jumpS = 0.1, gain = 0.2, backS = 0.01, holdS = 0.15
+    private var t: Double?
+    private var pos = 0.0, raw = 0.0, moved = 0.0, speed = 1.0
+    private var moves = 0
+    private var jumped = false, wild = false
+
+    /// The position at `now`, `raw` being what Mixxx says.
+    mutating func at(_ raw: Double, _ now: Double, play: Bool, speed: Double) -> Double {
+        guard play else { t = nil; return raw }
+        if let t {
+            pos += (now - t) * self.speed
+            if raw != self.raw {
+                let off = raw - pos
+                let jump = abs(off) > Self.jumpS  // a seek or a loop: followed at once
+                wild = jump && jumped
+                jumped = jump
+                moves = jump ? 1 : moves + 1
+                pos = jump ? raw : pos + max(off * max(Self.gain, 1 / Double(moves)), -Self.backS)
+                moved = now
+            }
+        } else {
+            pos = raw; moved = now; moves = 0; jumped = false; wild = false
+        }
+        t = now
+        self.raw = raw
+        self.speed = speed
+        return wild || now - moved > Self.holdS ? raw : pos  // held still, or moved by hand or backwards: as Mixxx says
+    }
+}
+
 final class Mixxx: DJReader, @unchecked Sendable {
     let app = "Mixxx"
     static let name = "Amadeus DMX"
@@ -29,6 +63,7 @@ final class Mixxx: DJReader, @unchecked Sendable {
     private var output = MIDIEndpointRef()
     private var sysex: [UInt8] = []
     private var state: [Int: [String: Double]] = [:]
+    private var playheads: [Int: MixxxPlayhead] = [:]
     private var xfader = 0.0
     private var midiError = ""
     private let library: MixxxLibrary
@@ -116,6 +151,9 @@ final class Mixxx: DJReader, @unchecked Sendable {
         let old = state[deck]
         let newTrack = old == nil || old!["samples"] != m["samples"] || old!["rate"] != m["rate"]
         m2["since"] = newTrack ? now : old!["since"]!
+        if newTrack { playheads[deck] = MixxxPlayhead() }
+        let ratio = m["ratio"]! == 0 ? 1 : m["ratio"]!
+        m2["pos"] = playheads[deck, default: MixxxPlayhead()].at(m["pos"]!, now, play: m["play"] == 1, speed: ratio)
         state[deck] = m2
     }
 

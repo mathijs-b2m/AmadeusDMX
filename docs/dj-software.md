@@ -46,6 +46,9 @@ a track's title or file, so the track is found in Mixxx's own library (read only
 
 - Mixxx looks for MIDI devices only when it starts: start the live show first, then Mixxx. With macOS's
   IAC bus switched on (Audio MIDI Setup) and `--opt port="IAC Driver Bus 1"`, the order no longer matters.
+- **Position:** Mixxx moves a deck's position 15 times a second at most (steps of some 85 ms); read 50 times a
+  second, most readings repeat an old one. Each move sets a clock that runs on at the deck's speed in between, so
+  the lights' time doesn't jitter or step back. Seeks and loops are followed at Mixxx's next move.
 - What you hear comes slightly after Mixxx's playhead (its audio buffer, ~10–25 ms): `--opt latency=15`
   (milliseconds, any integration) compensates.
 
@@ -192,6 +195,8 @@ Windows has no way for a program to make a MIDI port of its own on the fly (pyth
 are macOS and Linux only), so the engine opens a port that is already there, by its name, and says how to get
 one when there is none:
 
+- **loopMIDI** (Tobias Erichsen, free): make a port called `Amadeus DMX`; it loops back the same way. Tried with
+  Mixxx 2.6.1 on Windows 11: the port is found and shown as ready.
 - **Windows MIDI Services** (in the box from Windows 11 24H2, with the service and its SDK runtime): a *basic
   loopback* endpoint (`MidiBasicLoopbackManager` in the SDK, or MIDI Settings ▸ loopbacks) named
   `Amadeus DMX` gives one input and one output port of that name; what Mixxx sends to the output arrives on
@@ -199,7 +204,6 @@ one when there is none:
   ports would otherwise share a name, at most 31 characters. Programs using WinMM (Mixxx through PortMidi,
   and this integration) see these ports, and several programs can open the same port at once. A *paired*
   loopback (A/B) works too, Mixxx on one side and `--opt port="…"` naming the other.
-- **loopMIDI** (Tobias Erichsen, free): make a port called `Amadeus DMX`; it loops back the same way.
 
 The engine matches the name exactly or with what Windows adds at the end (`Amadeus DMX 1`, `Amadeus DMX
 group 1`). The port must exist before Mixxx starts (Mixxx looks for devices only then); unlike on macOS, the

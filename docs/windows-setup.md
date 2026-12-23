@@ -120,7 +120,7 @@ try yours at home before a gig. Each one step by step, with what to check when i
 1. Windows doesn't let a program make a MIDI port, so make one once: install **loopMIDI** (free, from
    tobias-erichsen.de) and add a port called exactly `Amadeus DMX`. **Settings › Integrations › Mixxx** then
    says it's ready.
-2. **Start › Start Live Show (Mixxx)** (this copies the mapping into Mixxx), then start Mixxx.
+2. **Start › Start Live Show (Mixxx)** (this copies the mapping into Mixxx), then start or restart Mixxx.
 3. In Mixxx: **Preferences › Controllers › Amadeus DMX**, load the mapping **Amadeus DMX**, tick **Enabled**.
 
 **djay Pro 6** (with a Pro subscription)
