@@ -299,6 +299,12 @@ public class ShowLogicTests
         Assert.Equal(["running", "done", "running", "running"], steps.Select(x => x.State));
         Assert.Equal(Tone.Green, steps[1].Tone);
         Assert.Equal("Analysis: done", steps[1].Hint);
+        // the AI has decided every phrase, its show is being written: said, not a counter that stands still
+        var writing = Decks.Steps(s with { Stems = "done", AiDone = 9, AiTotal = 9, Writing = true });
+        Assert.Equal([null, null, null, null, "Writing the show"], writing.Select(x => x.Extra));
+        Assert.Equal(["done", "running"], writing.Skip(3).Select(x => x.State));
+        Assert.Equal(["Ready"], Decks.Shown(new TrackStatus { Analysis = "done", Stems = "done", Ai = "done" }).Select(x => x.Title));
+        Assert.Equal(4, Decks.Shown(new TrackStatus { Analysis = "done", Stems = "done", Ai = "done", Writing = true }).Count);
         Assert.Equal("AI: waiting", new Decks.Step("AI", "sparkles", null).Hint);
         Assert.Equal(Tone.Secondary, new Decks.Step("AI", "sparkles", "n/a").Tone);
         // the instruments' pack isn't installed: said, also once the rest is ready

@@ -279,6 +279,14 @@ final class AppModel {
         return nil
     }
     var setupReady = false
+    /// Counts the changes of a set's decision model: the toolbar's menu and the Settings page both show it.
+    private(set) var directorChanges = 0
+
+    func setDirector(_ value: String) async throws {
+        try await api.setDirector(value, rig: selectedRig, set: selectedSet)
+        directorChanges += 1
+    }
+
     /// What the setup service found out about the key in use (it holds the current key), see `aiKeyWarning`.
     var aiKeyChecked: String?
     /// OpenAI refuses the key: the warning. The running show has the last word, it may hold an older key.

@@ -118,6 +118,7 @@ public sealed class LiveFeed : Observable, IDisposable
         _loop?.Cancel();
         _loop = null;
         State = FeedState.Idle;
+        Decks = [];  // (the show they were on is over, or this feed no longer follows it)
     }
 
     public void Dispose() => Stop();
@@ -217,7 +218,7 @@ public sealed class LiveFeed : Observable, IDisposable
             if (socket.State == WebSocketState.Open)
                 try { await socket.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, null, CancellationToken.None); }
                 catch (Exception e) when (e is WebSocketException or ObjectDisposedException) { }
-            _ui.Post(() => { if (_loop == loop) { State = FeedState.Connecting; Dj = null; } });
+            _ui.Post(() => { if (_loop == loop) { State = FeedState.Connecting; Dj = null; Decks = []; } });
         }
     }
 

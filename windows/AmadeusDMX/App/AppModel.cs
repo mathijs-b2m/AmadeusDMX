@@ -353,6 +353,16 @@ public sealed class AppModel : Observable
         : line.Contains("written and saved") ? L("Written and saved for this set and rig: it plays from the saved show next time")
         : line.Contains("playing the saved show") ? L("Playing the saved show, written earlier for this set and rig")
         : null;
+    /// Counts the changes of a set's decision model: the toolbar's menu and the Settings page both show it.
+    int _directorChanges;
+    public int DirectorChanges { get => _directorChanges; private set => Set(ref _directorChanges, value); }
+
+    public async Task SetDirector(string value)
+    {
+        await Api.SetDirector(value, SelectedRig, SelectedSet);
+        DirectorChanges++;
+    }
+
     bool _setupReady;
     public bool SetupReady { get => _setupReady; private set => Set(ref _setupReady, value); }
     string? _aiKeyChecked;

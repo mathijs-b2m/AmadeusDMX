@@ -170,6 +170,7 @@ struct DirectorInspector: View {
 
     private var rulesNote: String {
         let st = model.feed.decks.compactMap(\.status).first { $0.lights == "rules" }
+        if st?.ai == "running", st?.writing == true { return "Quick plan for now: the AI has decided this track and its show is being written." }
         if st?.ai == "running" {
             return "Quick plan for now: the AI is still deciding this track (\(st?.aiDone ?? 0)/\(st?.aiTotal.map(String.init) ?? "…") phrases). It takes over when it is done."
         }

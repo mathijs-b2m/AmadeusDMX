@@ -25,8 +25,6 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
 - **djay Pro:** a track that was already on a deck, not played yet, when you start Amadeus Link or the show is found right away; before, you had to press play or load it again. On a Mac this needs the Accessibility permission.
 - **Mixxx:** the lights keep steadier time with the music. Mixxx gives its position only 15 times a second, which made the show's clock jump a little back and forth; it now runs evenly in between. In Amadeus DMX and in Amadeus Link.
-- **Mixxx:** las luces siguen la música con un tiempo más parejo. Mixxx da su posición solo 15 veces por segundo, y por eso el reloj del show saltaba un poco hacia adelante y hacia atrás; ahora avanza parejo entre una y otra. En Amadeus DMX y en Amadeus Link.
-- **Windows:** al iniciar un show con **Mixxx**, la app te avisa si todavía falta el puerto MIDI que necesita, con *Obtener loopMIDI* y la guía, y ya no hace falta abrir Mixxx una vez antes de que su mapeo *Amadeus DMX* quede en su lugar.
 - **Windows:** starting a show with **Mixxx** says so when the MIDI port it needs isn't there yet, with *Get loopMIDI* and the guide, and Mixxx no longer has to be opened once before its *Amadeus DMX* mapping can be put in place.
 - **Windows:** the screen stays on while a show runs.
 - **Windows:** a show with **djay Pro** on the same computer starts again when Amadeus DMX is installed for all users: it used to stop right away with an error.
@@ -40,6 +38,11 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - When a set's decision model is OpenAI but the computer has no API key, the rule-based director lights the tracks and the Show page says so. Before, preparing every track ended in an error and its *AI* icon stayed at work.
 - The title of a streamed track that Amadeus lights from a copy no longer ends in a code.
 - **Send Feedback** adds the log's last errors to a problem report. You can see them before you send it, and leave them out.
+- On a slower computer, a track's own show is ready much sooner while a show runs: preparing it no longer competes with the lights. A deck says *Writing the show* while that is going on.
+- When a set's decision model is OpenAI but there is no API key, each track is prepared once instead of twice.
+- The decks of a show that stopped no longer stay on screen, also when you play a file next.
+- The director menu in the toolbar follows a decision model you choose in *Settings*, and no longer says *Rules* before it knows the set's own.
+- **Windows:** the *Perform Only* button beside the warning about the 3D stage is no longer cut off.
 
 ### Español
 
@@ -66,6 +69,13 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Cuando el modelo de decisión de un set es OpenAI pero la computadora no tiene clave de API, el director basado en reglas ilumina los tracks y la página del show lo dice. Antes, la preparación de cada track terminaba en un error y su ícono de *IA* se quedaba trabajando.
 - El título de un track en streaming que Amadeus ilumina con una copia ya no termina en un código.
 - **Enviar comentarios** agrega los últimos errores del registro al reporte de un problema. Puedes verlos antes de enviarlo, y quitarlos.
+- **Mixxx:** las luces siguen la música con un tiempo más parejo. Mixxx da su posición solo 15 veces por segundo, y por eso el reloj del show saltaba un poco hacia adelante y hacia atrás; ahora avanza parejo entre una y otra. En Amadeus DMX y en Amadeus Link.
+- **Windows:** al iniciar un show con **Mixxx**, la app te avisa si todavía falta el puerto MIDI que necesita, con *Obtener loopMIDI* y la guía, y ya no hace falta abrir Mixxx una vez antes de que su mapeo *Amadeus DMX* quede en su lugar.
+- En una computadora más lenta, el show propio de un track está listo mucho antes mientras corre un show: prepararlo ya no compite con las luces. El deck dice *Escribiendo el show* mientras tanto.
+- Cuando el modelo de decisión de un set es OpenAI pero no hay clave de API, cada track se prepara una vez en lugar de dos.
+- Los decks de un show que se detuvo ya no se quedan en pantalla, tampoco cuando después reproduces un archivo.
+- El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
+- **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
 
 ## 1.12.1
 

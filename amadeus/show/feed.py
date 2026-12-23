@@ -149,6 +149,7 @@ class Feed:
             for e in rig["elements"]
             if e["kind"] == "head"
         }
+        self.aims: geometry.Aims | None = None  # (their directions, all at once: made with the first frame)
         # heads with an LED ring round the lens (a ring_color channel): its colour is drawn round the lens
         self.rings = {
             e: (fx["id"], defn)
@@ -253,16 +254,15 @@ class Feed:
             dim, r, g, b, w = shown.get(e, (s.lit, s.r, s.g, s.b, s.white))
             if e in self.dark:
                 dim = w = 0.0
-            fx.append([round(v, 3) for v in (dim, r, g, b, w, s.pan, s.tilt)])
+            fx += (dim, r, g, b, w, s.pan, s.tilt)
+        if self.aims is None:
+            self.aims = geometry.Aims(list(self.head_fk.values()))
+        aims = np.round(self.aims([states[e].pan for e in self.head_fk], [states[e].tilt for e in self.head_fk]), 3)
+        dirs = dict(zip(self.head_fk, aims.tolist(), strict=True))
         out = {
-            "fx": fx,
+            "fx": np.round(np.array(fx, dtype=float).reshape(-1, 7), 3).tolist(),  # (at once: 7 numbers per light)
             "beam": [beams[e][0] if e in beams else None for e in self.ids],
-            "dirs": [
-                [round(float(v), 3) for v in geometry.fk(*self.head_fk[e], states[e].pan, states[e].tilt)]
-                if e in self.head_fk
-                else None
-                for e in self.ids
-            ],
+            "dirs": [dirs.get(e) for e in self.ids],
         }
         # the lights strobe: how much of the rig does, and its flash on the beat grid now (0 dark .. 1 lit). The LED
         # wall flashes with it: whatever holds a strobe back (the flash limit, a strobe-free set, the arc) holds this

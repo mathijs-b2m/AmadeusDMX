@@ -254,8 +254,12 @@ struct DeckSteps: View {
                                  : s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
                                  : "Timecode: written for this track on this rig and saved, played from it the next time")
                 } else {
-                    StepChip(title: "AI", icon: "sparkles", state: s.ai,
-                             extra: s.ai == "running" ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
+                    let deciding = s.ai == "running" && s.writing != true  // (writing the show: the AI has decided every phrase)
+                    StepChip(title: "AI", icon: "sparkles", state: s.ai == "running" && !deciding ? "done" : s.ai,
+                             extra: deciding ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
+                    if s.writing == true {
+                        StepChip(title: "Show", icon: "pencil", state: "running", extra: "Writing the show")
+                    }
                 }
             }
             if label {
@@ -314,6 +318,7 @@ extension DeckRow {
     static func states(_ s: TrackStatus) -> [String?] {
         let last = s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") ? s.timecode : s.ai
         return (s.stream != nil ? [s.copy == "waiting" ? "running" : s.copy] : []) + [s.analysis, s.stems, last]
+            + (s.writing == true ? ["running"] : [])
     }
 
     static func lights(_ l: String) -> String {

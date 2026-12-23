@@ -502,6 +502,8 @@ public sealed record TrackStatus
     public int? AiTotal { get; init; }
     public string? Lights { get; init; }
     public int? Elapsed { get; init; }
+    /// Its show is being written for this rig (the plan is there).
+    public bool? Writing { get; init; }
     public string? Stream { get; init; }  // a streamed track ("spotify"): its local copy is fetched first
     public string? Copy { get; init; }
     /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
@@ -519,7 +521,7 @@ public sealed record TrackStatus
         Elapsed = J.Val(c, "elapsed", J.Int), Stream = J.Ref(c, "stream", J.String), Copy = J.Ref(c, "copy", J.String),
         Timecode = J.Ref(c, "timecode", J.String), TimecodeStep = J.Val(c, "timecode_step", J.Int),
         TimecodeSteps = J.Val(c, "timecode_steps", J.Int), TimecodeText = J.Ref(c, "timecode_text", J.String),
-        TimecodeFrom = J.Ref(c, "timecode_from", J.String),
+        TimecodeFrom = J.Ref(c, "timecode_from", J.String), Writing = J.Val(c, "writing", J.Bool),
     };
 }
 

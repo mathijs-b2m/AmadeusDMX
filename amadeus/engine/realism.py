@@ -96,6 +96,7 @@ class Realism:
         entry = defn.get("beam_fx", {})
         has_pics = "gobo2" in defn.get("gobo_images", {})  # (else gobos.wheel would show the first wheel's)
         return {
+            "plays": {},  # effect asked for → the one it really plays (beams)
             "gobo2": [self._gobo(k) for k in gobos.wheel(defn, "gobo2")] if has_pics else [],
             "defn": defn,
             "chans": chans,
@@ -151,7 +152,9 @@ class Realism:
         out = {}
         for eid, h in self.heads.items():
             s = states[eid]
-            fx = fxlib.beam_effect(h["defn"], h["chans"], s.fx)
+            fx = h["plays"].get(s.fx)
+            if fx is None:
+                fx = h["plays"][s.fx] = fxlib.beam_effect(h["defn"], h["chans"], s.fx)
             gobo = self._gobo_wheel(eid, h, fx, s, dt) if h["slots"] else None
             out[eid] = (fx, gobo, self._zoom(eid, s, dt) if self.info[eid]["zoom"] else None)
         for eid, info in self.info.items():

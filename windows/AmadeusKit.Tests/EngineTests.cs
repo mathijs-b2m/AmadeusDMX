@@ -162,7 +162,7 @@ public class EngineTests
                     await ws.SendAsync(Encoding.UTF8.GetBytes("""{"type": "hello", "track": "Deck 1: song.mp3", "bpm": 126}"""), WebSocketMessageType.Text, true, default);
                 for (var i = 0; i < (withTrack ? 10 : 400) && ws.State == WebSocketState.Open; i++)
                 {
-                    try { await ws.SendAsync(Encoding.UTF8.GetBytes("""{"type": "frame", "lite": true, "t": 0, "phrase": 0, "decks": []}"""), WebSocketMessageType.Text, true, default); }
+                    try { await ws.SendAsync(Encoding.UTF8.GetBytes(withTrack ? """{"type": "frame", "lite": true, "t": 0, "phrase": 0, "decks": [{"deck": 1, "track": "song", "vol": 1, "play": true, "ready": true}]}""" : """{"type": "frame", "lite": true, "t": 0, "phrase": 0}"""), WebSocketMessageType.Text, true, default); }
                     catch (WebSocketException) { break; }
                     await Task.Delay(25);
                 }
@@ -173,7 +173,10 @@ public class EngineTests
         var feed = new LiveFeed(new Uri($"ws://127.0.0.1:{port}"));
         feed.Start();
         await Until(() => feed.Hello is not null, 10);
+        await Until(() => feed.Decks.Count == 1, 10);
         await Until(() => feed.Hello is null && connections >= 2, 15);
+        await Until(() => feed.State == FeedState.Connected, 10);
+        Assert.Empty(feed.Decks);  // the last show's decks went with it, though the next one's frames name none
         feed.Stop();
         http.Stop();
     }
