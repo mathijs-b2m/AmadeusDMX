@@ -23,6 +23,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - With a DJ laptop, a deck whose track is still on its way is lit on its tempo meanwhile, and one bad moment on the connection no longer leaves the show waiting for the DJ laptop.
 - Two songs on the decks: the one that **plays** goes first now, for its copy (Spotify) as well as its show, in Amadeus DMX and in Amadeus Link. Songs that left the decks no longer keep the playing one waiting on the lights of its tempo, sometimes for minutes on a slower computer.
 - **Amadeus Link** shows every deck in its window: a long title no longer hides the deck below it.
+- **djay Pro:** a track that was already on a deck, not played yet, when you start Amadeus Link or the show is found right away; before, you had to press play or load it again. On a Mac this needs the Accessibility permission.
 - **Windows:** the screen stays on while a show runs.
 - **Windows:** tracks with a very long name (a live recording that names every performer) get their own show: they used to stay on the simple lights, with no copy or no analysis.
 - When Amadeus can't tell a track's genre, it says *Genre unknown* and plays the everyday show, instead of guessing from the tempo (hardstyle came out as psytrance or cinematic, pop as house).
@@ -44,6 +45,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Con la laptop de un DJ, un deck cuyo track todavía está en camino se ilumina mientras tanto con su tempo, y un mal momento en la conexión ya no deja el show esperando a la laptop del DJ.
 - Con dos canciones en los decks, ahora va primero la que **suena**, tanto para su copia (Spotify) como para su show, en Amadeus DMX y en Amadeus Link. Las canciones que ya salieron de los decks no hacen esperar a la que suena con las luces de su tempo, a veces por minutos en una computadora más lenta.
 - **Amadeus Link** muestra todos los decks en su ventana: un título largo ya no oculta el deck de abajo.
+- **djay Pro:** un track que ya estaba en un deck, sin haber sonado, cuando inicias Amadeus Link o el show se encuentra de inmediato; antes tenías que darle play o cargarlo otra vez. En una Mac esto necesita el permiso de Accesibilidad.
 - **Windows:** la pantalla se queda encendida mientras corre un show.
 - **Windows:** los tracks con un nombre muy largo (una grabación en vivo que nombra a todos los intérpretes) tienen su propio show: antes se quedaban con las luces simples, sin copia o sin análisis.
 - Cuando Amadeus no puede saber el género de una pista, dice *Género desconocido* y toca el show de siempre, en lugar de adivinar por el tempo (el hardstyle salía como psytrance o cinematic, el pop como house).

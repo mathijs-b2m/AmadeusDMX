@@ -40,6 +40,19 @@ private func message(_ address: String, _ args: OscValue...) -> [UInt8] {
     #expect(abs(c.at(4.1, playing: true) - 60) < 1e-9 && c.seen.count == 1 && c.at(9, playing: false) == 60)
 }
 
+/// Loaded before Link started and not played yet: its title is looked for in the window, but it may be empty (no note).
+@Test func aDeckAtZeroMayHaveATrack() {
+    let osc = DjayOsc(listen: false)
+    for i in 0..<10 { osc.handle("/djay/turntable1/playback/time", [.number(0)], Double(i) * 0.02) }
+    let d = osc.decks[1]!
+    #expect(d.nameless && !d.unnamed)
+    #expect(Djay.reading(1, d, track: nil, crossfader: 0.5, now: 0.18) == nil)  // the window names nothing: empty
+    let r = Djay.reading(1, d, track: .init(title: "Adagio For Strings", artist: "Brennan Heart"), crossfader: 0.5, now: 0.18)
+    #expect(r?.title == "Adagio For Strings" && r?.play == false && r?.pos == 0)
+    osc.handle("/djay/turntable1/song/loaded", [.number(0)], 0.2)
+    #expect(!osc.decks[1]!.nameless)  // djay says it is empty
+}
+
 @Test func oscDeckBecomesAReading() throws {
     let osc = DjayOsc(listen: false)
     var t = 0.0

@@ -196,6 +196,35 @@ def test_mid_set_the_title_comes_from_the_window_and_djay_is_asked(monkeypatch):
     assert asked and d.decks[1].title == "MATADORA" and d.decks[1].play
 
 
+def test_a_loaded_deck_at_zero_is_named_by_the_window_and_an_empty_one_is_not(monkeypatch):
+    """Loaded before we started and not played yet: djay sends 0:00 for it, as for an empty deck. The window says
+    which it is, and how long the track is (djay's library doesn't know a stream before it plays)."""
+    from amadeus.show.sources import djay as djay_module
+
+    osc = Osc(listen=False)
+    osc.ask_all = lambda now=None: True
+    d = make_djay(osc)
+    guesses = []
+    monkeypatch.setattr(d, "_track", lambda n, t, a, guess: guesses.append(guess()) or d.info.update(
+        {n: {"title": t, "artist": a, "file": "", "length": guesses[-1].length, "stream": guesses[-1]}}))  # fmt: skip
+
+    class Window(djay_module.NoWindow):
+        def value(self, label):
+            return {"Title, Deck 1": "Adagio For Strings", "Artist, Deck 1": "Brennan Heart",
+                    "Duration, Deck 1": "03:05", "Title, Deck 2": ""}.get(label)  # fmt: skip
+
+    d.window = Window()
+    d.window.controls = {"Title, Deck 1": [1]}
+    for i in range(10):
+        for n in (1, 2):
+            osc.handle(f"/djay/turntable{n}/playback/time", [0.0], i * 0.02)
+    d._osc_slow(0.18)
+    d._osc_reading(0.18)
+    assert set(d.decks) == {1}
+    deck = d.decks[1]
+    assert (deck.title, deck.length, deck.pos, deck.play) == ("Adagio For Strings", 185.0, 0.0, False)
+
+
 def test_a_new_track_is_lit_while_its_file_is_looked_up(monkeypatch):
     from amadeus.show.sources import djay as djay_module
 

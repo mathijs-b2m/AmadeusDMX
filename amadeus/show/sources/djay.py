@@ -608,14 +608,17 @@ class Djay(Source):
         its title from the window meanwhile."""
         for n, d in sorted(self.osc.decks.items()):
             title, artist = d.title, d.artist
-            if title is None and d.loaded is not False and (d.clock.last or 0) > 0:
+            if title is None and d.loaded is not False:  # at 0:00 too: loaded, not played yet
                 self.osc.ask_all(now)
                 if self.window.controls:
                     title, artist = self.window.value(label(TITLE, n)), self.window.value(label(ARTIST, n))
             if not title or d.loaded is False:
                 continue
             artist, exact = artist or "", d.duration
-            self._track(n, title, artist, lambda t=title, a=artist, x=exact: guessed(t, a, x) if x else None)
+            if exact or d.title is not None:
+                self._track(n, title, artist, lambda t=title, a=artist, x=exact: guessed(t, a, x) if x else None)
+            else:  # djay hasn't sent its length either: the window's
+                self._track(n, title, artist, lambda n=n, t=title, a=artist: self._guess(n, t, a))
             if exact and not getattr(self.info[n].get("stream"), "length", 0):
                 self.info[n]["length"] = exact  # djay's own length is exact; a stream's (its library's) is too
 
