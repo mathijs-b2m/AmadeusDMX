@@ -40,6 +40,9 @@ public sealed class LiveFeed : Observable, IDisposable
     public LinkStatus? Link { get => _link; private set => Set(ref _link, value); }
     /// The running show found that OpenAI refuses the key: the warning, else nil.
     public string? AiKey { get => _aiKey; private set => Set(ref _aiKey, value); }
+    string? _dj;
+    /// What the DJ software does while the show waits for it (Frame.Dj).
+    public string? Dj { get => _dj; private set => Set(ref _dj, value); }
     /// Frames per second actually received.
     public double Fps { get => _fps; private set => Set(ref _fps, value); }
     /// Live mode: the show arc (the night's stage and knobs), else nil.
@@ -214,7 +217,7 @@ public sealed class LiveFeed : Observable, IDisposable
             if (socket.State == WebSocketState.Open)
                 try { await socket.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, null, CancellationToken.None); }
                 catch (Exception e) when (e is WebSocketException or ObjectDisposedException) { }
-            _ui.Post(() => { if (_loop == loop) State = FeedState.Connecting; });
+            _ui.Post(() => { if (_loop == loop) { State = FeedState.Connecting; Dj = null; } });
         }
     }
 
@@ -222,6 +225,7 @@ public sealed class LiveFeed : Observable, IDisposable
     {
         if (f.Link != Link) Link = f.Link;
         if (f.AiKey != AiKey) AiKey = f.AiKey;
+        if (f.Dj != Dj) Dj = f.Dj;
         if (f.Arc != Arc) Arc = f.Arc;
         if (f.Pads != Pads) Pads = f.Pads;
         Time = f.T;

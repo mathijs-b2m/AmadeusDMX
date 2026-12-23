@@ -89,7 +89,8 @@ public sealed class StreamCopiesTests : IDisposable
         StreamedTrack[] loaded = [Track("one"), Track("two")];
         var playing = Track("three");
         foreach (var s in loaded) c.StateOf(s);
-        while (c.StateOf(loaded[0]).Stage != StreamCopies.Stage.Running) await Task.Delay(5);  // its first request is under way
+        int Asked() { lock (asked) return asked.Count; }
+        for (var i = 0; i < 1000 && Asked() == 0; i++) await Task.Delay(5);  // its first request is under way
         Assert.Equal(StreamCopies.Stage.Waiting, c.StateOf(playing, playing: true).Stage);
         gate.Set();
         for (var i = 0; i < 300 && c.StateOf(playing, playing: true).Stage != StreamCopies.Stage.Failed; i++) await Task.Delay(10);

@@ -99,7 +99,10 @@ public sealed class EngineProcess : Observable
         foreach (var (k, v) in environment ?? new Dictionary<string, string>()) psi.Environment[k] = v;
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        p.Exited += (_, _) => _ui.Post(() => Ended(p));
+        // ended once its last words are read: they say why (a process it left behind may hold the pipes open: not for long)
+        var pumps = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        p.Exited += (_, _) => Task.WhenAny(pumps.Task.Unwrap(), Task.Delay(1000))
+            .ContinueWith(_ => _ui.Post(() => Ended(p)), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         Arguments = args;
         _readyMarker = readyWhen;
         _stopRequested = false;
@@ -115,10 +118,9 @@ public sealed class EngineProcess : Observable
             return;
         }
         _process = p;
-        _ = Pump(p.StandardOutput, isError: false);
-        _ = Pump(p.StandardError, isError: true);
+        State = readyWhen is null ? EngineState.Running : EngineState.Starting;  // before its first line: that may say it is ready
+        pumps.SetResult(Task.WhenAll(Pump(p.StandardOutput, isError: false), Pump(p.StandardError, isError: true)));
         Remember(p, Name);
-        State = readyWhen is null ? EngineState.Running : EngineState.Starting;
         if (keepAwake)
         {
             // the light loop must tick 40 times a second on time: above normal priority, and never throttled

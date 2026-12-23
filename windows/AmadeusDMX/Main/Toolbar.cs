@@ -201,7 +201,7 @@ public sealed class EngineButton(AppModel model, MainWindow window)
         if (model.EngineRunning)
             return UI.Button(L("Stop"), model.StopShow, "stop.fill").Tooltip(L("Stop the show (the lights black out) Ctrl+R"));
         var start = new SplitButton { Content = UI.Label("play.fill", L("Start")) };
-        start.Click += (_, _) => { model.TakeEdited(); model.StartLive(); };
+        start.Click += (_, _) => _ = model.AskAndStartLive(start.XamlRoot);
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) =>
         {
@@ -209,7 +209,7 @@ public sealed class EngineButton(AppModel model, MainWindow window)
             foreach (var dj in model.Workspace?.DJSources() ?? [])
             {
                 var untested = dj.Verified.StartsWith("not yet", StringComparison.Ordinal);
-                flyout.Items.Add(UI.Item(untested ? L("Start Live Show ({0}, untested)", dj.App) : L("Start Live Show ({0})", dj.App), () => { model.TakeEdited(); model.StartLive(source: dj.Name); }, "dot.radiowaves.left.and.right"));
+                flyout.Items.Add(UI.Item(untested ? L("Start Live Show ({0}, untested)", dj.App) : L("Start Live Show ({0})", dj.App), () => _ = model.AskAndStartLive(start.XamlRoot, dj.Name), "dot.radiowaves.left.and.right"));
             }
             flyout.Items.Add(UI.Item(L("Start with a DJ Laptop…"), () => DJLinkSheet.Present(model, window), "laptopcomputer.and.arrow.down"));
             flyout.Items.Add(UI.Item(L("Play a Track…"), () => PlayPanel.Choose(model, window), "music.note"));
@@ -218,7 +218,7 @@ public sealed class EngineButton(AppModel model, MainWindow window)
             {
                 flyout.Items.Add(UI.Separator());
                 flyout.Items.Add(new MenuFlyoutItem { Text = L("Plays {0}, the one being edited", edited.Label), IsEnabled = false });
-                flyout.Items.Add(UI.Item(L("Start Live Show with {0} Instead", model.ShowLabel), () => model.StartLive(), "clock.arrow.circlepath"));
+                flyout.Items.Add(UI.Item(L("Start Live Show with {0} Instead", model.ShowLabel), () => _ = model.AskAndStartLive(start.XamlRoot, edited: false), "clock.arrow.circlepath"));
             }
         };
         start.Flyout = flyout;

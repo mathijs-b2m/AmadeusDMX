@@ -301,6 +301,12 @@ public class ShowLogicTests
         Assert.Equal("Analysis: done", steps[1].Hint);
         Assert.Equal("AI: waiting", new Decks.Step("AI", "sparkles", null).Hint);
         Assert.Equal(Tone.Secondary, new Decks.Step("AI", "sparkles", "n/a").Tone);
+        // the instruments' pack isn't installed: said, also once the rest is ready
+        var bare = new TrackStatus { Analysis = "done", Stems = "n/a", Ai = "done", Lights = "openai" };
+        Assert.Equal(["Ready", "Instruments"], Decks.Shown(bare).Select(x => x.Title));
+        Assert.Contains("isn't installed", Decks.Shown(bare)[1].Hint);
+        Assert.Equal(["Ready"], Decks.Shown(bare with { Stems = "done", Ai = "n/a" }).Select(x => x.Title));
+        Assert.Equal(4, Decks.Shown(s).Count);
         Assert.Equal("quick plan", Decks.Lights("rules"));
         Assert.Equal("cinematic show", Decks.Lights("cinematic"));
         Assert.Equal("±4 ms · 2 lost", Decks.LinkLine(new LinkStatus { Name = "DJ", Up = true, JitterMs = 3.6, Lost = 2 }));

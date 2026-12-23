@@ -415,6 +415,8 @@ public class ProtocolTests
     {
         Assert.Equal("refused", DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0, "ai_key": "refused"}""").AiKey);
         Assert.Null(DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0}""").AiKey);
+        Assert.Equal("silent", DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0, "dj": "silent"}""").Dj);
+        Assert.Null(DecodeFrame("""{"type": "frame", "t": 1, "phrase": 0, "dj": 3}""").Dj);
     }
 }
 

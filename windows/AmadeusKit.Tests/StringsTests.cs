@@ -3,6 +3,11 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
+[CollectionDefinition("Language", DisableParallelization = true)]
+public sealed class LanguageCollection;
+
+/// On its own: it switches the language every other test reads.
+[Collection("Language")]
 public sealed class StringsTests
 {
     static readonly string Windows = Path.Combine(AmadeusKit.Tests.EditorWorkspace.RepoRoot, "windows");
