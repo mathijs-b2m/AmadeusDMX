@@ -17,7 +17,7 @@ public static class DjayHelp
     /// Before a show with djay on this computer.
     public static string Note =>
         L("Amadeus DMX follows djay 6 on Windows through its OSC output, and only djay with a Pro subscription has that. The free version can't be followed.")
-        + "\n\n" + L("To turn it on in djay: open the menu at the top left › Advanced › OSC, leave the target on this computer and click Start Sending.")
+        + "\n\n" + L("To turn it on in djay: open the menu at the top left › Advanced › OSC, switch it on, leave the target on this computer, and start it if its status says stopped.")
         + "\n\n" + L("No Pro subscription? Use djay Pro on a Mac with Amadeus Link, or VirtualDJ or Mixxx on this computer (not tested on Windows yet).")
         + "\n\n" + L("This note stays away once djay has been followed on this computer.");
 
@@ -25,8 +25,8 @@ public static class DjayHelp
     public static string Waiting(string? hint) => hint switch
     {
         "sending" => L("djay is connected. Load a track and press play."),
-        "silent" => L("djay is open, but isn't sending its decks yet. In djay, open the menu at the top left › Advanced › OSC and click Start Sending. Using free djay? It can't do this: djay 6 needs a Pro subscription."),
-        _ => L("Load a track in djay Pro with OSC on (the menu at the top left › Advanced › OSC: Start Sending). The free version of djay 6 can't be followed."),
+        "silent" => L("djay is open, but isn't sending its decks yet. In djay, open the menu at the top left › Advanced › OSC, switch it on, and start it if its status says stopped. Using free djay? It can't do this: djay 6 needs a Pro subscription."),
+        _ => L("Load a track in djay Pro with OSC on (the menu at the top left › Advanced › OSC: switch it on, and start it if its status says stopped). The free version of djay 6 can't be followed."),
     };
 }
 

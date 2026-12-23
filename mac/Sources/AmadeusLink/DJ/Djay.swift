@@ -72,7 +72,7 @@ final class Djay: DJReader, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if !trusted {
             if taken { return "Port \(DjayOsc.port) is taken, so djay can't reach Link. Quit Amadeus DMX's own live show on this laptop; Link tries again by itself." }
-            return "djay isn't sending its decks yet. In djay Pro 6: Settings › Advanced › OSC, click Start Sending. "
+            return "djay isn't sending its decks yet. In djay Pro 6: Settings › Advanced › OSC, switch on Enable OSC, and click Start if the status says Stopped. "
                 + "With djay Pro 5, or without a Pro subscription, Link can read djay's window instead: that needs the Accessibility permission."
         }
         if !found { return "Waiting for djay Pro." }

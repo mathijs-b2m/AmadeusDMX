@@ -164,7 +164,7 @@ public sealed class DjayReader<T> : IDJReader
                 if (!_found && _osc is { PortTaken: true })
                     return L("Port {0} is taken, so djay can't reach Link. Quit Amadeus DMX's own live show on this laptop; Link tries again by itself.", DjayOsc.Port);
                 if (!_found && _osc is not null)
-                    return L("djay isn't sending its decks yet. In djay Pro 6: the menu at the top left › Advanced › OSC, click Start Sending (needs a Pro subscription).");
+                    return L("djay isn't sending its decks yet. In djay Pro 6: the menu at the top left › Advanced › OSC, switch it on, and start it if its status says stopped (needs a Pro subscription).");
                 if (!_found) return _window.Note is { Length: > 0 } n ? n : L("Waiting for djay Pro.");
                 if (_streamed.Count > 0) return L("A track on a deck is neither a file here nor a stream djay's library knows: it stays dark.");
                 return "";

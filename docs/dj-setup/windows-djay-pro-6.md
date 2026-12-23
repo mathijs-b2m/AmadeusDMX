@@ -26,8 +26,12 @@ target, so you don't type in anything. Nothing in djay is changed; Amadeus DMX o
 
 1. Start djay Pro.
 2. Open the menu at the **top left** and choose **Advanced** (at the bottom).
-3. Under OSC, leave the target as it is (this computer, port **10000**) and click **Start Sending**.
-   djay remembers it and starts sending again by itself every time it starts.
+3. Under OSC, switch it on and leave the target as it is (this computer, port **10000**).
+4. Check its status: if it says it's stopped, start it.
+
+We have only seen these settings on macOS: there the switch is called **Enable OSC**, and **Status** says either
+*Stopped*, with a **Start** button, or *Sending to 127.0.0.1:10000*. There djay remembers it and starts sending again by itself every time it starts.
+djay for Windows may name these differently.
 
 ## Play
 
@@ -46,8 +50,11 @@ already playing is picked up with its next track. To pick it up straight away, t
 The status changes from *Waiting for djay Pro* to the track's title once a deck has a track. If it keeps
 waiting:
 
-- Does djay's Advanced menu say it is **sending**, to port **10000**?
-- Is something else using port 10000? Amadeus DMX says so when the show starts. Then set another port in djay
+- In djay's Advanced settings, is OSC on, and does its status say it is **sending**, to port **10000**? If it is
+  stopped, start it.
+- Is **Amadeus Link** running on this same computer? It holds UDP port 10000, so Amadeus DMX can't listen there.
+  Quit Link (it is for the DJ's own laptop), then start the show again.
+- Is another program using port 10000? Amadeus DMX says so when the show starts. Then set another port in djay
   and start the show from a terminal with `--opt osc=PORT`.
 - From a terminal in the engine folder, `amadeus probe djay` shows what arrives; it should say
   *its OSC output, UDP 10000*.
@@ -64,7 +71,7 @@ Amadeus DMX may receive from the network: allow it on **private** networks.
 
 ## Without OSC
 
-Without a Pro subscription, or with **Start Sending** off, Amadeus DMX falls back to reading djay's window. On
+Without a Pro subscription, or with OSC off, Amadeus DMX falls back to reading djay's window. On
 djay Pro 6 for Windows that doesn't work: we checked djay Pro 6.0 (Microsoft Store) on 1 December 2026, and its
 window gives Windows no deck numbers, titles or times to read. The show then waits. Use OSC, or
 [VirtualDJ](windows-virtualdj.md) or [Mixxx](windows-mixxx.md) on this PC.

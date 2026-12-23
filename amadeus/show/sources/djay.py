@@ -420,7 +420,7 @@ class UiaWindow(Controls):
         if not controls and not self.said:
             print("  ⚠ djay: its window shows no deck controls Amadeus DMX knows (djay Pro 6 for Windows doesn't "
                   "name its decks for Narrator). djay Pro 6 can send them itself: menu ▸ Advanced ▸ OSC, target this "
-                  "computer, Start Sending", flush=True)  # fmt: skip
+                  "computer: switch it on, and start it if its status says stopped", flush=True)  # fmt: skip
             self.said = True
         self.controls = controls
         return bool(controls)

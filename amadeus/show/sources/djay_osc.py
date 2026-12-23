@@ -1,8 +1,8 @@
 """djay Pro 6's OSC output: what djay itself sends about its decks, over UDP. No packages needed.
 
 djay Pro 6 (a Pro feature, macOS and Windows) sends its state as OSC to an IP address and port the DJ sets
-(macOS: djay Pro ▸ Settings ▸ Advanced; Windows: the menu at the top left ▸ Advanced, at the bottom; then
-Start Sending; it starts again by itself with djay). It sends everything, unasked:
+(macOS: djay Pro ▸ Settings ▸ Advanced; Windows: the menu at the top left ▸ Advanced, at the bottom: a
+switch, Enable OSC on macOS, and a Start button for when its status says Stopped). It sends everything, unasked:
 
 - about 50 times a second per deck (also empty ones): `playback/time` (seconds into the track), `bar`, `beat`,
   `phase`, `barPhase`, and the deck's level (`/djay/mixer/turntableN/meter`);
@@ -28,7 +28,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-PORT = 10000  # where djay sends to: djay's own default, so the DJ only presses Start Sending
+PORT = 10000  # where djay sends to: djay's own default, so the DJ only switches OSC on
 REPLY_PORT = 10001  # where djay listens for requests, if the DJ typed one in (djay has none by default)
 FRESH_S = 0.5  # djay sends time 50 times a second: this long without a message, it stopped sending
 KEEP_S = 0.5  # time messages kept to find the least late

@@ -49,7 +49,7 @@ struct StreamedTrack: Equatable {
 protocol DJReader: AnyObject {
     /// The DJ software's name, as the lighting computer shows it.
     var app: String { get }
-    /// What the DJ should know or do ("click Start Sending in djay", "start Mixxx after Link"), "" when fine.
+    /// What the DJ should know or do ("switch on Enable OSC in djay", "start Mixxx after Link"), "" when fine.
     var note: String { get }
     /// The decks right now.
     func decks(at now: Double) -> [DeckReading]
