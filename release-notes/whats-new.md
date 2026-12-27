@@ -43,6 +43,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The decks of a show that stopped no longer stay on screen, also when you play a file next.
 - The director menu in the toolbar follows a decision model you choose in *Settings*, and no longer says *Rules* before it knows the set's own.
 - **Windows:** the *Perform Only* button beside the warning about the 3D stage is no longer cut off.
+- The **SHEHDS Beam 275W 10R** no longer flashes when it should stay on, most visible in the calm parts of a song. Its gobo shake is held off too.
 
 ### Español
 
@@ -76,6 +77,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Los decks de un show que se detuvo ya no se quedan en pantalla, tampoco cuando después reproduces un archivo.
 - El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
 - **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
+- El **SHEHDS Beam 275W 10R** ya no parpadea cuando debería quedarse encendido, algo que se notaba sobre todo en las partes tranquilas de una canción. La vibración de sus gobos también queda desactivada.
 
 ## 1.12.1
 
