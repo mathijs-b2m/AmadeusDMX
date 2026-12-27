@@ -40,11 +40,8 @@
       },
       {
         "attr": "shutter",
-        "default": 25,
-        "strobe_range": [
-          51,
-          240
-        ]
+        "default": 255,
+        "_note": "255 is steady on in every chart of this light; the 1-50 its manual also calls on flashes on a real one (issue #3). No strobe_range: the charts disagree on the speeds, so fast strobes play on the dimmer."
       },
       {
         "attr": "dimmer"
@@ -62,7 +59,8 @@
       },
       {
         "attr": "gobo_indexing",
-        "default": 0
+        "default": 255,
+        "_note": "gobo shake: 192-255 is off, 0 is on by the manual"
       },
       {
         "attr": "focus",
