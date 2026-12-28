@@ -25,7 +25,8 @@ struct NowPlayingCard: View {
             return { model.feed.send(["type": "arc", "prefs": ["sequencing": "auto"]]) }
         case "timecode", "lightshow":
             if playing { return { model.setPlayProgram(.looks) } }   // a track on its own
-            return { model.feed.send(["type": "arc", "lightshow": false]) }   // the night card's Timecode Show
+            guard let deck = GenreArt.active(model.feed.decks), deck.timecode == true else { return nil }
+            return { model.feed.send(deck.timecodeMessage(false)) }   // this song, on its deck
         default:
             return nil
         }
@@ -36,8 +37,8 @@ struct NowPlayingCard: View {
         Group {
             if let h = model.feed.hello, state.isActive {
                 let i = model.feed.phrase
-                let d = h.plan.indices.contains(i) ? h.plan[i] : nil
-                let next = h.plan.indices.contains(i + 1) ? h.plan[i + 1] : nil
+                let d = h.phrases.indices.contains(i) ? h.phrases[i] : nil
+                let next = h.phrases.indices.contains(i + 1) ? h.phrases[i + 1] : nil
                 VStack(alignment: .leading, spacing: 8) {
                     let program = h.program.isEmpty && model.feed.arc?.sequencingBoost == true ? "sequencing" : h.program
                     ProgramBanner(program: program, off: programOff(program, playing: state == .playing).map { off in
@@ -60,15 +61,15 @@ struct NowPlayingCard: View {
                                    label: "→ \(next.section)")
                         }
                     }
-                    if let d { MomentLine(decision: d, phrase: i, phrases: h.plan.count) }
+                    if let d { MomentLine(decision: d, phrase: i, phrases: h.phrases.count) }
                     PadsCard()  // a timecode show playing live: the feel dial and the expressive pads
                     if state == .playing {  // a track on its own: the timecode show here (a live show: the night card)
-                        Toggle(isOn: Binding(get: { model.playingAs == .timecode },
+                        Toggle(isOn: Binding(get: { model.playsTimecode },
                                              set: { model.setPlayProgram($0 ? .timecode : .looks) })) {
                             Label("Timecode Show", systemImage: "metronome")
                         }
                         .toggleStyle(.switch).controlSize(.small)
-                        .help("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time); the track starts again where it is.")
+                        .help("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time), and remembered for this song: every other one plays as usual. The track starts again where it is.")
                         if let note = model.timecodeNote {  // writing it (step by step), or where it came from
                             Label(note, systemImage: note.hasPrefix("Writing") ? "hourglass" : "externaldrive.badge.checkmark")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -101,7 +102,7 @@ struct NowPlayingCard: View {
     private func idleText(_ s: ShowState) -> String {
         switch s {
         case .stopped: "Rig preview. Press Start (⌘R) for a live show, or play a track (⌘O)."
-        case .starting: model.timecodeNote ?? (model.playingAs == .timecode
+        case .starting: model.timecodeNote ?? (model.playsTimecode
             ? "Getting the timecode show ready: written for this set and rig the first time (a minute or so), then saved"
             : "The engine is starting…")
         case .waitingForDJ: "\(model.showTitle). \(model.djWaiting)"
@@ -136,7 +137,7 @@ struct MomentLine: View {
         HStack(spacing: 10) {
             IntensityPips(level: decision.intensity)
             HStack(spacing: 3) {
-                ForEach(Array(Palettes.colors(decision.palette).enumerated()), id: \.offset) { _, c in
+                ForEach(Array(decision.swatches.enumerated()), id: \.offset) { _, c in
                     RoundedRectangle(cornerRadius: 2).fill(Color(simd: c)).frame(width: 9, height: 9)
                 }
             }

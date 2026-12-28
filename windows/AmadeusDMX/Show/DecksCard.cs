@@ -77,6 +77,7 @@ public sealed class DecksCard(AppModel model)
         var others = model.Feed.Decks.Where(d => picture is null || d.Deck != active!.Deck).ToList();
         if (picture is not null && others.Count > 0)  // the others come next
             rows.Add(UI.Text(L("Up next").ToUpperInvariant(), Font.Caption2).Bold().Secondary());
+        if (picture is not null) rows.Insert(0, TimecodeSwitch(active!));
         foreach (var d in others) rows.Add(DeckRow(d));
         var list = UI.VStack(10, [.. rows]);
         list.Margin = new Thickness(14);
@@ -167,7 +168,23 @@ public sealed class DecksCard(AppModel model)
             volume,
         };
         if (deck.Status is { } s) rows.Add(Steps(s, label: true));
+        rows.Add(TimecodeSwitch(deck));
         return UI.VStack(5, [.. rows]);
+    }
+
+    /// This song as a timecode show, on its own deck: a setting of the song, remembered. Off for every other one. A
+    /// switch with its label right beside it (not a pill: those only tell something); at the far side how far it is.
+    FrameworkElement TimecodeSwitch(DeckInfo deck)
+    {
+        var failed = deck.TimecodeState == TimecodeState.Failed;
+        var status = Decks.TimecodeStatus(deck) is { } text ? UI.Text(text, Font.Caption) : null;
+        if (failed) status?.Foreground(Tint.Red); else status?.Secondary();
+        var toggle = UI.Toggle("", deck.Timecode == true, on => model.Feed.Send(TimecodeMessage.Deck(deck, on))).Disabled(deck.Timecode is null);
+        toggle.OnContent = toggle.OffContent = L("Timecode Show");  // (its own label: right beside it, and it clicks too)
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, L("Timecode for {0}", deck.Track));
+        return UI.HStack(6, toggle, UI.Spacer(), status,
+                failed ? UI.Button(L("Try Again"), () => model.Feed.Send(TimecodeMessage.Deck(deck, true))).Small() : null)
+            .Tooltip(Decks.TimecodeHint(deck));
     }
 
     /// The deck's number in a circle, blue while it plays.
@@ -183,7 +200,7 @@ public sealed class DecksCard(AppModel model)
     FlowPanel Steps(TrackStatus s, bool label)
     {
         var steps = UI.Flow(6, [.. Decks.Shown(s).Select(x => x.NeedsPack ? InstrumentsChip(x) : StepChip(x))]);
-        if (label && s.Lights is { } l) steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
+        if (label && s.Lights is { } l && l != "timecode") steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
         return steps;
     }
 

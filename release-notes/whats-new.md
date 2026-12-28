@@ -8,11 +8,18 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
   after its tag. A release with no part of its own gets one made from its merge commits.
 - One line per change, `- `, written for the people who use the app, not for us. **Bold** works.
 - A line that starts with **Mac:** or **Windows:** shows on that system only (without the label).
-- `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
+- `
+- **Mac:** the hints of the icons also show while your DJ software is in front.
+
+### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
+- **Mac:** las descripciones de los iconos también aparecen mientras tu software de DJ está al frente.
 
 ## Unreleased
 
+- **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.
+- **Timecode** is now a setting of the song. Every deck has a *Timecode Show* switch: switched on, that song is written as a timecode show for your set and rig, saved, and plays that way from then on, also another night; every other song plays as usual. Beside it you see how far the show is, and the usual show plays until it is ready. *Timecode Songs* in the night card lists them, and switches them off. It replaces the night card's *Timecode Show* switch, which was for every track.
+- **Timecode shows** play a drop's riff note for note: where a synth steps and stutters, every step and stutter is a hit of its own on the lights, dark in between, instead of a pattern on the beat. Saved timecode shows are written again once.
 - Amadeus DMX has a new license, the **PolyForm Shield License 1.0.0**: it stays free for everyone, gigs and paid events included, and you may still change and share it, but nobody may sell it or offer a product that competes with it. Versions up to 1.12.1 stay under the MIT license.
 - The apps no longer include Ableton Link. **djay Pro 6** sends its decks itself (*OSC output*) and is exact without it; with djay Pro 5 on SYNC the lights now follow djay's clock, a little looser.
 - A streamed track (Spotify) whose first copy turned out to be another version no longer stays lit from that version, seconds beside the music, after the right copy is in: the show switches to the right one. **djay Pro** and **VirtualDJ**.
@@ -46,6 +53,9 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ### Español
 
+- **Experimento:** *Deja que GPT-6.3 Astra dirija los shows* (en la configuración, *Director*): escucha la canción completa, la corta en sus propias frases y diseña el show para ellas. Vale para los shows normales, donde toma el lugar del modelo de decisión del set, y para los shows con timecode: temas con su propio lugar, crescendos, los acentos de las cuerdas recorriendo las luces y un solo clímax en la música de cine; apagones, estrobos y un segundo drop que supera al primero en la música con ritmo. El show de Amadeus sigue hasta que entra el de Astra: en una canción que ya está sonando, apenas está escrita la primera parte; el resto llega mientras escuchas. El deck dice de quién es el show que suena, y la pestaña *Director* y la línea de tiempo siguen las frases de Astra. Desactivado por defecto; entre 15 y 25 centavos de dólar por un show normal y entre 25 y 70 por uno con timecode, una vez por canción, con tu propia clave de OpenAI.
+- **Timecode** ahora es un ajuste de la canción. Cada deck tiene un interruptor *Show con timecode*: al activarlo, esa canción se escribe como show con timecode para tu set y rig, se guarda, y toca así desde entonces, también otra noche; todas las demás tocan como siempre. Al lado ves cómo va el show, y el show de siempre toca hasta que esté listo. *Canciones con timecode*, en la tarjeta de la noche, las muestra y las apaga. Reemplaza el interruptor *Show con timecode* de la tarjeta de la noche, que era para todas las pistas.
+- **Los shows con timecode** tocan el riff de un drop nota por nota: donde un sintetizador va por pasos y tartamudeos, cada uno es un golpe propio en las luces, con oscuridad en medio, en lugar de un patrón sobre el beat. Los shows con timecode guardados se escriben de nuevo una vez.
 - Amadeus DMX tiene una nueva licencia, la **PolyForm Shield License 1.0.0**: sigue siendo gratis para todos, también en eventos pagados, y todavía puedes cambiarlo y compartirlo, pero nadie puede venderlo ni ofrecer un producto que compita con él. Las versiones hasta la 1.12.1 siguen bajo la licencia MIT.
 - Las apps ya no incluyen Ableton Link. **djay Pro 6** envía sus decks por sí mismo (*OSC output*) y es exacto sin él; con djay Pro 5 en SYNC las luces ahora siguen el reloj de djay, un poco menos ajustadas.
 - Un track en streaming (Spotify) cuya primera copia resultó ser otra versión ya no sigue iluminado con esa versión, segundos fuera de la música, cuando ya llegó la copia correcta: el show cambia a la correcta. **djay Pro** y **VirtualDJ**.

@@ -29,6 +29,7 @@ from amadeus.library import fixtures as fxlib
 from amadeus.library import strobe
 from amadeus.rig import geometry
 from amadeus.rig.trusses import screen_pixels
+from amadeus.timecode import reading
 
 LITE_HZ = 5  # status frames per second for lite clients
 GLOW_HZ = 20  # the lights in short for lite clients: fast enough to follow a kick
@@ -95,10 +96,12 @@ def energy_curve(a: Analysis, n: int = 400) -> list[float]:
 
 
 def hello(
-    a: Analysis, plan: list[Decision], rig: dict, real, *, title: str, director: str, countdown: int | None = None
+    a: Analysis, plan: list[Decision], rig: dict, real, *, title: str, director: str, countdown: int | None = None,
+    read: dict | None = None,
 ) -> str:
     """The rig and the track: sent once to every client, and again when the track changes. `countdown`: the
-    phrase of the drop the LED wall counts into (3-2-1 DROP!), a rare moment (show/arc.py); None: none."""
+    phrase of the drop the LED wall counts into (3-2-1 DROP!), a rare moment (show/arc.py); None: none. `read`: the
+    reading a timecode show was written from (timecode/reading.py): its own phrases go along, for the operator."""
     return json.dumps(
         {
             "type": "hello",
@@ -111,6 +114,7 @@ def hello(
             "trusses": rig.get("trusses", []),
             "zones": [z for z in rig.get("zones", []) if z.get("enabled", True)],
             "plan": [asdict(d) for d in plan],
+            "written": reading.shown(read) if read else [],  # the phrases Astra cut itself, shown in place of ours
             "max_flash_hz": flashlimit.limit(rig["safety"]) or strobe.DIMMER_MAX_HZ,
             "energy": energy_curve(a),
             "screen": bool(rig.get("screen")),
@@ -140,6 +144,8 @@ class Feed:
         self.full: set = set()
         self.lite: set = set()
         self.hello: str | None = None
+        self.songs: list | None = None  # the songs that play as a timecode show, as sent last (show/tracks.py)
+        self.compared: str | None = None  # the listening experiment's last word (audio/astra.py), None: off
         self.ids = [e["id"] for e in rig["elements"]]
         self.smokes = [e["id"] for e in rig["elements"] if e["kind"] == "smoke"]
         self.dark = {e["id"] for e in rig["elements"] if e["kind"] in ("smoke", "inert")}  # no light of their own
@@ -179,6 +185,10 @@ class Feed:
         try:
             if self.hello:
                 await ws.send(self.hello)
+            if self.compared:
+                await ws.send(self.compared)
+            if self.songs is not None:
+                await ws.send(json.dumps({"type": "timecode_songs", "songs": self.songs}))
             async for raw in ws:  # until it closes
                 try:
                     msg = json.loads(raw)
@@ -204,6 +214,25 @@ class Feed:
 
         self.hello = msg
         broadcast(self.full | self.lite, msg)
+
+    def set_compared(self, found: dict | None):
+        """The listening experiment beside our analysis (audio/astra.py, `Listener.take`); None: nothing new."""
+        if found is None:
+            return
+        from websockets.asyncio.server import broadcast
+
+        msg = json.dumps({"type": "compared", **found})
+        self.compared = None if found["state"] == "off" else msg
+        broadcast(self.full | self.lite, msg)
+
+    def set_songs(self, songs: list):
+        """The songs that play as a timecode show (timecode/songs.py), sent when they are another list."""
+        if songs is self.songs:
+            return
+        from websockets.asyncio.server import broadcast
+
+        self.songs = songs
+        broadcast(self.full | self.lite, json.dumps({"type": "timecode_songs", "songs": songs}))
 
     def glow(self, states: dict) -> list[list[float]]:
         """The lights in short: per half of the rig [level, r, g, b], the colour the lit elements shine weighted by

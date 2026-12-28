@@ -257,8 +257,78 @@ struct DirectorSettings: View {
             } footer: {
                 Text("With a key, the AI director (OpenAI) decides the show; without one, the rule-based director does. Your key is kept in your Keychain and handed to the engine when it starts, never written to a file, and only sent to OpenAI.")
             }
+            AstraSection()
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The Astra experiment, off by default: GPT-6.3 Astra hears the song and directs its show (amadeus/director/astra.py,
+/// amadeus/timecode/reading.py).
+struct AstraSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var shows = false
+
+    var body: some View {
+        SwiftUI.Section {
+            Toggle(isOn: Binding(get: { shows }, set: { shows = $0; model.workspace?.setIntegrationSetting("astra", "shows", $0) })) {
+                Text("Let GPT-6.3 Astra direct the shows")
+                Text("It listens to the whole song, cuts it into its own phrases and designs the show for them: every normal show, instead of the set's decision model, and every timecode show. Amadeus' own show plays until it is ready.")
+            }
+            .disabled(model.workspace == nil)
+            if shows, KeySource.current(model.workspace) == .none {
+                Label("Needs an OpenAI API key: enter one above.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            AstraCosts()
+        } header: {
+            Text("Experiment")
+        } footer: {
+            Text("Off by default. The whole recording of every track, up to 20 minutes, is sent to OpenAI, without its title. Takes effect at the next track.")
+        }
+        .onAppear {
+            shows = model.workspace?.integrationSetting("astra", "shows") ?? false
+        }
+    }
+}
+
+/// What the Astra experiment costs, before it is switched on: OpenAI bills the user's own key, song by song.
+struct AstraCosts: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("This costs money for every new song", systemImage: "dollarsign.circle.fill")
+                .font(.headline)
+            VStack(spacing: 6) {
+                row("Normal show, per song", "$0.15 – $0.25")
+                row("Timecode show, per song", "$0.25 – $0.70")
+                Divider()
+                row("For example: a night of 50 new songs, normal shows", "$7.50 – $12.50")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                point("OpenAI charges this to your own API key. The amounts are estimates; long songs cost the most.")
+                point("Loading a new song on a deck is enough to be charged, even if you don't play it.")
+                point("Each show is paid once. After that it is saved and plays for free.")
+                point("A normal and a timecode show of the same song are paid separately. A rig with other kinds of lights can mean paying again for a normal show.")
+            }
+            .font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(_ what: LocalizedStringKey, _ price: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(what)
+            Spacer(minLength: 12)
+            Text(verbatim: price).font(.title3.weight(.semibold)).monospacedDigit().fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func point(_ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "•").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

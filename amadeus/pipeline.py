@@ -20,6 +20,9 @@ from amadeus.director import (
     load_plan,
     save_plan,
 )
+from amadeus.director.astra import NAME as ASTRA
+from amadeus.director.astra import PLAN_VERSION as ASTRA_VERSION
+from amadeus.director.astra import AstraDirector, recut
 from amadeus.director.cinematic import NAME as CINEMATIC
 from amadeus.director.cinematic import CinematicDirector
 from amadeus.director.lightshow import NAME as LIGHTSHOW
@@ -66,6 +69,8 @@ def normalize_director(director: str) -> str:
 def _file_tag(director: str) -> str:
     if director == TIMECODE:  # (its own version: a timecode plan names a song's parts since 2)
         return f"{TIMECODE}{TIMECODE_VERSION}"
+    if director == ASTRA:
+        return f"{ASTRA}{ASTRA_VERSION}"
     return director.replace(":", "-").replace("/", "-")
 
 
@@ -90,6 +95,25 @@ def _sections_key(a) -> str:
     return "p" + hashlib.sha1(starts.encode()).hexdigest()[:6]
 
 
+def _uncut(analysis):
+    """A copy with our own phrases (one cut by Astra for the show it plays has its blocks)."""
+    a = copy.copy(analysis)
+    if getattr(a, "own_phrases", None):
+        a.phrases, a.own_phrases = a.own_phrases, None
+    return a
+
+
+def _parts(a, d, partly):
+    """What Astra's director calls while its answer comes in: `partly` of `get_plan`."""
+
+    def make(said, analysis=None):
+        b = _uncut(a if analysis is None else analysis)
+        b.style = a.style
+        return b, direct(b, d.part(b, said), verbose=False)
+
+    return lambda said, until: partly(until, lambda analysis=None: make(said, analysis))
+
+
 def get_plan(
     wav: Path,
     director: str,
@@ -101,6 +125,8 @@ def get_plan(
     style_genre=None,
     saved_only: bool = False,
     analysis=None,
+    partly=None,
+    listen: bool = False,
 ):
     """Analysis + plan for a track. With a rig of several head groups, the director also decides how the
     groups work together (and the plan is cached per group layout).
@@ -109,18 +135,25 @@ def get_plan(
     analysis giving one (a live set's genre, amadeus/director/style.py). The plan is cached per style.
 
     `saved_only`: OpenAI is chosen and there is no key: its plan only when an earlier answer of its is saved, else
-    None (the rules would stand in for every phrase, and their plan is there already).
-    `analysis`: the track's, just made (its helper process, show/helper.py)."""
+    None (the rules would stand in for every phrase, and their plan is there already). Astra: a saved plan, or one
+    made from its saved answer.
+    `analysis`: the track's, just made (its helper process, show/helper.py).
+    `partly(until, make)`: called while Astra's answer comes in, each time there is more of it: enough up to `until`
+    seconds into the song. `make(analysis)` gives the analysis and the plan of that much (the analysis as it is by
+    then, when there is a newer one).
+    `listen`: only ask Astra, and give its answer (None: none) in place of a plan: what is measured of the track isn't
+    all there yet, the plan is made from the saved answer when it is."""
     director = normalize_director(director)
-    a = copy.copy(analysis) if analysis is not None else analyze(wav, CACHE, tempo=tempo)
+    a = _uncut(analysis) if analysis is not None else analyze(wav, CACHE, tempo=tempo)
     if director in (LIGHTSHOW, TIMECODE):  # switched on by hand: a show piece, for any track
         if a.hits is None:
             from amadeus.audio import hits
 
             a.hits = hits.aligned(hits.load_or_detect(a.path), a.onsets)
-    elif a.genre == CINEMATIC:  # a program of its own: the hits are the show, the music decides the arc
+    elif a.genre == CINEMATIC and director != ASTRA:  # a program of its own: the hits are the show
         director = CINEMATIC
-    programmed = director in (CINEMATIC, LIGHTSHOW, TIMECODE)
+    film = director == ASTRA and a.genre == CINEMATIC  # (the same program, Astra's phrases and colours)
+    programmed = film or director in (CINEMATIC, LIGHTSHOW, TIMECODE)
     genre = style_genre(a) if callable(style_genre) else (style_genre or a.genre)
     style = style_for(genre, getattr(a, "genre_facts", None)) if not programmed else None
     a.style = style.genre if style else ""
@@ -147,11 +180,20 @@ def get_plan(
         if x
     )
     path = plan_path(wav, director, tempo, layout or None)
-    model_plan = director == "openai" or director.startswith("ollama")
-    if path.exists() and not redo:
+    model_plan = director in ("openai", ASTRA) or director.startswith("ollama")
+    if path.exists() and not redo and not listen:
         plan = load_plan(path)
         if not (model_plan and aikey.stood_in(plan, director)):  # (one saved by an older version, rules inside)
+            if director == ASTRA:  # (its own blocks)
+                recut(a, [d.start for d in plan])
             return a, plan
+    if director == ASTRA:  # (an experiment: one answer for the whole song, by ear)
+        d = AstraDirector(groups, lasers, screen, style, theme, fog, outdoor, film)
+        if saved_only and not d.cache_file(Path(a.path)).exists():
+            return a, None
+        if listen:
+            d.partly = _parts(a, d, partly) if partly is not None else None
+            return a, d.ask(a)
     base = plan_path(wav, director, tempo).name.split(f".{_file_tag(director)}.")[0]
     if saved_only and director == "openai" and not (CACHE / f"{base}.decisions-cache.json").exists():
         return a, None
@@ -174,6 +216,9 @@ def get_plan(
             fog=fog,
             outdoor=outdoor,
         )
+    elif director == ASTRA:
+        d.partly = _parts(a, d, partly) if partly is not None else None
+        d.prepare(a)
     elif director.startswith("ollama"):
         model = director.split(":", 1)[1] if ":" in director else "nimble"
         cache = CACHE / f"{base}.{_file_tag(director)}.decisions-cache.json"

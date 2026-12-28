@@ -10,14 +10,14 @@ struct PerformBoard: View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor).ignoresSafeArea()
             VStack(spacing: 14) {
-                if let h = model.feed.hello, model.showState.isActive, h.plan.indices.contains(model.feed.phrase) {
-                    let i = model.feed.phrase, d = h.plan[i]
+                if let h = model.feed.hello, model.showState.isActive, h.phrases.indices.contains(model.feed.phrase) {
+                    let i = model.feed.phrase, d = h.phrases[i]
                     Text(d.section.uppercased())
                         .font(.system(size: 72, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color(simd: Sections.color(d.section)))
                     IntensityPips(level: d.intensity).scaleEffect(1.6).padding(.bottom, 6)
-                    if h.plan.indices.contains(i + 1) {
-                        let next = h.plan[i + 1], left = max(0, next.start - model.feed.time)
+                    if h.phrases.indices.contains(i + 1) {
+                        let next = h.phrases[i + 1], left = max(0, next.start - model.feed.time)
                         Text("\(next.dropScore >= 0.6 || next.section == "drop" ? "⚡ " : "")\(next.section) in \(Int(left)) s")
                             .font(.title2.monospacedDigit()).foregroundStyle(.secondary)
                     }

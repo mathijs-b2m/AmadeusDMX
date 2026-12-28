@@ -146,7 +146,7 @@ The biggest release yet. Highlights:
 <tr>
 <td valign="top">
 <h3>🎧 Plays along with your DJ software</h3>
-<p>Follows your mix live in <b>VirtualDJ</b>, <b>djay Pro</b> (5 and 6) and <b>Mixxx</b>: which deck plays, the crossfades, the drops. Switch on <b>Timecode Show</b> and every track on the decks gets a show written for it, saved for the next time you play it. Even <b>Spotify</b> tracks in djay Pro and VirtualDJ can light up (opt-in). A track loaded at the last second plays a groove on its tempo until its own show is ready.</p>
+<p>Follows your mix live in <b>VirtualDJ</b>, <b>djay Pro</b> (5 and 6) and <b>Mixxx</b>: which deck plays, the crossfades, the drops. Switch on <b>Timecode</b> at a song's deck and it gets a show written for it, saved for every next time you play that song. Even <b>Spotify</b> tracks in djay Pro and VirtualDJ can light up (opt-in). A track loaded at the last second plays a groove on its tempo until its own show is ready.</p>
 </td>
 <td valign="top">
 <h3>💻 A lighting laptop, if you want one</h3>

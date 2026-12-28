@@ -13,6 +13,7 @@ struct NightCard: View {
     private var open: Bool { docked || cardOpen }
     @AppStorage("nightCardKnobsOpen") private var knobsOpen = false
     @AppStorage("nightCardHazeOpen") private var hazeOpen = false
+    @AppStorage("nightCardHazeOpen") private var songsOpen = false
     /// The night's setup: nil follows the night (open until it starts, folded after); a click decides it.
     @State private var nightOpen: Bool?
     @AppStorage("hazePushLevel") private var hazeLevel = 50.0
@@ -60,7 +61,7 @@ struct NightCard: View {
 
     private var behaviour: NightBehaviour {
         NightBehaviour(arc: arc, notice: $notice, nightOpen: $nightOpen,
-                       keys: [open, knobsOpen, hazeOpen, nightOpen ?? arc.standingBy])
+                       keys: [open, knobsOpen, hazeOpen, songsOpen, nightOpen ?? arc.standingBy])
     }
 
     @ViewBuilder private var rows: some View {
@@ -69,7 +70,7 @@ struct NightCard: View {
             if arc.on { StageRow(arc: arc, open: open, send: send) } else { ArcOffRow(send: send) }
             if let level = arc.level {
                 IntensityLevelRow(level: level, levels: arc.levels ?? 5, open: open,
-                                  ambience: arc.ambience && arc.lightshow != true, send: send)
+                                  ambience: arc.ambience && arc.timecode != true, send: send)
             }
             if let replan = arc.replan { ReplanLine(replan: replan) }
             if open {
@@ -87,15 +88,18 @@ struct NightCard: View {
                 Divider()
                 // taste, changed now and then: open, a section each
                 if let prefs = arc.prefs, !prefs.isEmpty {
-                    PrefsRows(prefs: prefs, lightshow: arc.lightshow == true, send: send)
+                    PrefsRows(prefs: prefs, timecode: arc.timecode == true, send: send)
                     Divider()
                 }
-                if arc.lightshow != nil {
-                    SectionTitle(text: "Show")
-                    TimecodeRow(on: arc.lightshow ?? false, send: send)
-                    if let shows = arc.namedShows, !shows.isEmpty {
-                        NamedShowRow(arc: arc, shows: shows, send: send)
+                SectionTitle(text: "Show")
+                if let songs = model.feed.timecodeSongs {
+                    Fold(title: "Timecode Songs", symbol: "metronome", summary: TimecodeSongs.summary(songs),
+                         accent: false, open: $songsOpen) {
+                        TimecodeSongs(songs: songs, send: model.feed.send)
                     }
+                }
+                if let shows = arc.namedShows, !shows.isEmpty {
+                    NamedShowRow(arc: arc, shows: shows, send: send)
                 }
                 if (arc.uplighters ?? 0) > 0, let joe = arc.uncleJoe {
                     UncleJoeRow(on: joe, send: send)
@@ -128,9 +132,9 @@ struct NightCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(arc.on ? arc.stageName : "Show Arc Off").font(.headline)
-                        if arc.lightshow == true {
+                        if arc.timecode == true {
                             Image(systemName: "metronome").font(.caption).foregroundStyle(.orange)
-                                .help("Timecode show: every track played from a show written for it")
+                                .help("Timecode: this song plays from a show written for it")
                         }
                         if let show = arc.namedShow {
                             Image(systemName: "star.circle.fill").font(.caption).foregroundStyle(.orange)
@@ -166,7 +170,7 @@ struct NightCard: View {
         }
         .buttonStyle(.plain)
         .allowsHitTesting(!docked)
-        .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length")
+        .help(open ? "Close the night's card: the stage and the intensity stay" : "Open the night: the timecode songs, the knobs the show arc turns, the haze and the night's length")
     }
 
     private var hazeSummary: String {
@@ -321,26 +325,39 @@ private struct KnobRow: View {
     }
 }
 
-/// The timecode show: switched on by hand for songs that should be a light show of their own (a demo, the night's
-/// anthem). Every track on the decks is then written as a timecode show for this rig (in the background, the show
-/// keeps playing meanwhile) and played from it, in time with the deck. (The wire still calls it "lightshow".)
-private struct TimecodeRow: View {
-    var on: Bool
+/// The songs that play as a timecode show, each switched on at its deck: which have their show for this set on this
+/// rig, and off again here (also for a song on no deck).
+private struct TimecodeSongs: View {
+    var songs: [TimecodeSong]
     var send: ([String: Any]) -> Void
 
+    static func summary(_ songs: [TimecodeSong]) -> String {
+        songs.isEmpty ? "None" : songs.count == 1 ? "1 song" : "\(songs.count) songs"
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "metronome").frame(width: 18).foregroundStyle(on ? Color.orange : Color.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Timecode Show").font(.callout.weight(.semibold))
-                Text(on ? "Every track written as a timecode show and saved, until you switch it off" : "Play the tracks as timecode shows")
-                    .font(.caption).foregroundStyle(on ? Color.orange : Color.secondary)
+        if songs.isEmpty {
+            Text("No songs yet. Switch on Timecode Show at a song's deck: that song plays as a timecode show from then on, all others as usual.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(songs) { song in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(GenreArt.titleParts(song.title).title).font(.callout).lineLimit(1).help(song.title)
+                            Text(song.saved ? "Written for this set and rig" : "Not written yet for this set and rig")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Toggle("Timecode for \(song.title)", isOn: Binding(get: { true }, set: { on in
+                            if !on { send(["type": "timecode", "song": song.id]) }
+                        }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                        .help("Switch timecode off for this song. Its written show is kept.")
+                    }
+                }
             }
-            Spacer()
-            Toggle("Timecode Show", isOn: Binding(get: { on }, set: { send(["lightshow": $0]) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
-        .help("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.")
     }
 }
 
@@ -435,7 +452,7 @@ private struct ReplanLine: View {
 /// show's own way. The arc still turns the night within them. Not in the Lightshow: it plays its plan as made.
 private struct PrefsRows: View {
     var prefs: [ShowPref]
-    var lightshow: Bool
+    var timecode: Bool
     var send: ([String: Any]) -> Void
 
     private static let titles = ["movement": "Movement", "sequencing": "Sequencing", "ambience": "Ambience"]
@@ -463,7 +480,7 @@ private struct PrefsRows: View {
     ]
 
     private func note(_ p: ShowPref) -> String {
-        if lightshow { return "Not in the Lightshow: it plays its own show" }
+        if timecode { return "Not in a timecode show: it plays its own" }
         if p.name != "ambience", prefs.contains(where: \.isAmbienceOn) { return "Rests while Ambience is on" }
         return Self.notes[p.name]?[p.value] ?? ""
     }
@@ -518,11 +535,11 @@ private struct NamedShowRow: View {
 
     private func of(_ genre: String) -> [NamedShow] { shows.filter { $0.genre == genre } }
 
-    private var playing: Bool { arc.namedShow != nil && arc.lightshow != true }
+    private var playing: Bool { arc.namedShow != nil && arc.timecode != true }
 
     private var caption: String {
         guard let show = arc.namedShow else { return "Each track in its genre's style" }
-        return arc.lightshow == true ? "Waits while the timecode show plays" : "Every track in \(show.title), until you pick None"
+        return arc.timecode == true ? "Waits while the timecode show plays" : "Every track in \(show.title), until you pick None"
     }
 
     private var selection: Binding<String> {

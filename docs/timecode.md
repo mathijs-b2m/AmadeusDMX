@@ -6,11 +6,14 @@ every note of it is a cue at its own time. It is saved, so it plays the same to 
 be edited (the editor is still to come; the file is plain JSON).
 
 It replaced the Lightshow in the apps (the engine's `--director lightshow` still exists): **Play a Track as Timecode
-Show…** (⌥⌘O) or the now-playing card's switch for a track on its own, and in a live show the night card's
-**Timecode Show** switch, which writes every track on the DJ software's decks as a timecode show for the rig and plays
-it in time with the deck. A deck's track is written in the background the first time it is loaded (from the whole
-mix at first, again once its instruments are separated), the show playing meanwhile; the deck's row says which
-step it is at (Timecode 1/4 … 4/4) and then whether it was written now and saved, or played from the saved one.
+Show…** (⌥⌘O) or the now-playing card's switch for a track on its own, and in a live show the **Timecode Show** switch on
+the track's deck.
+
+It is a setting of the song, off by default: switched on, that song plays as a timecode show from then on, also on
+another night, set or rig, and every other song plays as usual. A second copy of the same recording is the same song.
+The songs are in `config/timecode-songs.json` (`amadeus/timecode/songs.py`), and in the night card's **Timecode Songs**.
+A deck's song is written in the background the first time it is loaded, once its instruments are separated; its usual
+show plays meanwhile, and the timecode show takes over as a phrase begins. Beside the switch the deck says how far it is.
 
 ```bash
 .venv/bin/amadeus timecode "track.mp3"                  # write the show for the active set and rig, and save it

@@ -41,8 +41,8 @@ public sealed class TimelineCard(AppModel model, Hello hello)
     void Header()
     {
         _header.Children.Clear();
-        if (_hover is { } i && i >= 0 && i < hello.Plan.Count)
-            _header.Children.Add(UI.Text(Timeline.Describe(hello.Plan[i]), Font.Caption).Secondary().Lines(1));
+        if (_hover is { } i && i >= 0 && i < hello.Phrases.Count)
+            _header.Children.Add(UI.Text(Timeline.Describe(hello.Phrases[i]), Font.Caption).Secondary().Lines(1));
         else
         {
             _header.Children.Add(UI.Text(L("Timeline"), Font.Caption).Bold().Secondary());
@@ -60,9 +60,9 @@ public sealed class TimelineCard(AppModel model, Hello hello)
         if (w <= 0) return;
         const double bar = Timeline.BarHeight;
         // phrases, coloured by section
-        for (var i = 0; i < hello.Plan.Count; i++)
+        for (var i = 0; i < hello.Phrases.Count; i++)
         {
-            var d = hello.Plan[i];
+            var d = hello.Phrases[i];
             var (x, width) = Timeline.Bar(d, hello, w);
             var r = new Rectangle
             {

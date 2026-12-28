@@ -84,7 +84,7 @@ SAME_FOR = 2  # the rules' plans: a movement plays this many phrases of its kind
 PEAK_ONLY = {"ballyhoo"}  # only in drops
 PALETTE_TURN = 0.5  # palettes turn this often against the moves (half their minutes)
 PALETTE_ACTIVE = 1  # palettes of each family in play
-PROGRAMMED = ("lightshow", "cinematic", "timecode", "standin")  # their own shows: never touched
+PROGRAMMED = ("lightshow", "cinematic", "timecode", "standin", "astra")  # their own shows: never touched
 
 
 def _style(genre: str):

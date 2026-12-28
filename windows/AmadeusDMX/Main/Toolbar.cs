@@ -58,7 +58,7 @@ public sealed class StatusPill(AppModel model)
             if (model.Feed.Hello is { } h && state.IsActive)
             {
                 var phrase = model.Feed.Phrase;
-                var d = phrase >= 0 && phrase < h.Plan.Count ? h.Plan[phrase] : null;
+                var d = phrase >= 0 && phrase < h.Phrases.Count ? h.Phrases[phrase] : null;
                 var section = d is null ? null : new Border
                 {
                     Background = Tint.Brush(Tint.From(AmadeusKit.Sections.Color(d.Section)), 0.85),

@@ -19,6 +19,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
     bool Open => docked || _open;
     bool _knobsOpen = Defaults.Standard.Bool("nightCardKnobsOpen");
     bool _hazeOpen = Defaults.Standard.Bool("nightCardHazeOpen");
+    bool _songsOpen = Defaults.Standard.Bool("nightCardSongsOpen");
     /// The night's setup: null follows the night (open until it starts, folded after); a click decides it.
     bool? _nightOpen;
     FrameworkElement? _header;
@@ -91,12 +92,12 @@ public sealed class NightCard(AppModel model, bool docked = false)
         {
             _body.Padding = new Thickness(0, 0, 0, 14);
             _card = UI.VStack(10, header, _notice, _scroll.Grow()).Padding(14, 0);
-            return _card.Bind(model.Feed, nameof(LiveFeed.Arc), _ => Refresh());
+            return _card.Bind(model.Feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.TimecodeSongs)], _ => Refresh());
         }
         header.SizeChanged += (_, _) => FitBody();
         _notice.SizeChanged += (_, _) => FitBody();
         _card = ShowUI.Glass(UI.VStack(10, header, _notice, _scroll));
-        return _card.Bind(model.Feed, nameof(LiveFeed.Arc), _ => Refresh());
+        return _card.Bind(model.Feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.TimecodeSongs)], _ => Refresh());
     }
 
     /// How tall the card may be (the Show page's room above the timeline): its body scrolls in what's left.
@@ -118,7 +119,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
     {
         if (Arc is not { } arc || _card is null) return;
         if (_wasStandingBy is { } before && before != arc.StandingBy) _nightOpen = null;   // started or ended: the setup follows the night again
-        var shape = $"{Open}|{_knobsOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{arc.Lightshow is not null}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
+        var shape = $"{Open}|{_knobsOpen}|{_hazeOpen}|{NightOpen(arc)}|{arc.On}|{arc.Hazers > 0}|{arc.Uplighters > 0 && arc.UncleJoe is not null}|{_songsOpen}|{(model.Feed.TimecodeSongs is { } ts ? string.Join(",", ts) : "none")}|{arc.Level is not null}|{arc.Levels}|{string.Join(",", (arc.Prefs ?? []).Select(p => $"{p.Name}={string.Join("/", p.Steps)}"))}|{string.Join(",", (arc.NamedShows ?? []).Select(n => $"{n.Key}={n.Title}={n.Genre}"))}|{string.Join(",", arc.Stages.Select(s => string.Join("=", s)))}|{string.Join(",", arc.Events.Select(e => string.Join("=", e)))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -127,7 +128,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
             {
                 _card.Width = 340;
                 _header?.Tooltip(_open ? L("Close the night's card: the stage and the intensity stay")
-                    : L("Open the night: the timecode show, the knobs the show arc turns, the haze and the night's length"));
+                    : L("Open the night: the timecode songs, the knobs the show arc turns, the haze and the night's length"));
                 _chevron.RenderTransform = new RotateTransform { Angle = _open ? 180 : 0 };
             }
         }
@@ -157,7 +158,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
         _hand.Visible(arc.Manual.Count > 0).Tooltip(Night.HeldHelp(arc));
         _joe.Visible(arc.UncleJoe == true && arc.Uplighters > 0).Tooltip(L("Uncle Joe: the uplighting stays lit"));
         _fog.Visible(arc.Haze is not null).Tooltip(L("You push the haze"));
-        _sparkles.Visible(arc.Lightshow == true).Tooltip(L("Timecode show: every track played from a show written for it"));
+        _sparkles.Visible(arc.Timecode == true).Tooltip(L("Timecode: this song plays from a show written for it"));
         _star.Visible(arc.NamedShow is not null).Tooltip(arc.NamedShow is { } named ? L("Named show: {0}", named.Title) : "");
         _clock.Text = Night.Clock(arc);
         var left = Night.Countdown(arc);
@@ -195,12 +196,12 @@ public sealed class NightCard(AppModel model, bool docked = false)
             _body.Children.Add(PrefsRows(prefs));
             _body.Children.Add(UI.Divider());
         }
-        if (arc.Lightshow is not null)
-        {
-            _body.Children.Add(SectionTitle(L("Show")));
-            _body.Children.Add(LightshowRow(arc));
-            if (arc.NamedShows is { Count: > 0 } shows) _body.Children.Add(NamedShowRow(shows));
-        }
+        _body.Children.Add(SectionTitle(L("Show")));
+        if (model.Feed.TimecodeSongs is { } songs)
+            _body.Children.Add(Fold(L("Timecode Songs"), "metronome", _ => Night.TimecodeSongsSummary(songs), _ => false,
+                _songsOpen, () => { _songsOpen = !_songsOpen; Defaults.Standard.Set("nightCardSongsOpen", _songsOpen); },
+                () => [TimecodeSongs(songs)]));
+        if (arc.NamedShows is { Count: > 0 } shows) _body.Children.Add(NamedShowRow(shows));
         if (arc.Uplighters > 0 && arc.UncleJoe is not null) _body.Children.Add(UncleJoeRow());
         _body.Children.Add(UI.Divider());
         // setup: open until the night starts, folded after
@@ -324,28 +325,23 @@ public sealed class NightCard(AppModel model, bool docked = false)
         return row;
     }
 
-    // MARK: the timecode show: switched on by hand for songs that should be a light show of their own (a demo, the
-    // night's anthem); every track on the decks is then written as a timecode show for this rig and played from it
+    // MARK: the songs that play as a timecode show, each switched on at its deck: which have their show for this set
+    // on this rig, and off again here (also for a song on no deck)
 
-    UIElement LightshowRow(ArcStatus arc)
+    UIElement TimecodeSongs(IReadOnlyList<TimecodeSong> songs)
     {
-        var on = arc.Lightshow == true;
-        var icon = UI.Icon("metronome").Frame(width: 18);
-        var status = UI.Text("", Font.Caption);
-        var toggle = UI.Toggle("", on, v => Send(ArcMessage.Lightshow(v)));
-        _updates.Add(a =>
+        if (songs.Count == 0)
+            return UI.Text(L("No songs yet. Switch on Timecode Show at a song's deck: that song plays as a timecode show from then on, all others as usual."), Font.Caption).Secondary().Wrap().Leading();
+        return UI.VStack(8, [.. songs.Select(song =>
         {
-            var now = a.Lightshow == true;
-            toggle.SetOn(now);
-            status.Text = Night.LightshowStatus(now);
-            var tint = now ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
-            status.Foreground(tint);
-            icon.Foreground(tint);
-        });
-        var title = UI.Text(L("Timecode Show"), Font.Callout).Bold();
-        // the line wraps (it is longer while on), so the switch stays in the card
-        return UI.HStack(8, icon, UI.VStack(1, title.Leading(), status.Wrap().Leading()).Grow(), toggle)
-            .Tooltip(Night.LightshowHelp);
+            var title = UI.Text(GenreArt.TitleParts(song.Title).Title, Font.Callout).Lines(1);
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.Tooltip(song.Title);
+            var toggle = UI.Toggle("", true, on => { if (!on) Send(TimecodeMessage.Off(song)); });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, L("Timecode for {0}", song.Title));
+            return (UIElement)UI.HStack(8, UI.VStack(1, title.Leading(), UI.Text(Night.TimecodeSongLine(song), Font.Caption).Secondary().Leading()).Grow(),
+                toggle.Tooltip(L("Switch timecode off for this song. Its written show is kept.")));
+        })]);
     }
 
     // MARK: the operator's intensity level: how hard the show plays, 1 … 5. 2 is the show as designed; 1 a step
@@ -361,7 +357,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
         {
             var level = a.Level ?? 2;
             foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is int t && t == level;
-            status.Text = a.Ambience && a.Lightshow != true ? L("Rests while Ambience is on") : Night.LevelStatus(level);
+            status.Text = a.Ambience && a.Timecode != true ? L("Rests while Ambience is on") : Night.LevelStatus(level);
             var tint = level > 2 ? Tint.Brush(Tint.Orange) : Theme.Brush("TextFillColorSecondaryBrush");
             status.Foreground(tint);
             icon.Foreground(tint);
@@ -395,7 +391,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
     }
 
     // MARK: the operator's show preferences (amadeus/show/prefs.py): their taste for the whole night, a row of
-    // buttons each, Auto the show's own way. The arc still turns the night within them. Not in the Lightshow.
+    // buttons each, Auto the show's own way. The arc still turns the night within them. Not in a timecode show.
 
     UIElement PrefsRows(IReadOnlyList<ShowPref> prefs)
     {
@@ -415,7 +411,7 @@ public sealed class NightCard(AppModel model, bool docked = false)
             {
                 if (a.Prefs?.FirstOrDefault(p => p.Name == name) is not { } now) return;
                 foreach (var b in picker.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag is string t && t == now.Value;
-                status.Text = Night.PrefStatus(now, a.Lightshow == true, a.Ambience);
+                status.Text = Night.PrefStatus(now, a.Timecode == true, a.Ambience);
                 icon.Foreground(now.IsDefault ? Theme.Brush("TextFillColorSecondaryBrush") : Theme.Brush("AccentFillColorDefaultBrush"));
             });
             var title = UI.Text(Night.PrefTitle(name), Font.Callout).Bold().Frame(width: 86);

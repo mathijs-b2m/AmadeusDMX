@@ -1,3 +1,4 @@
+using System.Text.Json;
 // The Show and Engine pages' logic (the app's Show/ShowLogic.cs): the night's clock and knobs, the messages to
 // the engine, the timeline's maths, the words the cards use, the log's filter and follow.
 using AmadeusDMX;
@@ -156,7 +157,6 @@ public class ShowLogicTests
         Assert.Equal("""{"type":"arc","start":true}""", ArcMessage.Json(ArcMessage.Start()));
         Assert.Equal("""{"type":"arc","haze":{"level":0.5,"seconds":60,"every":20}}""", ArcMessage.Json(ArcMessage.Haze(0.5, 60, 20)));
         Assert.Equal("""{"type":"arc","haze":"auto"}""", ArcMessage.Json(ArcMessage.HazeAuto()));
-        Assert.Equal("""{"type":"arc","lightshow":true}""", ArcMessage.Json(ArcMessage.Lightshow(true)));
         Assert.Equal("""{"type":"arc","named":"prydz"}""", ArcMessage.Json(ArcMessage.Named("prydz")));
         Assert.Equal("""{"type":"arc","named":""}""", ArcMessage.Json(ArcMessage.Named("")));
     }
@@ -190,13 +190,44 @@ public class ShowLogicTests
     }
 
     [Fact]
-    public void TheLightshowSwitchAsTheEngineSendsIt()
+    public void TheTimecodeShowThatPlaysAsTheEngineSendsIt()
     {
-        Assert.Null(Arc(ArcJson).Lightshow);  // an engine without it: no row
-        var on = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"lightshow\": true}"));
-        Assert.True(on.Lightshow);
+        Assert.Null(Arc(ArcJson).Timecode);
+        var on = Arc(ArcJson.Replace("\"hold\": 4}", "\"hold\": 4, \"timecode\": true}"));
+        Assert.True(on.Timecode);
         Assert.NotEqual(Arc(ArcJson), on);
-        Assert.Equal("Every track written as a timecode show and saved, until you switch it off", Night.LightshowStatus(true));
+    }
+
+    static DeckInfo Deck(string extra) => DeckInfo.From(JsonDocument.Parse($$"""{"deck":2,"track":"A - One","vol":1,"play":true,"ready":true{{extra}}}""").RootElement);
+
+    [Fact]
+    public void ADecksTimecodeSwitch()
+    {
+        Assert.Null(Deck("").Timecode);  // no file yet, or an older engine
+        (string Extra, TimecodeState State, string? Status)[] all = [
+            (""","timecode":false,"status":{"timecode":"done"}""", TimecodeState.Off, null),
+            (""","timecode":true,"status":{}""", TimecodeState.Waiting, "Getting ready"),
+            (""","timecode":true,"status":{"timecode":"running","timecode_step":2,"timecode_steps":4}""", TimecodeState.Writing, "Writing 2/4"),
+            (""","timecode":true,"status":{"timecode":"done"}""", TimecodeState.Ready, "Ready"),
+            (""","timecode":true,"status":{"timecode":"done","timecode_by":"listening"}""", TimecodeState.AstraComing, "Astra's version is coming"),
+            (""","timecode":true,"status":{"timecode":"failed"}""", TimecodeState.Failed, "Failed"),
+        ];
+        foreach (var (extra, state, status) in all)
+        {
+            var d = Deck(extra);
+            Assert.Equal(state, d.TimecodeState);
+            Assert.Equal(status, Decks.TimecodeStatus(d));
+        }
+        Assert.Equal("""{"type":"timecode","deck":2,"track":"A - One","on":true}""", ArcMessage.Json(TimecodeMessage.Deck(Deck(""), true)));
+    }
+
+    [Fact]
+    public void TheTimecodeSongsAsTheEngineSendsThem()
+    {
+        var m = Assert.IsType<TimecodeSongsMessage>(FeedMessage.Decode("""{"type":"timecode_songs","songs":[{"id":"x","title":"A - One","saved":true}]}"""));
+        Assert.Equal([new TimecodeSong("x", "A - One", true)], m.Songs);
+        Assert.Equal("1 song", Night.TimecodeSongsSummary(m.Songs));
+        Assert.Equal("""{"type":"timecode","song":"x"}""", ArcMessage.Json(TimecodeMessage.Off(m.Songs[0])));
     }
 
     [Fact]
@@ -208,7 +239,7 @@ public class ShowLogicTests
         Assert.Null(old.NamedShow);
         const string shows = "\"named_shows\": [{\"key\": \"prydz\", \"title\": \"Prydz Tomorrow\", \"genre\": \"techno\"}, "
             + "{\"key\": \"disco\", \"title\": \"Studio 54\", \"genre\": \"disco\"}, {\"key\": \"warehouse\", \"title\": \"Warehouse\", \"genre\": \"techno\"}]";
-        var none = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": false, \"named\": \"\", {shows}}}"));
+        var none = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"timecode\": false, \"named\": \"\", {shows}}}"));
         Assert.Equal("", none.Named);
         Assert.Equal(3, none.NamedShows!.Count);
         Assert.Equal(new NamedShow { Key = "prydz", Title = "Prydz Tomorrow", Genre = "techno" }, none.NamedShows[0]);
@@ -217,14 +248,14 @@ public class ShowLogicTests
         Assert.Equal("Each track in its genre's style", Night.NamedShowStatus(none));
         Assert.Equal(["techno", "disco"], Night.NamedShowGenres(none.NamedShows));
 
-        var picked = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": false, \"named\": \"prydz\", {shows}}}"));
+        var picked = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"timecode\": false, \"named\": \"prydz\", {shows}}}"));
         Assert.Equal("Prydz Tomorrow", picked.NamedShow?.Title);
         Assert.True(Night.NamedShowPlaying(picked));
         Assert.Equal("Every track in Prydz Tomorrow, until you pick None", Night.NamedShowStatus(picked));
         Assert.NotEqual(none, picked);
-        Assert.Equal(picked, Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": false, \"named\": \"prydz\", {shows}}}")));
+        Assert.Equal(picked, Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"timecode\": false, \"named\": \"prydz\", {shows}}}")));
 
-        var waits = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"lightshow\": true, \"named\": \"prydz\", {shows}}}"));
+        var waits = Arc(ArcJson.Replace("\"hold\": 4}", $"\"hold\": 4, \"timecode\": true, \"named\": \"prydz\", {shows}}}"));
         Assert.False(Night.NamedShowPlaying(waits));
         Assert.Equal("Waits while the timecode show plays", Night.NamedShowStatus(waits));
     }
@@ -252,6 +283,22 @@ public class ShowLogicTests
                   {"phrase": 1, "start": 40, "end": 100, "section": "drop", "drop_score": 0.9, "palette": "fire",
                    "probabilities": {"movement": {"a": 0.1, "b": 0.6, "c": 0.3}}, "confidence": {"section": 0.5}}]}
         """).RootElement);
+
+    [Fact]
+    public void TheWrittenPhrasesAreListed()
+    {
+        var h = Hello.From(System.Text.Json.JsonDocument.Parse("""
+        {"type": "hello", "track": "t", "duration": 100, "plan": [{"phrase": 0, "start": 0, "end": 100, "section": "drop"}],
+        "written": [{"phrase": 0, "start": 0, "end": 40, "section": "intro", "role": "opening", "source": "astra", "heard": "a horn", "colours": [[1, 0.5, 0]], "rows": [["Heads", "rise"]]},
+        {"phrase": 1, "start": 40, "end": 100, "section": "drop", "role": "climax", "source": "astra", "heard": "all"}]}
+        """).RootElement);
+        Assert.Equal((1, 2), (h.Plan.Count, h.Phrases.Count));
+        Assert.Equal((1, 0), (h.Listed(0, 41), h.Listed(0, 5)));
+        Assert.Equal("0:00 · opening · a horn", Timeline.Describe(h.Phrases[0]));
+        Assert.Equal([("Heads", "rise")], h.Phrases[0].Rows);
+        Assert.Equal(0.5f, Assert.Single(h.Phrases[0].Swatches).Y);
+        Assert.Equal(3, Track().Listed(3, 41));
+    }
 
     [Fact]
     public void TheTimelinesMaths()
@@ -312,7 +359,16 @@ public class ShowLogicTests
         Assert.Equal(["Ready", "Instruments"], Decks.Shown(bare).Select(x => x.Title));
         Assert.Contains("isn't installed", Decks.Shown(bare)[1].Hint);
         Assert.Equal(["Ready"], Decks.Shown(bare with { Stems = "done", Ai = "n/a" }).Select(x => x.Title));
+        // whose timecode show plays, only while GPT-6.3 Astra may write them
+        var timecode = new TrackStatus { Analysis = "done", Stems = "done", Timecode = "done", Lights = "timecode" };
+        Assert.Equal(["Ready"], Decks.Shown(timecode with { TimecodeBy = "" }).Select(x => x.Title));
+        Assert.Equal([null, "by Astra"], Decks.Shown(timecode with { TimecodeBy = "astra" }).Select(x => x.Extra));
+        Assert.Equal([null, "Astra listening"], Decks.Shown(timecode with { TimecodeBy = "listening" }).Select(x => x.Extra));
         Assert.Equal(4, Decks.Shown(s).Count);
+        // GPT-6.3 Astra listens to a track, to direct it; another's show plays meanwhile
+        var listens = Decks.Steps(new TrackStatus { Analysis = "done", Stems = "done", Ai = "running", AiModel = "astra", AiTotal = 0, Lights = "openai" });
+        Assert.Equal("Astra listening", listens[^1].Extra);
+        Assert.Equal("Astra's plan", Decks.Lights("astra"));
         Assert.Equal("quick plan", Decks.Lights("rules"));
         Assert.Equal("cinematic show", Decks.Lights("cinematic"));
         Assert.Equal("±4 ms · 2 lost", Decks.LinkLine(new LinkStatus { Name = "DJ", Up = true, JitterMs = 3.6, Lost = 2 }));
@@ -343,6 +399,8 @@ public class ShowLogicTests
         Assert.Equal(0, Director.Shown(0, 1, 2));
         var deck = new DeckInfo { Deck = 1, Status = new TrackStatus { Lights = "rules", Ai = "running", AiDone = 2, AiTotal = 9 } };
         Assert.Contains("(2/9 phrases)", Director.RulesNote([deck]));
+        Assert.Contains("Astra listens", Director.RulesNote([deck with { Status = deck.Status! with { AiModel = "astra" } }]));
+        Assert.Equal("GPT-6.3 Astra, by ear", Director.Source("astra-director"));
         Assert.StartsWith("The rule-based director", Director.RulesNote([]));
     }
 

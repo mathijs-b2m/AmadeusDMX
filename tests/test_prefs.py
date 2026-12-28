@@ -95,8 +95,6 @@ def test_arc_remembers_and_shapes(tmp_path):
     arc.control({"type": "arc", "prefs": {"sequencing": "boost"}}, now=1003.0)
     arc.save(1003.0)
     assert ShowArc(rig, path=path, now=1e9).prefs == {"movement": "auto", "sequencing": "boost", "ambience": "off"}
-    arc.control({"type": "arc", "lightshow": True}, now=1004.0)
-    assert len(arc.plan_shape()) == 5  # (the lightshow plays its plan as made)
 
 
 def test_auto_gentle_up_to_the_show_as_designed(plan):

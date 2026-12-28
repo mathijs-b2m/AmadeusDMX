@@ -413,6 +413,23 @@ public sealed class Decision
         };
     }
 
+    /// What plays in a phrase Astra wrote, line by line, in its own words.
+    public IReadOnlyList<(string Name, string Value)> Rows =>
+        [.. (Fields.GetValueOrDefault("rows")?.Array ?? []).Select(r => r.Array).Where(r => r is { Count: 2 })
+            .Select(r => (r![0].Text, r[1].Text))];
+
+    /// The colours it plays: its own (a phrase Astra wrote), else its palette's.
+    public IReadOnlyList<Vector3> Swatches
+    {
+        get
+        {
+            var own = (Fields.GetValueOrDefault("colours")?.Array ?? [])
+                .Select(c => (c.Array ?? []).Select(v => (float)(v.Number ?? 0)).ToArray())
+                .Where(v => v.Length == 3).Select(v => new Vector3(v[0], v[1], v[2])).ToList();
+            return own.Count > 0 ? own : Palettes.Colors(Palette);
+        }
+    }
+
     public string this[string key] => Fields.GetValueOrDefault(key)?.Text ?? "–";
 }
 
@@ -425,6 +442,12 @@ public sealed partial class Hello
     public IReadOnlyList<FixtureInfo> Fixtures { get; init; } = [];
     public Stage Stage { get; init; } = new();
     public IReadOnlyList<Decision> Plan { get; init; } = [];
+    /// The phrases GPT-6.3 Astra cut itself, when it wrote the timecode show that plays (empty: ours are shown).
+    public IReadOnlyList<Decision> Written { get; init; } = [];
+    /// The phrases the app lists: of the show that plays, else of the plan. (The LED wall keeps to the plan.)
+    public IReadOnlyList<Decision> Phrases => Written.Count > 0 ? Written : Plan;
+    /// The listed phrase that plays: `i` is the plan's own.
+    public int Listed(int i, double t) => Written.Count > 0 ? PhraseIndex(t) ?? 0 : i;
     public double MaxFlashHz { get; init; } = 4;
     public IReadOnlyList<double> Energy { get; init; } = [];
     public bool Screen { get; init; }
@@ -454,6 +477,7 @@ public sealed partial class Hello
         Fixtures = J.Ref(c, "fixtures", J.ArrayOf(FixtureInfo.From)) ?? [],
         Stage = J.Ref(c, "stage", Stage.From) ?? new Stage(),
         Plan = J.Ref(c, "plan", J.ArrayOf(Decision.From)) ?? [],
+        Written = J.Try(() => J.Ref(c, "written", J.ArrayOf(Decision.From))) ?? [],
         MaxFlashHz = J.Val(c, "max_flash_hz", J.Double) ?? 4,
         Energy = J.Ref(c, "energy", J.ArrayOf(J.Double)) ?? [],
         Screen = J.Val(c, "screen", J.Bool) ?? false,
@@ -486,8 +510,8 @@ public sealed partial class Hello
 
     public int? PhraseIndex(double t)
     {
-        for (var i = Plan.Count - 1; i >= 0; i--)
-            if (Plan[i].Start <= t) return i;
+        for (var i = Phrases.Count - 1; i >= 0; i--)
+            if (Phrases[i].Start <= t) return i;
         return null;
     }
 }
@@ -498,6 +522,10 @@ public sealed record TrackStatus
     public string? Analysis { get; init; }
     public string? Stems { get; init; }
     public string? Ai { get; init; }
+    /// The model asked for its plan ("astra": GPT-6.3 Astra listens to the track).
+    public string? AiModel { get; init; }
+    /// GPT-6.3 Astra listens to the track, to direct it; the show that plays meanwhile is another's.
+    public bool AstraListens => Ai == "running" && AiModel == "astra";
     public int? AiDone { get; init; }
     public int? AiTotal { get; init; }
     public string? Lights { get; init; }
@@ -506,22 +534,25 @@ public sealed record TrackStatus
     public bool? Writing { get; init; }
     public string? Stream { get; init; }  // a streamed track ("spotify"): its local copy is fetched first
     public string? Copy { get; init; }
-    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// The song's timecode show: "waiting" for its turn, "running" while it is written, "done", "failed"; the step it
     /// is at (of TimecodeSteps) and what that is; TimecodeFrom "written" (now, and saved) or "saved" (stored).
     public string? Timecode { get; init; }
     public int? TimecodeStep { get; init; }
     public int? TimecodeSteps { get; init; }
     public string? TimecodeText { get; init; }
     public string? TimecodeFrom { get; init; }
+    /// Who wrote it, while GPT-6.3 Astra may (an experiment): "astra", "amadeus", or "listening" (Amadeus' own plays
+    /// while Astra listens); empty when the experiment is off.
+    public string? TimecodeBy { get; init; }
 
     public static TrackStatus From(JsonElement c) => new()
     {
         Analysis = J.Ref(c, "analysis", J.String), Stems = J.Ref(c, "stems", J.String), Ai = J.Ref(c, "ai", J.String),
-        AiDone = J.Val(c, "ai_done", J.Int), AiTotal = J.Val(c, "ai_total", J.Int), Lights = J.Ref(c, "lights", J.String),
+        AiModel = J.Ref(c, "ai_model", J.String), AiDone = J.Val(c, "ai_done", J.Int), AiTotal = J.Val(c, "ai_total", J.Int), Lights = J.Ref(c, "lights", J.String),
         Elapsed = J.Val(c, "elapsed", J.Int), Stream = J.Ref(c, "stream", J.String), Copy = J.Ref(c, "copy", J.String),
         Timecode = J.Ref(c, "timecode", J.String), TimecodeStep = J.Val(c, "timecode_step", J.Int),
         TimecodeSteps = J.Val(c, "timecode_steps", J.Int), TimecodeText = J.Ref(c, "timecode_text", J.String),
-        TimecodeFrom = J.Ref(c, "timecode_from", J.String), Writing = J.Val(c, "writing", J.Bool),
+        TimecodeFrom = J.Ref(c, "timecode_from", J.String), TimecodeBy = J.Ref(c, "timecode_by", J.String), Writing = J.Val(c, "writing", J.Bool),
     };
 }
 
@@ -537,14 +568,35 @@ public sealed record DeckInfo
     /// "unknown": nothing but its tempo to go by (Genre is empty then).
     public string? GenreSource { get; init; }
     public string? Style { get; init; }
+    /// This song plays as a timecode show, a setting of the song (null: no file to write one from yet).
+    public bool? Timecode { get; init; }
     public int Id => Deck;
+
+    /// How the song's timecode show stands, for its button.
+    public TimecodeState TimecodeState => Timecode != true ? TimecodeState.Off : Status?.Timecode switch
+    {
+        "failed" => TimecodeState.Failed,
+        "running" => TimecodeState.Writing,
+        "done" => Status.TimecodeBy == "listening" ? TimecodeState.AstraComing : TimecodeState.Ready,
+        _ => TimecodeState.Waiting,
+    };
 
     public static DeckInfo From(JsonElement c) => new()
     {
         Deck = J.Req(c, "deck", J.Int), Track = J.Req(c, "track", J.String), Vol = J.Req(c, "vol", J.Double),
         Play = J.Req(c, "play", J.Bool), Ready = J.Req(c, "ready", J.Bool), Status = J.Ref(c, "status", TrackStatus.From),
         Genre = J.Ref(c, "genre", J.String), GenreSource = J.Try(() => J.Ref(c, "genre_source", J.String)), Style = J.Ref(c, "style", J.String),
+        Timecode = J.Val(c, "timecode", J.Bool),
     };
+}
+
+/// AstraComing: Amadeus' own plays, GPT-6.3 Astra's is on its way (an experiment).
+public enum TimecodeState { Off, Waiting, Writing, AstraComing, Ready, Failed }
+
+/// A song that plays as a timecode show (amadeus/timecode/songs.py); Saved: its show is written for this set on this rig.
+public sealed record TimecodeSong(string Id, string Title, bool Saved)
+{
+    public static TimecodeSong From(JsonElement c) => new(J.Req(c, "id", J.String), J.Req(c, "title", J.String), J.Req(c, "saved", J.Bool));
 }
 
 /// A gobo picture from the fixture libraries (amadeus/library/gobos.py): how much light it lets through.
@@ -614,8 +666,8 @@ public sealed record ArcStatus
     public int? Hazers { get; init; }
     /// The operator's haze push (null: the show hazes by itself).
     public HazePush? Haze { get; init; }
-    /// The operator's Lightshow: every track played as a show piece (null: an engine without it).
-    public bool? Lightshow { get; init; }
+    /// The song that leads the mix plays as a timecode show.
+    public bool? Timecode { get; init; }
     /// The DJ's named show: a fixed style for the set ("": none; null: an engine without named shows).
     public string? Named { get; init; }
     /// The named shows the engine offers, per genre.
@@ -662,7 +714,7 @@ public sealed record ArcStatus
             Groups = J.Req(c, "groups", J.Int), Playing = J.Req(c, "playing", J.Int),
             MovementLevel = J.Val(c, "movement_level", J.Int), Hold = J.Val(c, "hold", J.Int),
             Hazers = J.Val(c, "hazers", J.Int), Haze = J.Ref(c, "haze", HazePush.From),
-            Lightshow = J.Val(c, "lightshow", J.Bool),
+            Timecode = J.Val(c, "timecode", J.Bool),
             Named = J.Ref(c, "named", J.String), NamedShows = J.Ref(c, "named_shows", J.ArrayOf(AmadeusKit.NamedShow.From)),
             Level = J.Val(c, "level", J.Int), Levels = J.Val(c, "levels", J.Int),
             UncleJoe = J.Val(c, "uncle_joe", J.Bool), Uplighters = J.Val(c, "uplighters", J.Int),
@@ -680,7 +732,7 @@ public sealed record ArcStatus
         && Values.Count == o.Values.Count && Values.All(p => o.Values.TryGetValue(p.Key, out var v) && v == p.Value)
         && Manual.SequenceEqual(o.Manual) && Groups == o.Groups && Playing == o.Playing
         && MovementLevel == o.MovementLevel && Hold == o.Hold && Hazers == o.Hazers && Equals(Haze, o.Haze)
-        && Lightshow == o.Lightshow && Named == o.Named && Level == o.Level && Levels == o.Levels
+        && Timecode == o.Timecode && Named == o.Named && Level == o.Level && Levels == o.Levels
         && UncleJoe == o.UncleJoe && Uplighters == o.Uplighters
         && (Prefs is null ? o.Prefs is null : o.Prefs is not null && Prefs.SequenceEqual(o.Prefs)) && Replan == o.Replan
         && (NamedShows is null ? o.NamedShows is null : o.NamedShows is not null && NamedShows.SequenceEqual(o.NamedShows));
@@ -922,6 +974,7 @@ public abstract record FeedMessage
                 "hello" => J.Try(() => Hello.From(root)) is { } h ? new HelloMessage(h) : null,
                 "frame" => J.Try(() => Frame.From(root)) is { } f ? new FrameMessage(f) : null,
                 "glow" => J.Ref(root, "fx", J.ArrayOf(J.ArrayOf(J.Float))) is { } g ? new GlowMessage(g) : null,
+                "timecode_songs" => J.Ref(root, "songs", J.ArrayOf(TimecodeSong.From)) is { } s ? new TimecodeSongsMessage(s) : null,
                 _ => null,
             };
         }
@@ -932,6 +985,9 @@ public abstract record FeedMessage
 }
 
 public sealed record HelloMessage(Hello Hello) : FeedMessage;
+
+/// The songs that play as a timecode show.
+public sealed record TimecodeSongsMessage(IReadOnlyList<TimecodeSong> Songs) : FeedMessage;
 
 public sealed record FrameMessage(Frame Frame) : FeedMessage;
 /// Perform Only: the lights in short, per half of the rig [level, r, g, b] (amadeus/show/feed.py Feed.glow).

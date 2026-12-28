@@ -15,7 +15,7 @@ public sealed class NowPlayingCard(AppModel model)
         // (the show of looks with the operator's Boost: back to the show's own way)
         "sequencing" => () => model.Feed.Send(ArcMessage.Prefs(new() { ["sequencing"] = "auto" })),
         "timecode" or "lightshow" when playing => () => model.SetPlayProgram(PlayProgram.Looks),   // a track on its own
-        "timecode" or "lightshow" => () => model.Feed.Send(ArcMessage.Lightshow(false)),          // the night card's Timecode Show
+        "timecode" or "lightshow" when GenreArt.Active(model.Feed.Decks) is { Timecode: true } deck => () => model.Feed.Send(TimecodeMessage.Deck(deck, false)),   // this song, on its deck
         _ => null,
     };
 
@@ -81,7 +81,7 @@ public sealed class NowPlayingCard(AppModel model)
                 UI.Text(h.Title, Font.Headline).Lines(1),
                 GenreChip.Build(h.Genre, h.GenreSource, h.Style)),
             metrics.Leading(),
-            d is null ? null : MomentLine.Build(model, d, i, h.Plan.Count),
+            d is null ? null : MomentLine.Build(model, d, i, h.Phrases.Count),
             _pads.Build(),  // a timecode show playing live: the feel dial and the expressive pads
             state.Kind == ShowStateKind.Playing ? TimecodeSwitch() : null,  // a track on its own (a live show: the night card)
             state.Kind == ShowStateKind.Playing && model.TimecodeNote is { } note  // writing it (step by step), or where it came from
@@ -99,15 +99,15 @@ public sealed class NowPlayingCard(AppModel model)
 
     UIElement TimecodeSwitch()
     {
-        var toggle = UI.Toggle("", model.PlayingAs == PlayProgram.Timecode, on => model.SetPlayProgram(on ? PlayProgram.Timecode : PlayProgram.Looks));
+        var toggle = UI.Toggle("", model.PlaysTimecode, on => model.SetPlayProgram(on ? PlayProgram.Timecode : PlayProgram.Looks));
         return UI.HStack(8, UI.Label("metronome", L("Timecode Show"), Font.Callout), toggle).Leading()
-            .Tooltip(L("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time); the track starts again where it is."));
+            .Tooltip(L("Play this track from a show written for it on this set and rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig, the same to the frame every time. Written once and saved (a minute or so the first time), and remembered for this song: every other one plays as usual. The track starts again where it is."));
     }
 
     string Idle(ShowState s) => s.Kind switch
     {
         ShowStateKind.Stopped => L("Rig preview. Press Start (Ctrl+R) for a live show, or play a track (Ctrl+O)."),
-        ShowStateKind.Starting => model.TimecodeNote ?? (model.PlayingAs == PlayProgram.Timecode
+        ShowStateKind.Starting => model.TimecodeNote ?? (model.PlaysTimecode
             ? L("Getting the timecode show ready: written for this set and rig the first time (a minute or so), then saved")
             : L("The engine is starting…")),
         ShowStateKind.WaitingForDJ => $"{model.ShowTitle}. {model.DjWaiting}",
@@ -136,7 +136,7 @@ public static class MomentLine
 {
     public static FrameworkElement Build(AppModel model, Decision decision, int phrase, int phrases)
     {
-        var swatches = UI.HStack(3, [.. Palettes.Colors(decision.Palette).Select(c => (UIElement)new Border
+        var swatches = UI.HStack(3, [.. decision.Swatches.Select(c => (UIElement)new Border
         {
             Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = Tint.Brush(Tint.From(c)),
         })]).Tooltip(L("Palette: {0}", Capitalized(decision.Palette)));

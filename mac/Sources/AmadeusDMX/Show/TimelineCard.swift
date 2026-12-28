@@ -10,9 +10,9 @@ struct TimelineCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                if let i = hover, hello.plan.indices.contains(i) {
-                    let d = hello.plan[i]
-                    Text("\(timeString(d.start)) · \(d.section)\(d.dropScore >= 0.6 ? " ⚡" : "") · pars \(d["par_base"]) + \(d["par_accent"]) · heads \(d["movement"]) / \(d["aim"]) · \(d.palette)")
+                if let i = hover, hello.phrases.indices.contains(i) {
+                    let d = hello.phrases[i]
+                    Text(d.source == "astra" ? "\(timeString(d.start)) · \(d["role"]) · \(d["heard"])" : "\(timeString(d.start)) · \(d.section)\(d.dropScore >= 0.6 ? " ⚡" : "") · pars \(d["par_base"]) + \(d["par_accent"]) · heads \(d["movement"]) / \(d["aim"]) · \(d.palette)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else {
                     Text("Timeline").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -48,7 +48,7 @@ struct TimelineCard: View {
         let W = size.width, H = size.height, dur = max(hello.duration, 1)
         let barH: CGFloat = 12
         // phrases, coloured by section
-        for (i, d) in hello.plan.enumerated() {
+        for (i, d) in hello.phrases.enumerated() {
             let x0 = d.start / dur * W, x1 = d.end / dur * W
             let r = CGRect(x: x0, y: H - barH, width: max(1, x1 - x0 - 1), height: barH)
             ctx.fill(Path(roundedRect: r, cornerRadius: 3),
@@ -67,7 +67,7 @@ struct TimelineCard: View {
             ctx.stroke(p, with: .color(.white.opacity(0.45)), lineWidth: 1)
         }
         // drops
-        for d in hello.plan where d.dropScore >= 0.6 {
+        for d in hello.phrases where d.dropScore >= 0.6 {
             let x = d.start / dur * W
             ctx.fill(Path(CGRect(x: x - 0.75, y: 0, width: 1.5, height: H - barH)), with: .color(.yellow.opacity(0.8)))
         }
@@ -75,7 +75,7 @@ struct TimelineCard: View {
 }
 
 /// The moving playhead, in its own view: only it refreshes as time runs, the timeline drawing stays put.
-private struct Playhead: View {
+struct Playhead: View {
     @Environment(AppModel.self) private var model
     var duration: Double
     var width: CGFloat
