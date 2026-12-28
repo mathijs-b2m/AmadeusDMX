@@ -3,7 +3,8 @@
 - Colour wheels only have their slots: the beam snaps to the slot the DMX selects, and when the wheel
   turns to a far slot it scrolls through the colours in between (half/half while a slot edge passes), at the speed
   the show counts on (wheels.py).
-- CMY fixtures mix subtractively: what the C/M/Y filters let through.
+- CMY fixtures mix subtractively: what the C/M/Y filters let through. The filters take a moment to travel: a beam that
+  lights up before they are there shows the colours on the way.
 - Lasers only have their colour macros.
 - Brightness of a beam in haze follows the light packed into the beam: lumens / beam angle². A 4° LED
   beam punches about as hard as a 12° 11,600 lm profile; a zoomed-out wash is much softer.
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 import math
 
-from amadeus.engine.wheels import slot_seconds
+from amadeus.engine.wheels import slot_seconds, through_filters
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos
 
@@ -27,6 +28,7 @@ REF_LUMENS = 1500.0  # the light of a beam drawn at full strength (a Sharpy's); 
 FLUX_RANGE = (0.25, 2.5)  # how much weaker or stronger than that a head is drawn (the square root of its lumens' share)
 FIELD = 1.8  # field angle (10 % of the centre's light) over beam angle (50 %): a smooth lens; physical.field_deg says
 GOBO_SLOTS_PER_S = 9.0  # a gobo wheel moves about this many slots per second
+CMY_PER_S = 4.0  # a colour filter goes from out to fully in in about 0.25 s (an estimate: makers don't say)
 ZOOM_PER_S = 2.5  # a zoom motor goes from tight to wide in about 0.4 s
 
 
@@ -83,6 +85,7 @@ class Realism:
                 "zoom": has_zoom,
             }
         self.wheel_pos: dict[str, float] = {}  # current (continuous) slot position per wheel fixture
+        self.cmy_pos: dict[str, tuple] = {}  # where each CMY fixture's filters are (0 = out .. 1 = in)
         self.gobo_pos: dict[str, float] = {}  # where each head's gobo wheel is (0 = open, k = its k-th gobo)
         self.zoom_now: dict[str, float] = {}
 
@@ -140,6 +143,9 @@ class Realism:
                 else:
                     r, g, b = self._wheel(eid, slots, target, dt / slot_seconds(info["defn"]))
                 white = 0.0  # a wheel/macro can't add white on top of a colour: the slot is what you get
+            elif info["cmy"] and (moving := self._filters(eid, s, dt)) is not None:
+                out[eid] = (max(s.lit, s.white), *moving, 0.0)
+                continue
             out[eid] = (s.lit, r, g, b, white)
         return out
 
@@ -227,6 +233,16 @@ class Realism:
         if "prism" not in layer or fx == "open":
             return False
         return any("prism" in attr for attr, _ in fxlib._layers(h["defn"], h["chans"], fx, layer))
+
+    def _filters(self, eid: str, s, dt: float) -> tuple[float, float, float] | None:
+        """A CMY fixture's filters on their way to the colour asked: what they let through now (None: they are there,
+        the colour is the one asked)."""
+        goal = tuple(1.0 - x for x in through_filters(s))
+        step = CMY_PER_S * max(dt, 0.0)
+        was = self.cmy_pos.get(eid, goal)
+        pos = tuple(g if abs(g - p) <= step else p + math.copysign(step, g - p) for p, g in zip(was, goal))
+        self.cmy_pos[eid] = pos
+        return None if pos == goal else tuple(1.0 - x for x in pos)
 
     def _wheel(self, eid: str, slots: list, target: int, step: float):
         n = len(slots)

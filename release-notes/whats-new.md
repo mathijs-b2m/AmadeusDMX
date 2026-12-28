@@ -47,6 +47,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The director menu in the toolbar follows a decision model you choose in *Settings*, and no longer says *Rules* before it knows the set's own.
 - **Windows:** the *Perform Only* button beside the warning about the 3D stage is no longer cut off.
 - **Mac:** the hints of the icons also show while your DJ software is in front.
+- **Heads that mix their colour (CMY)**, like a MAC 700, no longer send their colour filters back and forth between two flashes of one colour, and no longer show a wrong colour as a flash starts: they go to their next colour while dark. The visualizer now shows the filters travel.
 
 ### Español
 
@@ -84,6 +85,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
 - **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
 - **Mac:** las descripciones de los iconos también aparecen mientras tu software de DJ está al frente.
+- **Las cabezas que mezclan su color (CMY)**, como una MAC 700, ya no mueven sus filtros de color de un lado a otro entre dos destellos del mismo color, ni muestran un color equivocado al empezar un destello: van a su próximo color mientras están apagadas. El visualizador ahora muestra cómo se mueven los filtros.
 
 ## 1.12.2
 
