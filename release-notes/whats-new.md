@@ -87,6 +87,16 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
 - **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
 
+## 1.12.2
+
+- The **SHEHDS Beam 275W 10R** no longer flashes when it should stay on, most visible in the calm parts of a song. Its gobo shake is held off too.
+- Thanks to Richard for the videos and the manual.
+
+### Español
+
+- La **SHEHDS Beam 275W 10R** ya no parpadea cuando debería quedarse encendida, algo que se notaba sobre todo en las partes tranquilas de una canción. La vibración de sus gobos también queda desactivada.
+- Gracias a Richard por los videos y el manual.
+
 ## 1.12.1
 
 - The lights no longer go dark while the tempo glides in a mix of streamed tracks that aren't prepared yet: the light show that plays carries on until the new tempo settles.
