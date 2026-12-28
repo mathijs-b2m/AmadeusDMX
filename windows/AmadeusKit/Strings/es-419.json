@@ -2007,5 +2007,8 @@
   "Astra's plan": "plan de Astra",
   "What Astra heard": "Lo que oyó Astra",
   "Quick plan for now: GPT-6.3 Astra listens to this track. Its show takes over when it is ready.": "Plan rápido por ahora: GPT-6.3 Astra escucha esta pista. Su show entra cuando esté listo.",
-  "GPT-6.3 Astra, by ear": "GPT-6.3 Astra, de oído"
+  "GPT-6.3 Astra, by ear": "GPT-6.3 Astra, de oído",
+  "rules": "reglas",
+  "{0} copy: switched off. A streamed track plays its own show from a copy: Settings › Integrations › Streamed tracks.": "Copia de {0}: desactivada. Una pista en streaming tiene su propio show a partir de una copia: Configuración › Integraciones › Pistas en streaming.",
+  "{0} copy: Streamed tracks isn't installed. Settings › General › Optional packs.": "Copia de {0}: Pistas en streaming no está instalado. Configuración › General › Paquetes opcionales."
 }

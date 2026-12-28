@@ -42,3 +42,15 @@ def test_the_trackers_own_tempo_is_measured_finer():
     env = low_end(104.0, 1)
     bpm, _ = whole_track_tempo(env, FPS, 107.7)
     assert abs(bpm / 104.0 - 1) < 0.005
+
+
+def test_the_snare_and_the_sound_keep_a_tempo_the_bass_takes_for_three_quarters():
+    # Katrina & The Waves' "Walking On Sunshine": 109.9 BPM, a bass line that repeats every four thirds of a beat
+    env = low_end(109.9 * 0.75, 1) + 0.6 * low_end(109.9, 1, seed=2)
+    bpm, _ = whole_track_tempo(env, FPS, 107.7)
+    assert abs(bpm / (109.9 * 0.75) - 1) < 0.01
+    on_the_beat, bass = low_end(109.9, 1, seed=3), low_end(109.9 * 0.75, 1, seed=4)
+    bpm, _ = whole_track_tempo(env, FPS, 107.7, (on_the_beat, on_the_beat))
+    assert abs(bpm / 109.9 - 1) < 0.005
+    bpm, _ = whole_track_tempo(env, FPS, 107.7, (on_the_beat, bass))  # they don't agree: the low end decides
+    assert abs(bpm / (109.9 * 0.75) - 1) < 0.01

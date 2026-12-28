@@ -193,6 +193,8 @@ class RemoteListener:
     """Like vdj.Listener (decks, master, last, packets, alive()), but the decks come from a DJ laptop over
     the network. Tracks are fetched once into the cache; a deck counts from the moment its track is here."""
 
+    label = "DJ software"  # until its first packet names it
+
     def __init__(self, host: str, port: int, code: str, cache_dir: Path = paths.CACHE):
         self.host, self.port, self.code = host, port, code
         self.cache = cache_dir / "remote"
@@ -214,6 +216,7 @@ class RemoteListener:
         self.error = ""
         self.ableton = None  # Ableton Link on this computer, for decks synced to it (None: not joined yet)
         self.fetcher = None  # copies of streamed tracks (None: not needed yet, False: not allowed or no yt-dlp)
+        self.none = ""  # why there is no fetcher, for the apps (streamed.no_copy)
         self.dark: set[str] = set()  # streamed tracks said to stay dark (once each)
         self.failed: set[int] = set()  # decks whose track couldn't be opened (said once)
         # both IPv4 and IPv6: a DJ laptop found by its Bonjour name is often reached over IPv6
@@ -342,6 +345,7 @@ class RemoteListener:
         at = self._clock(msg["ts"] / 1e9, now)
         plugin = msg.get("d", {})
         self.master, self.last = int(plugin.get("master", 0)), now
+        self.label = str(plugin.get("app") or "VirtualDJ")[:40]  # (VirtualDJ's plugin doesn't name itself)
         self.packets += 1
         decks, seen = {}, set()
         for d in sorted(plugin.get("decks", []), key=lambda x: x["deck"]):
@@ -378,16 +382,22 @@ class RemoteListener:
                 title=d.get("title") or Path(d["file"].replace("\\", "/")).stem,
                 artist=d.get("artist", ""),
                 stream=stream.service if stream else "",
-                copy="running" if sending else self.fetcher.status(stream) if stream and self.fetcher else "",
+                copy=self._copy_status(stream, sending),
                 phase=d["phase"] if d.get("phase") is not None else self._link_phase(d, now, at),
             )
         self.decks = decks
+
+    def _copy_status(self, s: streamed.Stream | None, sending: bool) -> str:
+        """How a deck's copy stands, for the apps: also why none is coming (streamed.no_copy)."""
+        if s is None:
+            return ""
+        return "running" if sending else self.fetcher.status(s) if self.fetcher else self.none
 
     def _stream_copy(self, s: streamed.Stream) -> str | None:
         """A track the DJ laptop streams (no file there, e.g. Spotify): a copy of the same recording, fetched here,
         as for djay on this computer (streamed.py), when switched on here (Settings ▸ Integrations)."""
         if self.fetcher is None:
-            self.fetcher = False
+            self.fetcher, self.none = False, streamed.no_copy()
             if streamed.enabled():
                 try:
                     self.fetcher = streamed.Fetcher()

@@ -310,11 +310,20 @@ def lower_priority():
         os.nice(5)
 
 
-def background_flags() -> dict:
-    """Popen arguments for a helper process that outlives a stop of its parent and shows no window."""
+def set_low_priority(proc, low: bool):
+    """Windows: a process we started (a Popen) a little below the show's priority, or at the same. (Elsewhere a
+    process that was made nicer can't be made less nice again.)"""
+    if WINDOWS and proc.poll() is None:
+        _kernel32().SetPriorityClass(int(proc._handle), 0x4000 if low else 0x20)
+
+
+def background_flags(low: bool = False) -> dict:
+    """Popen arguments for a helper process that outlives a stop of its parent and shows no window. `low`: on
+    Windows, at a lower priority from the start."""
     if WINDOWS:
-        # CREATE_NEW_PROCESS_GROUP: a Ctrl+Break meant for the engine doesn't reach it; CREATE_NO_WINDOW
-        return {"creationflags": 0x00000200 | 0x08000000}
+        # CREATE_NEW_PROCESS_GROUP: a Ctrl+Break meant for the engine doesn't reach it; CREATE_NO_WINDOW;
+        # BELOW_NORMAL_PRIORITY_CLASS
+        return {"creationflags": 0x00000200 | 0x08000000 | (0x4000 if low else 0)}
     return {"start_new_session": True}
 
 

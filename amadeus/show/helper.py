@@ -45,7 +45,7 @@ def idle_s() -> float:
 class Helper:
     """One helper process, seen from the show."""
 
-    def __init__(self):
+    def __init__(self, hurry: bool = False):
         import subprocess
 
         self.proc = subprocess.Popen(
@@ -54,8 +54,11 @@ class Helper:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             cwd=paths.ROOT,  # the package is importable from the project folder
-            **system.background_flags(),
+            **(system.background_flags() if hurry else system.background_flags(low=True)),
         )
+
+    def hurry(self, on: bool):
+        system.set_low_priority(self.proc, not on)
 
     def alive(self) -> bool:
         return self.proc.poll() is None
@@ -98,7 +101,19 @@ class Helpers:
         self.ready = threading.Condition()
         self.closed = False
         self.complained = False
+        self.hurried = False
         self.listening = threading.Semaphore(1 if small() else HELPERS)
+
+    def hurry(self, on: bool):
+        """A playing track waits for its first show: the helpers get their share of a busy computer as the show does.
+        (On Windows a process of lower priority gets next to nothing while the others keep every core busy.)"""
+        if on == self.hurried:
+            return
+        with self.ready:
+            self.hurried = on
+            helpers = [*self.idle, *self.busy]
+        for h in helpers:
+            h.hurry(on)
 
     def listen(self, file: str, piece: bool = False):
         """The track's analysis (`piece`: for a timecode show); None: do it here."""
@@ -161,7 +176,9 @@ class Helpers:
             self.starting += 1
         helper = None
         try:
-            helper = Helper()
+            helper = Helper(hurry := self.hurried)
+            if hurry != self.hurried:  # (meanwhile)
+                helper.hurry(self.hurried)
             return helper
         finally:
             with self.ready:
@@ -290,7 +307,8 @@ class _Log:
 def main():
     from queue import Empty, SimpleQueue
 
-    system.lower_priority()
+    if not system.WINDOWS:  # (there the show sets it: Helpers.hurry)
+        system.lower_priority()
     # the pipes to the show, out of reach of whatever a job (or a decoder it starts) reads or prints
     jobs, out = os.fdopen(os.dup(0), "rb"), os.fdopen(os.dup(1), "wb")
     null = os.open(os.devnull, os.O_RDWR)

@@ -52,6 +52,12 @@ class Jobs:
         """0: it plays, 1: it is on a deck, 2: it isn't (any more)."""
         return 0 if file in self.playing else 1 if file in self.loaded else 2
 
+    def first_show_waits(self) -> bool:
+        """Does a playing track still wait for its first show? Then its work has the computer first."""
+        with self.ready:
+            jobs = [(j[0], j[2]) for j in self.waiting] + list(self.running.values())
+            return any(step == SHOW and file in self.playing for step, file in jobs)
+
     def gives_way(self, step: int, file: str) -> bool:
         """Should this track's step, under way, stop for one that matters more now? (Then it goes back in the queue.)"""
         with self.ready:

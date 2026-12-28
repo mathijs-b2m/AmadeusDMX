@@ -82,7 +82,7 @@ def test_a_helper_that_left_is_replaced(helpers):
 
 
 def test_without_a_helper_process_the_show_does_the_work(monkeypatch, capsys):
-    def no():
+    def no(hurry=False):
         raise OSError("no more processes")
 
     monkeypatch.setattr(helper, "Helper", no)
@@ -97,6 +97,22 @@ def test_stopping_the_show_stops_its_helpers(helpers):
     helpers.close()
     assert proc.wait(timeout=10) is not None
     assert helpers.listen("x") is None  # and no new one starts
+
+
+@pytest.mark.skipif(not system.WINDOWS, reason="elsewhere a helper stays a little below the show")
+def test_helpers_get_the_shows_priority_while_a_playing_track_has_no_show(helpers):
+    k = system._kernel32()
+    helpers.run("write")
+    handle = int(helpers.idle[0].proc._handle)
+    import ctypes
+
+    ask = ctypes.WinDLL("kernel32").GetPriorityClass
+    ask.argtypes = [ctypes.c_void_p]
+    assert k and ask(handle) == 0x4000
+    helpers.hurry(True)
+    assert ask(handle) == 0x20
+    helpers.hurry(False)
+    assert ask(handle) == 0x4000
 
 
 def test_the_computers_memory_is_known():

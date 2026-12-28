@@ -213,6 +213,13 @@ class TrackShows:
                 self.pool.submit(self._build, file, False)
         return show
 
+    def follow(self, playing, on_deck):
+        """The tracks heard now, loudest first, and all on a deck (every frame): they are prepared first, and a
+        playing one without a show gets the helpers at the show's own priority."""
+        self.pool.prefer(playing, on_deck)
+        if self.helpers is not None:
+            self.helpers.hurry(self.pool.first_show_waits())
+
     def retrain(self, file: str) -> bool:
         """The song was trained on the pads or its feel dialled: its show is written again from the same plan, in
         the background (the old one keeps playing until the new one is ready, then fades over)."""

@@ -97,6 +97,12 @@ def enabled() -> bool:
     return bool(settings("streamed").get("on") or settings("djay").get("streamed"))
 
 
+def no_copy() -> str:
+    """Why no copy of a streamed track is fetched at all, for the apps (a deck's `copy`): "off", the user hasn't
+    switched it on; "missing", yt-dlp isn't installed."""
+    return "missing" if enabled() else "off"
+
+
 def from_packet(d: dict) -> Stream | None:
     """A deck in the plugin's packet format that streams ({"stream": {"service", "id", "isrc"}, "title", "artist",
     "len"}): Amadeus Link sends these for tracks that have no file on the DJ laptop."""

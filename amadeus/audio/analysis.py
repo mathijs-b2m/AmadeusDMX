@@ -45,7 +45,7 @@ from amadeus.audio.model import DROP_THRESHOLD, Analysis, Phrase
 from amadeus.audio.phrases import build_phrases
 from amadeus.audio.rolls import fine_envelopes, snare_rolls
 
-ANALYSIS_VERSION = 53
+ANALYSIS_VERSION = 54
 HARD_AGREE = 0.5  # a hard track takes the one-tempo grid when this share of the tracker's beats is on it
 
 
@@ -135,15 +135,26 @@ def _no_window() -> dict:
 # 148 BPM trance counted at two thirds) it scores 0.87 at most.
 TRACKED_NEAR = 0.04  # this close to the tracker's tempo is the tracker's tempo, measured finer
 TRACKED_AS_GOOD = 0.95  # …and it stands when the low end scores this share of the best tempo's there
+# A bass line can still win at three quarters of the tempo (Katrina & The Waves' "Walking On Sunshine", 109.9 by
+# djay: 82.5, where the low end scores 1/0.91 of it). The snare and the sound as a whole then tell: the tracker's
+# tempo also stands when both score clearly better there. On 552 cached tracks that is so for five, "Walking On
+# Sunshine" and four house tracks counted at 93–112 instead of 124–128 (1.23–2.6 times); the next one scores 1.07,
+# and a tempo rightly corrected (reggaeton, hardcore, "Shape of You") 1.09 at most.
+REST_BETTER = 1.2
 
 
-def whole_track_tempo(low_rise: np.ndarray, fps: float, tracked: float) -> tuple[float, float]:
+def whole_track_tempo(
+    low_rise: np.ndarray, fps: float, tracked: float, rest: tuple[np.ndarray, ...] = ()
+) -> tuple[float, float]:
     """The tempo (BPM) the low end rises on most over the whole track, and its score: the best one anywhere, or
-    the best one close to the tracker's tempo when that scores about as well."""
+    the best one close to the tracker's tempo when that scores about as well, or when every one of `rest` (the
+    snare, the sound as a whole) rises clearly better on it."""
     bpm, score = strongest_tempo(low_rise, fps)
     if abs(bpm / tracked - 1) > TRACKED_NEAR:  # another tempo than the tracker's: is the tracker's as good?
         near, near_score = strongest_tempo(low_rise, fps, tracked * (1 - TRACKED_NEAR), tracked * (1 + TRACKED_NEAR))
         if near_score >= TRACKED_AS_GOOD * score:
+            return near, near_score
+        if rest and all(comb_score(e, fps, near) >= REST_BETTER * comb_score(e, fps, bpm) for e in rest):
             return near, near_score
     return bpm, score
 
@@ -205,7 +216,9 @@ def analyze(
     facts = sound.facts(path)
     if not tempo:  # a tempo the whole track agrees on much more than the tracker's: track again from it
         tracked = 60 * fps / float(np.median(np.diff(beat_frames)))
-        bpm, score = whole_track_tempo(low_rise, fps, tracked)
+        bpm, score = whole_track_tempo(
+            low_rise, fps, tracked, (normalize(feats["flux_snare"]), normalize(feats["flux_all"]))
+        )
         doubled = twice_as_fast(low_rise, fps, bpm, score, facts)
         bpm *= 2 if doubled else 1
         bpm, score, fast = hard_tempo(low_rise, fps, bpm, score, facts)

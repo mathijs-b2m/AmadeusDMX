@@ -346,6 +346,12 @@ public class ShowLogicTests
         Assert.Equal(["running", "done", "running", "running"], steps.Select(x => x.State));
         Assert.Equal(Tone.Green, steps[1].Tone);
         Assert.Equal("Analysis: done", steps[1].Hint);
+        // no copy is coming: why, instead of waiting for good
+        Assert.StartsWith("Spotify copy: switched off", Decks.Steps(s with { Copy = "off" })[0].Hint);
+        Assert.StartsWith("Spotify copy: Streamed tracks isn't installed", Decks.Steps(s with { Copy = "missing" })[0].Hint);
+        Assert.Equal("Spotify copy: failed", Decks.Steps(s with { Copy = "failed" })[0].Hint);
+        Assert.Equal("rules", Decks.Lights("rules", settled: true));  // no key: no better plan is coming
+        Assert.Equal("quick plan", Decks.Lights("rules"));
         // the AI has decided every phrase, its show is being written: said, not a counter that stands still
         var writing = Decks.Steps(s with { Stems = "done", AiDone = 9, AiTotal = 9, Writing = true });
         Assert.Equal([null, null, null, null, "Writing the show"], writing.Select(x => x.Extra));
