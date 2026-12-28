@@ -8,12 +8,8 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
   after its tag. A release with no part of its own gets one made from its merge commits.
 - One line per change, `- `, written for the people who use the app, not for us. **Bold** works.
 - A line that starts with **Mac:** or **Windows:** shows on that system only (without the label).
-- `
-- **Mac:** the hints of the icons also show while your DJ software is in front.
-
-### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
+- `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
-- **Mac:** las descripciones de los iconos también aparecen mientras tu software de DJ está al frente.
 
 ## Unreleased
 
@@ -50,6 +46,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The decks of a show that stopped no longer stay on screen, also when you play a file next.
 - The director menu in the toolbar follows a decision model you choose in *Settings*, and no longer says *Rules* before it knows the set's own.
 - **Windows:** the *Perform Only* button beside the warning about the 3D stage is no longer cut off.
+- **Mac:** the hints of the icons also show while your DJ software is in front.
 
 ### Español
 
@@ -86,6 +83,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Los decks de un show que se detuvo ya no se quedan en pantalla, tampoco cuando después reproduces un archivo.
 - El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
 - **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
+- **Mac:** las descripciones de los iconos también aparecen mientras tu software de DJ está al frente.
 
 ## 1.12.2
 
