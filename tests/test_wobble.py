@@ -8,7 +8,7 @@ from amadeus.audio import wobble as heard
 from amadeus.director import direct
 from amadeus.director.timecode import TimecodeDirector
 from amadeus.engine import Engine
-from amadeus.engine.motion import MOTION_FPS
+from amadeus.engine.motion import DEFAULT_MOTION, MOTION_FPS
 from amadeus.rig import geometry
 from amadeus.rig.loader import load_rig
 from amadeus.timecode import tape
@@ -90,14 +90,29 @@ def test_who_goes_up_and_who_goes_down():
     assert W.part("groups", *two[0], 1)[1] != W.part("groups", *two[1], 1)[1]
 
 
-def test_a_slow_head_takes_the_wubs_it_can_reach():
-    at = list(np.arange(10) * 0.17)
-    assert W.landings(at, 700, 4000) == at
-    slow = W.landings(at, 160, 600)
-    assert 3 <= len(slow) < 10 and set(slow) <= set(at)
-    goals, deg = W.keys(at, 0, 160, 600)
-    assert deg >= W.MIN_DEG
-    assert [g[1] for g in goals] == [1 if k % 2 == 0 else -1 for k in range(len(goals))]
+def test_beeps_are_no_wobble():
+    """Clean notes over a sub, opening as slowly as a filter does: thin lines, not a wobble (Bass Head 0:28, 2:45)."""
+    t = np.arange(8 * SR) / SR
+    level = np.zeros(len(t))
+    for on in 2.0 + 0.34 * np.arange(12):
+        level = np.maximum(level, np.clip((t - on + 0.1) / 0.1, 0, 1) * np.clip((on + 0.15 - t) / 0.05, 0, 1))
+    beeps = level * (np.sin(2 * np.pi * 660 * t) + 0.3 * np.sin(2 * np.pi * 1980 * t))
+    x = (0.3 * beeps + 0.5 * np.sin(2 * np.pi * 55 * t)).astype(np.float32)
+    assert heard.runs(x, SR) == []
+
+
+def test_every_head_plays_every_wub_as_far_as_it_gets():
+    at = [0.0, 0.35, 0.7, 0.87, 1.04, 1.39]  # eighths and sixteenths
+    for vmax, acc in ((700, 4000), W.motor({"tilt_speed_dps": 160, "accel_dps2": 800}), (140, 700)):
+        goals, deg = W.keys(at, 0, vmax, acc)
+        assert len(goals) == len(at) and W.MIN_DEG <= deg <= W.MAX_DEG
+        assert all(-1 <= g[1] <= 1 for g in goals)
+        way = np.sign(np.diff([g[1] for g in goals]))
+        assert list(way) == [-1, 1, -1, 1, -1]  # up and down in turn
+        leaves = [g[0] for g in goals]
+        assert leaves == sorted(leaves) and all(a <= b for a, b in zip(leaves, at))
+    bar = {"tilt_speed_dps": 140, "accel_dps2": 700}
+    assert W.motor(bar, True) == (140, 700) < W.motor(bar)
 
 
 @pytest.fixture(scope="module", params=["showcase", "small", "fuze24"])
@@ -123,6 +138,11 @@ def test_the_heads_wobble_with_their_tilt_alone_and_stay_lit(shows):
             k = slice(int(s["at"][1] * MOTION_FPS), int(s["at"][-1] * MOTION_FPS))
             assert np.ptp(pan[k]) * pan_range < 6, (s["move"], h["id"])
             swings.append(np.ptp(tilt[k]) * tilt_range)
+            if pan_range:  # a snap: its top speed is well over that of the same move at the careful motor figures
+                motion, swing = e.head_fx[j][1].get("motion", DEFAULT_MOTION), np.ptp(tilt[k]) * tilt_range
+                acc = motion.get("tilt_accel_dps2", motion["accel_dps2"])
+                careful = min(motion["tilt_speed_dps"], np.sqrt(acc * swing))
+                assert np.abs(np.diff(tilt[k])).max() * tilt_range * MOTION_FPS > 1.4 * careful, h["id"]
         assert np.median(swings) >= 0.7 * W.MIN_DEG and min(swings) > 4
         colours = set()
         for t in np.arange(s["at"][0] + 0.02, s["at"][-1], 0.05):

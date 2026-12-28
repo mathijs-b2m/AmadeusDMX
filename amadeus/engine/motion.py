@@ -21,6 +21,7 @@ from amadeus.engine.timing import _ease
 from amadeus.library import fixtures as fxlib
 from amadeus.rig import geometry, sections
 from amadeus.rig import trusses as T
+from amadeus.timecode.wobble import FLAT_ACCEL, FLAT_SPEED
 
 MOTION_FPS = 50
 
@@ -1255,6 +1256,7 @@ class MotionMixin:
                     d[r] = np.einsum("nij,nj->ni", RM[sel][r], d[r])
                 return d
 
+        push = self._motor_push(ts)  # (a program's own: timecode.py)
         goal_phi, goal_theta = np.empty((len(ts), n)), np.empty((len(ts), n))
         for s_ in range(len(ts)):
             th = theta[s_]
@@ -1299,10 +1301,18 @@ class MotionMixin:
                 pos, vel = goal.copy(), np.zeros((n, 2))
             vmax = np.stack([VP, VT], axis=1)
             acc = np.stack([AP, AT], axis=1)
+            if push is not None and push[0][s_]:
+                vmax[push[1], 1] *= FLAT_SPEED
+                acc[push[1], 1] *= FLAT_ACCEL
             err = goal - pos
             v_want = np.copysign(np.minimum(vmax, np.sqrt(2 * acc * np.abs(err))), err)
             vel = vel + np.clip(v_want - vel, -acc * dt, acc * dt)
             step = vel * dt
+            if (
+                push is not None and push[0][s_]
+            ):  # as quick as this it would tremble about its goal: it lands and stands
+                there = push[1] & (step[:, 1] * err[:, 1] >= 0) & (np.abs(step[:, 1]) >= np.abs(err[:, 1]))
+                step[there, 1], vel[there, 1] = err[there, 1], 0.0
             new = pos + step
             if avoid:
                 # only moves INTO a zone are stopped: a head that is in one (a moving bar's target can't always

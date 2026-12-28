@@ -60,7 +60,8 @@ section.
      runs under it, or the music is loud), soft when it's quiet; otherwise the beams chase across the groups in
      time (eighths when it's louder), and not at all when it's very quiet;
    - *a dubstep wobble* (`amadeus/audio/wobble.py`, heard in the separated bass; `amadeus/timecode/wobble.py`): the
-     heads stop hitting, stay lit and tilt up on one "wub" and down on the next, their pan still. Four variations take
+     heads stop hitting, stay lit and tilt up on one "wub" and down on the next, their pan still. Every wub is
+     a snap at full motor speed, and clean notes (beeps) are no wobble. Four variations take
      turns: two groups against each other, crossed halves, all together, and two by two in directions of their own.
      Also in a show written by Astra;
    - *the drums*: the kick bumps the washes only at the climax; once it's loud the snare flashes the beams white;

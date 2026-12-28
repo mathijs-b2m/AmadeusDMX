@@ -212,9 +212,9 @@ def _mix(c, k: float = 0.5):
     return tuple(float(x * (1 - k) + k) for x in c)
 
 
-def _turn(show: np.ndarray, pose: np.ndarray, w: np.ndarray) -> np.ndarray:
+def _turn(show: np.ndarray, pose: np.ndarray, w: np.ndarray, ease: bool = True) -> np.ndarray:
     """Directions on their way from the show's to a pose (w 0 → 1, eased), by azimuth and elevation."""
-    w = w * w * (3 - 2 * w)
+    w = w * w * (3 - 2 * w) if ease else w
     az, el = np.arctan2(show[:, 0], show[:, 1]), np.arcsin(np.clip(show[:, 2], -1, 1))
     to = np.arctan2(pose[0], pose[1])
     az = az + ((to - az + np.pi) % (2 * np.pi) - np.pi) * w
@@ -434,6 +434,9 @@ class TimecodeMixin(LightshowMixin):
         k = min(max(int(t * GRID_HZ), 0), len(self.tc_base[0][1]) - 1) if self.tc_base else 0
         moving = self._pre_move(t)
         heads = set(self.cine_heads)
+        if any(a <= t < b for a, b in wobbling.stretches(self.tc_wob)):  # a wobble: tight beams
+            for eid in heads:
+                out[eid].zoom = 0.0
         for ids, lv, rgb in self.tc_base:
             v = float(lv[k])
             if v <= 0.005:
@@ -690,18 +693,20 @@ class TimecodeMixin(LightshowMixin):
         side, outward, ring = places[j]
         rings = 1 + max(p[2] for p in places)
         motion = self.head_fx[j][1].get("motion", DEFAULT_MOTION)
-        vmax, acc = motion["tilt_speed_dps"], motion.get("tilt_accel_dps2", motion["accel_dps2"])
+        vmax, acc = wobbling.motor(motion, self._tc_is_bar(j))
         out = out.copy()
         ends: dict[tuple, np.ndarray] = {}
         for n, s in enumerate(segments):
             az, phase = wobbling.part(s["move"], side, outward, ring, rings)
-            goals, deg = wobbling.keys(s["at"], phase, vmax, acc)
+            goals, deg = wobbling.keys(s["at"], phase, vmax, acc, 1.0 if self._tc_is_bar(j) else wobbling.SNAP)
             deg = round(deg)
             if (az, deg) not in ends:
                 ends[az, deg] = self._tc_wobble_ends(j, az, deg)
             poses = ends[az, deg]  # (down, up)
             waits = n > 0 and s["t"] - segments[n - 1]["at"][-1] < wobbling.REST_S
-            first, last = poses[int(goals[0][1] > 0)], poses[int(goals[-1][1] > 0)]
+            top = np.array([(g[1] + 1) / 2 for g in goals])  # (0 the bottom of the swing, 1 its top)
+            spots = _turn(np.repeat(poses[:1], len(top), 0), poses[1], top, ease=False)
+            first, last = spots[0], spots[-1]
             if waits:  # on from the wobble before: the pan turns between the two
                 out[(ts >= segments[n - 1]["at"][-1] + 0.05) & (ts < s["t"])] = first
             else:  # turn in from the picture
@@ -712,13 +717,26 @@ class TimecodeMixin(LightshowMixin):
                 out[sel] = first if turn > wobbling.ABOUT_DEG else self._tc_clear(_turn(out[sel], first, w), j)
             t = np.array([g[0] for g in goals])
             sel = (ts >= s["t"]) & (ts < s["end"])
-            up = np.array([int(g[1] > 0) for g in goals])[np.maximum(np.searchsorted(t, ts[sel], side="right") - 1, 0)]
-            out[sel] = poses[up]
+            out[sel] = spots[np.maximum(np.searchsorted(t, ts[sel], side="right") - 1, 0)]
             sel = (ts >= s["end"]) & (ts < s["end"] + wobbling.LEAD_OUT_S)
             if sel.any() and _apart(out[sel][-1], last) <= wobbling.ABOUT_DEG:  # …and back into it
                 w = 1.0 - (ts[sel] - s["end"]) / wobbling.LEAD_OUT_S
                 out[sel] = self._tc_clear(_turn(out[sel], last, w), j)
         return out
+
+    def _tc_is_bar(self, j: int) -> bool:
+        """Head j rides on a moving bar (tilt only)."""
+        return geometry._ranges(*self.head_fx[j])[0] == 0
+
+    def _motor_push(self, ts: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+        """For the predicted path (motion.py): while the heads wobble their tilt goes flat out: (times, heads). The bars
+        too, in a swing sized by their own careful figures: they are there a little early rather than trailing."""
+        if self.program != NAME or not self.tc_wob:
+            return None
+        on = np.zeros(len(ts), bool)
+        for a, b in wobbling.stretches(self.tc_wob):
+            on |= (ts >= a - 0.1) & (ts < b)
+        return on, np.ones(len(self.heads), bool)
 
     def _tc_wobble_ends(self, j: int, az: float, deg: float) -> np.ndarray:
         """Head j's lowest and highest direction for a wobble of `deg` at azimuth `az`: around the height where the room
