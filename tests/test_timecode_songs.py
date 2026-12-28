@@ -83,9 +83,7 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "analyze", analyze)
     monkeypatch.setattr(pipeline, "CACHE", tmp_path)
     monkeypatch.setattr(pipeline, "readable_audio", lambda wav, cache: Path(wav))
-    monkeypatch.setattr(
-        pipeline, "cache_paths", lambda src, c, tempo: [tmp_path / f"{Path(src).stem}.analysis.npz"]
-    )
+    monkeypatch.setattr(pipeline, "cache_paths", lambda src, c, tempo: [tmp_path / f"{Path(src).stem}.analysis.npz"])
 
     def make():
         shows = TrackShows(load_rig(RIG), "rules", tmp_path)

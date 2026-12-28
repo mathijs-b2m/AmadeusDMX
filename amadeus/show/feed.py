@@ -96,7 +96,14 @@ def energy_curve(a: Analysis, n: int = 400) -> list[float]:
 
 
 def hello(
-    a: Analysis, plan: list[Decision], rig: dict, real, *, title: str, director: str, countdown: int | None = None,
+    a: Analysis,
+    plan: list[Decision],
+    rig: dict,
+    real,
+    *,
+    title: str,
+    director: str,
+    countdown: int | None = None,
     read: dict | None = None,
 ) -> str:
     """The rig and the track: sent once to every client, and again when the track changes. `countdown`: the

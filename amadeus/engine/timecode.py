@@ -636,8 +636,11 @@ class TimecodeMixin(LightshowMixin):
                     hits.insert(0, {"t": x, "who": who, "hold": 0.6 * ring, "rel": 0.4 * ring, "what": "boom"})
                 for q in hits:
                     loud = q["what"] != "step"
-                    for ids, c, lane in ((q["who"], lit, "steps"), (wash if loud else [], base, "steps"),
-                                         (self.cine_strobes if loud and self.tc_hz > 0 else [], WHITE, "impact")):
+                    for ids, c, lane in (
+                        (q["who"], lit, "steps"),
+                        (wash if loud else [], base, "steps"),
+                        (self.cine_strobes if loud and self.tc_hz > 0 else [], WHITE, "impact"),
+                    ):
                         free = [i for i in ids if q["t"] - last.get(i, -9.0) >= gap - 1e-6]
                         if not free:
                             continue
