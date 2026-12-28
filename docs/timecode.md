@@ -64,6 +64,10 @@ section.
      a snap at full motor speed, and clean notes (beeps) are no wobble. Four variations take
      turns: two groups against each other, crossed halves, all together, and two by two in directions of their own.
      Also in a show written by Astra;
+   - *a hit that speeds up* into a blur (`amadeus/audio/speedup.py`), and *a synth chopped into triplets* once the
+     drums are out (`amadeus/audio/chops.py`): both are off the beat grid, so the lights play them hit by hit, with
+     the rest dark (`amadeus/timecode/struck.py`). The speed-up starts on one group a hit, more join, and it ends in
+     a strobe at the speed of the hits; the chops walk over the groups, everything on one that follows a rest;
    - *the drums*: the kick bumps the washes only at the climax; once it's loud the snare flashes the beams white;
    - decisions that would flip from bar to bar follow the majority of the bars around them, and the song's last
      bar fades to dark.
