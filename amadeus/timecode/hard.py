@@ -23,6 +23,7 @@ from amadeus.timecode.scored import MOTION_S, smooth, steps
 WHITE = (1.0, 1.0, 1.0)
 GLOW, WASH_GLOW, PUMP = 0.35, 0.45, (0.12, 0.8)
 CLEAR_S = 0.12  # a block's last cues are gone this long before the next one: its colour changes in the dark
+SAME_S = 0.001  # a block starts on its bar line, written in four decimals: times this close are the same moment
 SNAP_S = 0.28  # the heads snap into a picture over this
 LADDER = ((1.0, 8), (2.0, 4), (4.0, 2), (1e9, 1))  # bars left in the build → notes per beat
 DROP_BURST_BEATS = 1.0
@@ -444,8 +445,8 @@ class Writer:
             if b["role"] == "drop" and (not k or self.r["blocks"][k - 1]["role"] != "drop"):
                 hit = self.bars(b["t"], b["end"])
                 down = hit[0][1] if len(hit) > 1 else b["end"]
-                after = [m for m in marks if b["t"] - 1e-6 <= m[0] <= down + 1e-6][-1]
-                marks = [m for m in marks if not b["t"] - 1e-6 <= m[0] <= down + 1e-6]
+                after = [m for m in marks if b["t"] - SAME_S <= m[0] <= down + SAME_S][-1]
+                marks = [m for m in marks if not b["t"] - SAME_S <= m[0] <= down + SAME_S]
                 marks += [(b["t"], *DROP_UP, 0.0), (down, *after[1:])]
                 slides = [(max(a, down) if b["t"] <= a < down else a, end, lo, hi) for a, end, lo, hi in slides]
         marks.sort(key=lambda m: m[0])

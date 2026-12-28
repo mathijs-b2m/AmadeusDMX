@@ -4,6 +4,7 @@ setting off, nothing changes."""
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -257,6 +258,25 @@ def test_the_heads_play_the_crowd_and_climb_only_where_it_builds(tmp_path, monke
     calm = next(b["t"] for b in blocks if b["role"] not in ("build", "drop") and b["move"] not in ("rise", "sink"))
     d = e._cinematic_head_dirs(np.arange(calm + 0.5, calm + 1.5, 0.1), j)
     assert (d[:, 2] < 0).all()  # (down on the crowd)
+
+
+@pytest.mark.parametrize("move", ["snap", "split", "cross", "rise", "still"])
+@pytest.mark.parametrize("off", [0.00003, -0.00003], ids=["before", "after"])
+def test_a_drop_of_one_bar_finds_its_bar_line(move, off):
+    """A block's start is rounded, the bar line it stands on isn't: a hair before it, the line is still the drop's."""
+    beats = np.arange(0.0, 20.0, 0.5) + 0.0003
+    beats[16] -= off  # the drop's bar line, one side of its rounded start …
+    beats[20] += off  # … and the next block's on the other
+    downs = beats[::4]
+    at = [round(float(downs[k]), 4) for k in (0, 4, 5, 9)]
+    blocks = [{"t": a, "end": b, "role": role, "move": m}
+              for a, b, role, m in zip(at, at[1:], ("build", "drop", "drop"), ("rise", move, "split"))]  # fmt: skip
+    roles = SimpleNamespace(groups=[["h1"], ["h2"]], wash=[])
+    m = hard.Writer({"blocks": blocks}, roles, [], [], {}, beats, downs, 20.0, 0.0).motion()
+    el = np.array(m["el"])
+    assert np.isfinite(el).all()
+    assert el[int((at[1] + 1.0) / m["step"])] == pytest.approx(hard.DROP_UP[1])  # its first bar goes up …
+    assert el[int((at[2] + 1.0) / m["step"])] < 0  # … then the beams come down on the crowd
 
 
 def test_a_calm_show_hangs_over_the_crowd_and_only_its_biggest_swell_goes_up():
