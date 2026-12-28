@@ -420,13 +420,15 @@ public static class Decks
     public static string LinkLine(LinkStatus link) =>
         link.Up ? L("±{0:F0} ms · {1} lost", link.JitterMs, link.Lost) : L("link down");
 
-    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "astra" => L("Astra's plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
+    /// `settled`: no model's plan is coming (no key), so the rules' one is the show, not a quick one before it.
+    public static string Lights(string l, bool settled = false) => l switch { "rules" when settled => L("rules"), "openai" => L("AI plan"), "astra" => L("Astra's plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
 
     /// A preparation step, shown as its icon in its state's colour, with the time or count beside it while it
     /// works; the hover says which step and how it stands.
-    public sealed record Step(string Title, string Icon, string? State, string? Extra = null, string? Note = null)
+    public sealed record Step(string Title, string Icon, string? State, string? Extra = null, string? Note = null, string? Why = null)
     {
-        public string Hint => NeedsPack ? L("Instruments: Instrument analysis isn't installed. Click to install it.") : Note is null ? Word : $"{Word} ({Note})";
+        /// `Why`: said in place of how it stands.
+        public string Hint => Why is not null ? Why : NeedsPack ? L("Instruments: Instrument analysis isn't installed. Click to install it.") : Note is null ? Word : $"{Word} ({Note})";
 
         /// Grey because the optional pack that separates the instruments isn't there (the engine's only "n/a" for them).
         public bool NeedsPack => Icon == InstrumentsIcon && State == "n/a";
@@ -444,11 +446,19 @@ public static class Decks
         public Tone Tone => State switch { "done" => Tone.Green, "running" => Tone.Orange, "failed" => Tone.Red, _ => Tone.Secondary };
     }
 
+    /// Why no copy of a streamed track is coming at all, null when one is (or may be).
+    static string? NoCopy(string service, string? copy) => copy switch
+    {
+        "off" => L("{0} copy: switched off. A streamed track plays its own show from a copy: Settings › Integrations › Streamed tracks.", service),
+        "missing" => L("{0} copy: Streamed tracks isn't installed. Settings › General › Optional packs.", service),
+        _ => null,
+    };
+
     /// The chips for a deck's track: the streamed copy (if any), analysis, instruments, AI.
     public static IReadOnlyList<Step> Steps(TrackStatus s)
     {
         var steps = new List<Step>();
-        if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), "arrow.down.circle", s.Copy == "waiting" ? "running" : s.Copy));
+        if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), "arrow.down.circle", s.Copy == "waiting" ? "running" : s.Copy, Why: NoCopy(Formatting.Capitalized(stream), s.Copy)));
         steps.Add(new(L("Analysis"), "waveform", s.Analysis));
         steps.Add(new(L("Instruments"), Step.InstrumentsIcon, s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
         if (s.Timecode == "running") return steps;  // (the song's Timecode switch says how far it is)

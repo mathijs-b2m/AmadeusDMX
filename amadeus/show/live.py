@@ -255,7 +255,6 @@ async def run(
         print(f"The last run's log: {runlog.previous}")
     show = show or store.current()
     listener = open_listener(remote, code, cache, source, source_opts)
-    dj = getattr(listener, "label", "VirtualDJ")
     follow_set = director is None  # no --director: the set's decision model, following changes to it
     director = director or rig.get("director", "rules")
     sender = open_output(rig, None if artnet_ip == "rig" else artnet_ip) if artnet_ip else None
@@ -310,7 +309,7 @@ async def run(
     threading.Thread(target=shows.list_songs, daemon=True).start()
     httpd = serve_http(http_port, show)
     if remote:
-        print(f"Live mode: VirtualDJ on {listener.name}, via Amadeus Link.")
+        print(f"Live mode: following the DJ software on {listener.name}, via Amadeus Link.")
     elif source and source != "vdj":
         print(f"Live mode: following {listener.name}.")
     else:
@@ -342,6 +341,7 @@ async def run(
                 # readings late for a moment: the decks play on where they would be (Deck.now) instead of a blackout
                 alive = up or (was_alive and now - last_up < SILENT_GRACE_S)
                 if alive != was_alive:
+                    dj = getattr(listener, "label", "VirtualDJ")  # (over Amadeus Link: known from its first packet)
                     print(f"  {dj} connected" if alive else f"  {dj} silent: lights dark")
                     was_alive = alive
 
@@ -349,7 +349,7 @@ async def run(
                 heard = [d for d in listener.decks.values() if d.play and d.vol > 0.01] if alive else []
                 heard.sort(key=lambda d: -d.vol)
                 on_deck = [d.file for d in listener.decks.values() if d.file] if alive else []
-                shows.pool.prefer((d.file for d in heard if d.file), on_deck)
+                shows.follow((d.file for d in heard if d.file), on_deck)
                 if fetcher := getattr(listener, "fetcher", None):
                     fetcher.prefer(d.title for d in heard)
 
@@ -464,7 +464,7 @@ async def run(
                         d = show[1][i]
                         print(
                             f"  · deck {deck.deck} phrase {i} {d.section} ({d.start:.1f}s): show at {t:.2f}s, "
-                            f"{dj} reported {deck.pos:.2f}s {1000 * (now - deck.received):.0f} ms ago, "
+                            f"the deck was at {deck.pos:.2f}s {1000 * (now - deck.received):.0f} ms ago, "
                             f"speed {deck.speed:.3f}, lead {lead * 1000:.0f} ms",
                             flush=True,
                         )

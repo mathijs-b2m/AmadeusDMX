@@ -13,7 +13,7 @@ import threading
 import time
 
 from amadeus.show.sources.base import FROZEN_S, STALE_S, Deck, DeckBook, Source  # noqa: F401  (Deck: used by link)
-from amadeus.show.sources.streamed import Fetcher, VdjStreams, enabled
+from amadeus.show.sources.streamed import Fetcher, VdjStreams, enabled, no_copy
 
 UDP_PORT = 9123
 
@@ -38,6 +38,7 @@ class Listener(Source):
         self.book = DeckBook(dedupe_mirrors=True)  # VirtualDJ reports copies of real decks to master effects
         self.streams = VdjStreams()
         self.fetcher = None  # copies of streamed tracks (None: not needed yet, False: not allowed or no yt-dlp)
+        self.none = ""  # why there is no fetcher, for the apps (streamed.no_copy)
         self.said: set[str] = set()
         self.copies: dict[str, str] = {}  # "netsearch://…" → its copy, once there (not looked up 50× a second)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -76,13 +77,14 @@ class Listener(Source):
             return
         d.title, d.artist, d.stream, d.stream_info = s.title, s.artist, s.service, s
         if self.fetcher is None:
-            self.fetcher = False
+            self.fetcher, self.none = False, no_copy()
             if enabled():
                 try:
                     self.fetcher = Fetcher()
                 except ImportError:
                     self._say("yt-dlp", "streamed tracks stay dark: yt-dlp isn't installed (Optional packs)")
         if not self.fetcher:
+            d.copy = self.none
             self._say(path, f"deck {d.deck}: {s.name} streams from {s.service.title()}: dark "
                       "(to light it: Settings ▸ Integrations ▸ Streamed tracks)")  # fmt: skip
             return

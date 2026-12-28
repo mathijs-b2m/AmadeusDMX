@@ -47,6 +47,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The director menu in the toolbar follows a decision model you choose in *Settings*, and no longer says *Rules* before it knows the set's own.
 - **Windows:** the *Perform Only* button beside the warning about the 3D stage is no longer cut off.
 - **Mac:** the hints of the icons also show while your DJ software is in front.
+- **Windows:** a song that plays gets its own show soon, also while other programs keep the computer busy. Before, preparing it could come to a standstill.
+- A streamed track (Spotify) whose copy will never come says why: the copy icon on its deck tells you that *Streamed tracks* is switched off or not installed, instead of *waiting*.
+- Some songs were counted at three quarters of their tempo, with the lights beside the beat (Katrina & The Waves' "Walking On Sunshine", some house tracks). They now run on the beat. Every song is analysed again the first time you play it.
+- Without an OpenAI key, a deck says *rules* instead of *quick plan*: no other plan is coming.
 
 ### Español
 
@@ -84,6 +88,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El menú del director en la barra de herramientas sigue el modelo de decisión que eliges en *Configuración*, y ya no dice *Reglas* antes de saber el del set.
 - **Windows:** el botón *Solo luces* junto al aviso sobre el escenario 3D ya no aparece cortado.
 - **Mac:** las descripciones de los iconos también aparecen mientras tu software de DJ está al frente.
+- **Windows:** una canción que suena tiene pronto su propio show, también cuando otros programas mantienen ocupada la computadora. Antes, prepararlo podía quedarse detenido.
+- Una pista en streaming (Spotify) cuya copia nunca va a llegar dice por qué: el ícono de la copia en su deck te avisa que *Pistas en streaming* está desactivado o no está instalado, en vez de *en espera*.
+- Algunas canciones se contaban a tres cuartos de su tempo, con las luces fuera del beat ("Walking On Sunshine" de Katrina & The Waves, algunas pistas house). Ahora van con el beat. Cada canción se analiza de nuevo la primera vez que la reproduces.
+- Sin una clave de OpenAI, un deck dice *reglas* en vez de *plan rápido*: no va a llegar otro plan.
 
 ## 1.12.2
 

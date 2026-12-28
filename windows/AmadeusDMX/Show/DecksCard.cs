@@ -200,7 +200,7 @@ public sealed class DecksCard(AppModel model)
     FlowPanel Steps(TrackStatus s, bool label)
     {
         var steps = UI.Flow(6, [.. Decks.Shown(s).Select(x => x.NeedsPack ? InstrumentsChip(x) : StepChip(x))]);
-        if (label && s.Lights is { } l && l != "timecode") steps.Children.Add(UI.Text(Decks.Lights(l), Font.Caption2).Secondary());
+        if (label && s.Lights is { } l && l != "timecode") steps.Children.Add(UI.Text(Decks.Lights(l, settled: s.Ai == "n/a"), Font.Caption2).Secondary());
         return steps;
     }
 

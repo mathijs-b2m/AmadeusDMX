@@ -290,13 +290,13 @@ struct DeckSteps: View {
         HStack(spacing: 5) {
             if GenreArt.ready(DeckRow.states(s)) {  // all prepared: one mark instead of the chips
                 StepChip(title: "Ready", icon: "checkmark", state: "done",
-                         hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis\(s.stems == "n/a" ? "" : ", instruments") and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan")) done")
+                         hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis\(s.stems == "n/a" ? "" : ", instruments") and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan", settled: s.ai == "n/a")) done")
                 if s.stems == "n/a" { InstrumentsChip() }
                 if s.lights == "timecode" { WrittenBy(status: s) }
             } else {
                 if let stream = s.stream {
                     StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
-                             state: s.copy == "waiting" ? "running" : s.copy)
+                             state: s.copy == "waiting" ? "running" : s.copy, hint: DeckRow.noCopy(stream, s.copy))
                 }
                 StepChip(title: "Analysis", icon: "waveform", state: s.analysis)
                 if s.stems == "n/a" {
@@ -325,7 +325,7 @@ struct DeckSteps: View {
             if label {
                 Spacer()
                 if let l = s.lights, l != "timecode" {  // (the Timecode switch says that)
-                    Text(DeckRow.lights(l)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(DeckRow.lights(l, settled: s.ai == "n/a")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
         }
@@ -400,8 +400,18 @@ extension DeckRow {
             + (s.writing == true ? ["running"] : [])
     }
 
-    static func lights(_ l: String) -> String {
-        l == "openai" ? "AI plan" : l == "astra" ? "Astra's plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l
+    /// Why no copy of a streamed track is coming at all, nil when one is (or may be).
+    static func noCopy(_ stream: String, _ copy: String?) -> String? {
+        switch copy {
+        case "off": "\(stream.capitalized) copy: switched off. A streamed track plays its own show from a copy: Settings › Integrations › Streamed tracks."
+        case "missing": "\(stream.capitalized) copy: Streamed tracks isn't installed. Settings › General › Optional packs."
+        default: nil
+        }
+    }
+
+    /// `settled`: no model's plan is coming (no key), so the rules' one is the show, not a quick one before it.
+    static func lights(_ l: String, settled: Bool = false) -> String {
+        l == "rules" && settled ? "rules" : l == "openai" ? "AI plan" : l == "astra" ? "Astra's plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l
     }
 }
 

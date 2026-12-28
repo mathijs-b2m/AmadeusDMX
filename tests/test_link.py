@@ -45,6 +45,7 @@ def test_streamed_deck_stays_dark_unless_switched_on(monkeypatch):
     s = streamed.Stream("spotify", "abc", "T", "A", "", 200.0)
     monkeypatch.setattr(streamed, "enabled", lambda: False)
     assert rl._stream_copy(s) is None and rl.fetcher is False and "abc" in rl.dark
+    assert rl._copy_status(s, False) == "off" and rl._copy_status(None, False) == ""  # the apps say so
 
     class FakeFetcher:
         def file(self, s):
@@ -162,6 +163,7 @@ class Copies:
 def test_a_streamed_deck_is_there_while_its_copy_is_fetched():
     rl = receiver([packet(1, streams(1, "One", 60.0), streams(2, "Two", 1.0))], Copies(""))
     wait_for(lambda: rl.packets == 1 and len(rl.decks) == 2)
+    assert rl.label == "djay Pro"  # what the log calls it, as the DJ laptop's packets do
     two = rl.decks[2]
     assert (
         two.file == ""

@@ -634,6 +634,8 @@ class Djay(Source):
             info.update(title=title, artist=artist, file=file, length=length, stream=stream)
         if (stream := info.get("stream")) and self.fetcher:
             info["copy"] = self.fetcher.status(stream)
+        elif stream:
+            info["copy"] = "missing" if self.streamed else "off"
         return info
 
     def _osc_slow(self, now: float):
