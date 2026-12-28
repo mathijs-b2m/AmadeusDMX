@@ -64,6 +64,11 @@ section.
      a snap at full motor speed, and clean notes (beeps) are no wobble. Four variations take
      turns: two groups against each other, crossed halves, all together, and two by two in directions of their own.
      Also in a show written by Astra;
+   - *what the profile heads project* (`amadeus/timecode/projection.py`): wide heads with gobos and a prism (a MAC 700)
+     are no wash. Their mirrored pairs play along with the hit lights' groups, they take the solos, and they turn a gobo
+     all song, with a second gobo wheel, an animation wheel or a prism over it by the part: slow and wide in the quiet
+     parts, faster in a build, tight and split in a drop. A look changes only while the head is dark. The colours of a
+     featured CMY head are opened, because its filters swallow most of the lamp in a deep blue or red;
    - *the drums*: the kick bumps the washes only at the climax; once it's loud the snare flashes the beams white;
    - decisions that would flip from bar to bar follow the majority of the bars around them, and the song's last
      bar fades to dark.

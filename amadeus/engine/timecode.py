@@ -58,11 +58,11 @@ from amadeus.engine.motion import DEFAULT_MOTION, LOW_HEAD_M
 from amadeus.engine.state import State
 from amadeus.engine.timing import STRIKE
 from amadeus.engine.uplights import JOE_LEVEL
-from amadeus.engine.wheels import wheel_fixtures
+from amadeus.engine.wheels import mixing_fixtures, wheel_fixtures
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
-from amadeus.timecode import choreo, hard, pads, reading, scored, tape
+from amadeus.timecode import choreo, hard, pads, projection, reading, scored, tape
 from amadeus.timecode import score as scorelib
 from amadeus.timecode import steps as steplib
 from amadeus.timecode import wobble as wobbling
@@ -71,7 +71,7 @@ NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
-PROGRAM_VERSION = 20  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 21  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -117,6 +117,8 @@ CALM_MOODS = (  # calm music's moods, cold to warm (a section takes one by how b
 )
 CALM_MOOD_S = 30.0  # calm music: a mood holds at least this long (whole sections)
 CALM_GOBO_SPEED = 0.12
+CALM_PROJECT_ZOOM = 0.55  # calm music: how wide the featured profile heads open, to show what they project
+DARK = 0.03  # at or below this level nobody sees a wheel turn
 CALM_WALL = (0.15, 0.45)  # calm music: the wall uplighters glow this much (the song's quietest bars, its biggest),
 # in the mood's wash colour, fading like the groups (CALM_UP_S, CALM_DOWN_S): no run on the beat, under the heads
 CALM_WALL_STEP = 0.25
@@ -426,6 +428,63 @@ class TimecodeMixin(LightshowMixin):
             for eid in lk["ids"]:
                 if eid in head_j and len(k):
                     self.tc_look_of[eid] = (head_j[eid], k[:, 0], k[:, 1].astype(int))
+        self._tc_projection(saved, head_j)
+
+    def _tc_projection(self, saved: dict, head_j: dict[str, int]) -> None:
+        """The featured heads' gobos, prisms and textures over the song (timecode/projection.py), each look set where
+        the head is dark; and which of them mix with filters (their colours are opened)."""
+        ids = [i for i in saved["roles"].get("featured", []) if i in head_j]
+        mixing = set(mixing_fixtures(self.rig))
+        self.tc_open = [i for i in ids if i in mixing]
+        beam = lambda i: float(self.head_fx[head_j[i]][1].get("physical", {}).get("beam_deg") or 25.0)  # noqa: E731
+        self.tc_projects = {i for i in ids if self.head_textures[head_j[i]] and beam(i) > choreo.NARROW_DEG}
+        self.tc_beam_of: dict[str, tuple[int, list[float], list[tuple[int, projection.Look]]]] = {}
+        if saved.get("calm") or not self.tc_projects:  # (calm: the mood says, see _cinematic_scene)
+            return
+        looks = projection.parts(saved["sections"], self._tc_bar())
+        for eid in self.tc_projects:
+            lit = self._tc_lit(eid)
+            on = projection.in_the_dark([a for a, _, _ in looks], lit, GRID_HZ)
+            if on:
+                self.tc_beam_of[eid] = (head_j[eid], [t for t, _ in on], [looks[k][1:] for _, k in on])
+
+    def _tc_lit(self, eid: str) -> np.ndarray:
+        """Whether a light of the show that plays is lit, on the grid."""
+        grid = self._grid()
+        lit = np.zeros(len(grid), bool)
+        for ids, lv, _ in self.tc_base:
+            if eid in ids:
+                lit |= lv > DARK
+        for t0, lv, hold, rel, _, _ in self.cine_events.get(eid, (None, []))[1]:
+            if lv > DARK:
+                lit[(grid >= t0 - 1 / GRID_HZ) & (grid <= t0 + hold + rel)] = True
+        for t in self.tc_dark:  # (moving to a landing's picture)
+            lit[(grid >= t - DARK_MOVE_S) & (grid < t - 1 / GRID_HZ)] = False
+        for a, b in self.tc_darks:
+            lit[(grid >= a) & (grid < b)] = False
+        for q in [*self.tc_strobes, *self.tc_solos]:
+            if eid in q["ids"]:
+                lit[(grid >= q["t"] - 1 / GRID_HZ) & (grid <= q["end"])] = True
+        return lit
+
+    def _tc_project(self, t: float, out: dict) -> None:
+        """What the featured heads have in their beam at t, and their colours opened."""
+        wobbles = any(a <= t < b for a, b in wobbling.stretches(self.tc_wob))
+        for eid, (j, times, looks) in self.tc_beam_of.items():
+            s = out.get(eid)
+            if s is None:
+                continue
+            n, look = looks[max(bisect.bisect_right(times, t) - 1, 0)]
+            turns = self._gobo_turn(j, look.style)
+            if not turns:
+                continue
+            s.fx, s.gobo, s.fx_speed = "gobo_rotate", turns[n % len(turns)] - 1, look.speed
+            s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
+            s.layer, s.layer_gobo = projection.layer_of(look, self.head_textures[j]), n
+            s.layer_speed, s.zoom = look.layer_speed, 0.0 if wobbles else look.zoom
+        for eid in self.tc_open:
+            if (s := out.get(eid)) is not None:
+                s.r, s.g, s.b = projection.lift(s.r, s.g, s.b)
 
     def _cinematic_scene(self, t: float):
         out = super()._cinematic_scene(t)
@@ -449,14 +508,27 @@ class TimecodeMixin(LightshowMixin):
                     s.dimmer, s.r, s.g, s.b = v, float(rgb[0, k]), float(rgb[1, k]), float(rgb[2, k])
         for eid, (j, times, moods) in self.tc_look_of.items():  # calm: the mood's gobo, set in the dark, turning slowly
             s = out.get(eid)
-            style = self.tc_table[moods[max(bisect.bisect_right(times, t) - 1, 0)] % len(self.tc_table)][2]
+            mood = int(moods[max(bisect.bisect_right(times, t) - 1, 0)])
+            style = self.tc_table[mood % len(self.tc_table)][2]
             group = (self.gobo_groups[j].get(style) or []) if style else []
-            if s is None or not group:
+            if s is None:
+                continue
+            if eid in self.tc_projects:  # (a featured profile head: a texture over its gobo; a big moment's open
+                # shaft through its prism, turning slowly)
+                s.zoom = CALM_PROJECT_ZOOM
+                if not group and "prism_spin" in self.head_textures[j]:
+                    s.fx, s.fx_speed = "prism_spin", CALM_GOBO_SPEED
+                elif group:
+                    look = projection.QUIET[mood % len(projection.QUIET)]
+                    s.layer, s.layer_gobo = projection.layer_of(look, self.head_textures[j]), mood
+                    s.layer_speed = look.layer_speed
+            if not group:
                 continue
             favs = self.gobo_favs[j] if getattr(self, "gobo_favs", None) else []
             s.fx, s.gobo, s.fx_speed = "gobo_rotate", gobos.calm_pick(group, favs) - 1, CALM_GOBO_SPEED
             s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
         self._tc_effects(t, out)
+        self._tc_project(t, out)
         return out
 
     def _tc_effects(self, t: float, out: dict) -> None:
@@ -534,7 +606,7 @@ class TimecodeMixin(LightshowMixin):
             "track": str(self.a.path),
             "duration": end,
             "families": [{"name": f["name"], "units": f["units"], "kind": f["kind"]} for f in fams],
-            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups},
+            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups, "featured": roles.featured},
             "score": sc.summary(),
             "sections": [{"start": m["t"], "end": m["end"], "name": m["role"], "kind": choreo.kind_of(m["role"])}
                          for m in parts],
@@ -591,7 +663,7 @@ class TimecodeMixin(LightshowMixin):
             "track": str(self.a.path),
             "duration": float(self.a.duration),
             "families": [{"name": f["name"], "units": f["units"], "kind": f["kind"]} for f in fams],
-            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups},
+            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups, "featured": roles.featured},
             "score": sc.summary(),
             "sections": [{"start": a, "end": b, "name": n, "kind": choreo.kind_of(n)} for a, b, n in sections],
             "bars": [{k: _plain(getattr(p_, k)) for k in keep} for p_ in bars],
@@ -1253,15 +1325,19 @@ class TimecodeMixin(LightshowMixin):
 
     def _tc_beams(self, fams: list[dict]) -> list[dict]:
         """The families, each with its tightest beam (the fixture's narrowest zoom; 25° when it doesn't say) and
-        whether it can only show white."""
+        whether it can only show white, and whether it projects (gobos, with a prism or a texture to lay over them)."""
         fixtures = {f["id"]: f for f in self.rig["fixtures"]}
         el = {e["id"]: e for e in self.rig["elements"]}
         out = []
         for f in fams:
             first = el[f["units"][0][0]]
-            phys = fxlib.get(fixtures[first["fixture"]]["fixture"]).get("physical", {})
+            fx = fixtures[first["fixture"]]
+            defn = fxlib.get(fx["fixture"])
+            phys = defn.get("physical", {})
+            projects = f["kind"] == "head" and bool(fxlib.textures(defn, fxlib.channels(defn, fx["mode"])))
             white = not any(self._has_colour(el[i]) for u in f["units"] for i in u)  # (tungsten, white LEDs)
-            out.append({**f, "beam_min": float(phys.get("beam_deg") or 25.0), "white": white})
+            out.append({**f, "beam_min": float(phys.get("beam_deg") or 25.0), "white": white,
+                        "projects": projects})  # fmt: skip
         return out
 
     def _tc_bar(self) -> float:
@@ -1486,7 +1562,7 @@ class TimecodeMixin(LightshowMixin):
                 if dark(t):
                     continue
                 count("kick", place(ids, t, min(1.0, p.level + KICK_BUMP), *KICK, _mix(cols[0], 0.25), "kick"))
-        cues.sort(key=lambda c: c["t"])
+        cues = sorted(choreo.own_cues(cues, roles.featured), key=lambda c: c["t"])
         last: dict[str, dict] = {}  # let go before the next hit on the same light: every hit is seen
         for c in cues:
             for eid in c["ids"]:

@@ -16,6 +16,7 @@ from __future__ import annotations
 import numpy as np
 
 from amadeus.engine.timing import STRIKE
+from amadeus.timecode import choreo
 from amadeus.timecode import steps as steplib
 from amadeus.timecode.reading import CLUB_COLOURS
 from amadeus.timecode.scored import MOTION_S, smooth, steps
@@ -88,10 +89,11 @@ class Writer:
                  duration: float, gap: float, steps: steplib.Steps | None = None):  # fmt: skip
         self.r, self.duration, self.gap = r, duration, gap
         self.groups = [list(g) for g in roles.groups]
+        self.star = list(roles.featured) or (self.groups[-1] if self.groups else [])  # who plays a solo
         self.washes = [[i for u in families[f]["units"] for i in u] for f in roles.wash]
         beams = {i for g in self.groups for i in g}
         self.wash = [i for w in self.washes for i in w if i not in beams]
-        self.all_heads = [i for g in self.groups for i in g]
+        self.all_heads = list(dict.fromkeys(i for g in self.groups for i in g))
         self.lamps, self.lanes = list(strobes), lanes
         self.beats, self.downbeats = np.asarray(beats, float), np.asarray(downbeats, float)
         self.beat = float(np.median(np.diff(self.beats))) if len(self.beats) > 1 else 0.5
@@ -180,7 +182,7 @@ class Writer:
             return
         every, walk = self.all_heads, list(range(n)) + list(range(n - 2, 0, -1))
         if play in ("glow", "beams", "solo"):
-            ids = self.groups[-1] if play == "solo" else every
+            ids = self.star if play == "solo" else every
             self.holds.append((ids, a, end, GLOW if play == "glow" else 1.0, c))
         elif play == "bar":
             for x, y in self.bars(a, end):
@@ -315,7 +317,7 @@ class Writer:
             elif s["do"] == "burst":
                 self.strobe([*every, *self.lamps], a, end, 8 if end - a <= 2 * self.beat else 4, WHITE)
             elif s["do"] == "solo" and self.groups:
-                solos.append((a, end, self.groups[-1]))
+                solos.append((a, end, self.star))
         lanes = {"cues": self._spaced(), "fades": self._fades(), "strobes": self.strobes, "solos": [
             {"t": a, "end": b, "ids": ids, "c": list(self._accent(a))} for a, b, ids in solos]}  # fmt: skip
         return {**lanes, "darks": [[a, b] for a, b in self.darks], "motion": self.motion(), "looks": [],
@@ -369,7 +371,7 @@ class Writer:
                 for i in free:
                     taken.setdefault(i, []).append(c["t"])
                 out.append({**c, "ids": free})
-        out.sort(key=lambda c: c["t"])
+        out = sorted(choreo.own_cues(out, self.star), key=lambda c: c["t"])
         last: dict[str, dict] = {}
         for c in out:
             for i in c["ids"]:
