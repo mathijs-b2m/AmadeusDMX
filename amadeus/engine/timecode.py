@@ -47,22 +47,25 @@ import numpy as np
 from amadeus.audio import form as formlib
 from amadeus.audio import notes as notelib
 from amadeus.audio import stems as stemlib
+from amadeus.audio import wobble as wobblelib
 from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
 from amadeus.director.lightshow import ranks
 from amadeus.director.style import NAMED
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
-from amadeus.engine.motion import LOW_HEAD_M
+from amadeus.engine.motion import DEFAULT_MOTION, LOW_HEAD_M
 from amadeus.engine.state import State
 from amadeus.engine.timing import STRIKE
 from amadeus.engine.uplights import JOE_LEVEL
+from amadeus.engine.wheels import wheel_fixtures
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
 from amadeus.timecode import choreo, hard, pads, reading, scored, tape
 from amadeus.timecode import score as scorelib
 from amadeus.timecode import steps as steplib
+from amadeus.timecode import wobble as wobbling
 
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
@@ -209,6 +212,22 @@ def _mix(c, k: float = 0.5):
     return tuple(float(x * (1 - k) + k) for x in c)
 
 
+def _turn(show: np.ndarray, pose: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Directions on their way from the show's to a pose (w 0 → 1, eased), by azimuth and elevation."""
+    w = w * w * (3 - 2 * w)
+    az, el = np.arctan2(show[:, 0], show[:, 1]), np.arcsin(np.clip(show[:, 2], -1, 1))
+    to = np.arctan2(pose[0], pose[1])
+    az = az + ((to - az + np.pi) % (2 * np.pi) - np.pi) * w
+    el = el + (np.arcsin(np.clip(pose[2], -1, 1)) - el) * w
+    return np.stack([np.cos(el) * np.sin(az), np.cos(el) * np.cos(az), np.sin(el)], axis=-1)
+
+
+def _apart(a: np.ndarray, b: np.ndarray) -> float:
+    """How far a pan turns between two directions, in degrees."""
+    d = np.degrees(np.arctan2(a[0], a[1]) - np.arctan2(b[0], b[1]))
+    return float(abs((d + 180.0) % 360.0 - 180.0))
+
+
 def is_calm(a) -> bool:
     """`tc_calm`, from the analysis alone."""
     if getattr(a, "genre", "") in BEATLESS:
@@ -221,6 +240,8 @@ class TimecodeMixin(LightshowMixin):
     """Mixed into the Engine before the lightshow program; active when the plan comes from the timecode
     director. For any other program every method is the lightshow/cinematic one."""
 
+    tc_wobbles: list = []  # where the bass wobbles, as the heads will play it (timecode/wobble.py)…
+    tc_wob: list = []  # …and as the show that plays has it
     tc_rebuild = False  # write the show again, even when one written for this is saved (`amadeus timecode --rebuild`)
 
     def _init_cinematic(self, rig: dict):
@@ -293,6 +314,8 @@ class TimecodeMixin(LightshowMixin):
             round(self.tc_gap, 4),
             sorted(getattr(self, "lead_ids", ())),  # (the rig's main character: cast around it)
         ]
+        if self.tc_wobbles:  # (only a song that wobbles: every other saved show stays as it is)
+            parts.append(["wobble", wobblelib.VERSION, wobbling.VERSION])
         return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:12]
 
     @property
@@ -342,12 +365,14 @@ class TimecodeMixin(LightshowMixin):
         self.tc_reading = (
             reading.load(self.a.path, reading.kind_of(self.a)) if self.a.path and reading.chosen() else None
         )
+        self.tc_wobbles = [] if self.tc_calm else wobbling.plan(wobblelib.wobbles(self.a), self.downbeat_times)
         key = self.tc_key()
         path = tape.path_for(self.a.path, self.rig, "astra" if self.tc_reading else "")
         saved = None if self.tc_rebuild else tape.load(path, key)
         self.tc_from = "saved" if saved is not None else "written"
         if saved is None:
             saved = self.tc_write_read(key) if self.tc_reading else self.tc_write(key)
+            self._tc_wobble(saved)
             if "until" in (self.tc_reading or ()):
                 print(f"  ✓ timecode show: written as far as GPT-6.3 Astra is ({self.tc_reading['until']:.0f} s)")
             elif self.a.path and Path(self.a.path).exists():  # stored: played from it the next time
@@ -371,8 +396,12 @@ class TimecodeMixin(LightshowMixin):
         self.cine_moves = np.array([m["t"] for m in moves])
         self.tc_pics = [int(m["pic"]) for m in moves]
         self.tc_glide = np.array([float(m.get("glide", 0.0)) for m in moves])
-        self.tc_dark = np.array([m["t"] for m in moves if m.get("dark")])
-        self.tc_moves_key = hashlib.sha1(json.dumps([moves, saved.get("motion")]).encode()).hexdigest()[:10]
+        self.tc_wob = saved.get("wobble", [])
+        held = wobbling.stretches(self.tc_wob)  # (wobbling heads are in a place of their own: no move to hide)
+        self.tc_dark = np.array([m["t"] for m in moves if m.get("dark") and not any(a < m["t"] <= b for a, b in held)])
+        self.tc_moves_key = hashlib.sha1(
+            json.dumps([moves, saved.get("motion"), self.tc_wob and [wobbling.VERSION, self.tc_wob]]).encode()
+        ).hexdigest()[:10]
         grid = self._grid()
         self.tc_base = []  # per wash family: its lights, and its level and colour on the grid
         for f in saved.get("fades", []):
@@ -581,6 +610,146 @@ class TimecodeMixin(LightshowMixin):
             ],
         }
 
+    def _tc_wobble(self, show: dict) -> None:
+        """Where the bass wobbles the heads play it (timecode/wobble.py), and only by tilting: their light stays on, in
+        one colour, in place of their hits, chases and strobes there. The other lights play on. (Changes `show`.)"""
+        ups = set(self.uplight_ids or ())
+        heads = [e["id"] for e in self.heads if e["id"] not in ups]
+        if not self.tc_wobbles or not heads:
+            return
+        show["wobble"] = self.tc_wobbles
+        wheels = set(wheel_fixtures(self.rig))
+        spans = wobbling.stretches(self.tc_wobbles)
+        seen: dict[tuple, dict[tuple, int]] = {}  # per stretch: the colours the heads had there
+        # a head with a colour wheel is dark for a moment on either side: the wheel turns there, not in the wobble
+        for mine, room in ((set(heads) - wheels, 0.0), (set(heads) & wheels, wobbling.WHEEL_S)):
+            if not mine:
+                continue
+            cues = []
+            for c in show["cues"]:
+                t, end = c["t"], c["t"] + c["hold"] + c["rel"]
+                hit = [i for i in c["ids"] if i in mine]
+                span = next(((a, b) for a, b in spans if t < b + room and end > a - room), None) if hit else None
+                if span is None:
+                    cues.append(c)
+                    continue
+                if min(c["c"]) < 0.5:  # (not the white hits)
+                    had = seen.setdefault(span, {})
+                    had[tuple(c["c"])] = had.get(tuple(c["c"]), 0) + len(hit)
+                if rest := [i for i in c["ids"] if i not in mine]:
+                    cues.append({**c, "ids": rest})
+                left = span[0] - room - t
+                if left > 0.05:  # (still ringing as the wobble starts: only up to there)
+                    hold = min(c["hold"], left)
+                    rel = min(c["rel"], left - hold)
+                    cues.append({**c, "ids": hit, "hold": round(hold, 4), "rel": round(rel, 4)})
+            show["cues"] = cues
+            if room:
+                fades = []
+                for f in show.get("fades", []):
+                    hit = [i for i in f["ids"] if i in mine]
+                    if not hit:
+                        fades.append(f)
+                        continue
+                    if rest := [i for i in f["ids"] if i not in mine]:
+                        fades.append({**f, "ids": rest})
+                    keys = f["keys"]
+                    for a, b in spans:
+                        keys = _hush(keys, max(a - room, 0.06), b + room)
+                    fades.append({**f, "ids": hit, "keys": keys})
+                show["fades"] = fades
+        cues, mine = show["cues"], set(heads)
+        for a, b in spans:
+            cols = self._colours(self.decision_at(a + 0.05)[1])
+            had = seen.get((a, b))
+            colour = [round(float(x), 3) for x in (max(had, key=had.get) if had else cols[1 % len(cols)])]
+            cues.append({"t": round(a, 4), "ids": heads, "lv": 1.0, "hold": round(b - a, 4), "rel": 0.15, "c": colour,
+                         "lane": "wobble"})  # fmt: skip
+        show["cues"] = sorted(cues, key=lambda c: c["t"])
+        strobes = []
+        for q in show.get("strobes", []):
+            hit = [i for i in q["ids"] if i in mine]
+            if not hit or not any(q["t"] < b and q["end"] > a for a, b in spans):
+                strobes.append(q)
+            elif rest := [i for i in q["ids"] if i not in mine]:
+                strobes.append({**q, "ids": rest})
+        if "strobes" in show:
+            show["strobes"] = strobes
+
+    def _tc_wobble_dirs(self, ts: np.ndarray, j: int, out: np.ndarray) -> np.ndarray:
+        """Head j's directions with its wobbles in them: turned to their place in time for the first wub, up and down
+        with every wub, and back into the show's picture. `out`: where the show has it otherwise."""
+        segments = self.tc_wob
+        if not segments or self.heads[j]["id"] in (self.uplight_ids or ()):
+            return out
+        xs = [float(e.get("x", 0.5)) for e in self.heads]
+        # (the cells of one bar share its motor: the bar's middle says what they all play)
+        owners = [self._motor_owner(k) for k in range(len(xs))]
+        middle = {o: float(np.mean([x for x, q in zip(xs, owners) if q == o])) for o in set(owners)}
+        places = wobbling.places([middle[o] for o in owners])
+        side, outward, ring = places[j]
+        rings = 1 + max(p[2] for p in places)
+        motion = self.head_fx[j][1].get("motion", DEFAULT_MOTION)
+        vmax, acc = motion["tilt_speed_dps"], motion.get("tilt_accel_dps2", motion["accel_dps2"])
+        out = out.copy()
+        ends: dict[tuple, np.ndarray] = {}
+        for n, s in enumerate(segments):
+            az, phase = wobbling.part(s["move"], side, outward, ring, rings)
+            goals, deg = wobbling.keys(s["at"], phase, vmax, acc)
+            deg = round(deg)
+            if (az, deg) not in ends:
+                ends[az, deg] = self._tc_wobble_ends(j, az, deg)
+            poses = ends[az, deg]  # (down, up)
+            waits = n > 0 and s["t"] - segments[n - 1]["at"][-1] < wobbling.REST_S
+            first, last = poses[int(goals[0][1] > 0)], poses[int(goals[-1][1] > 0)]
+            if waits:  # on from the wobble before: the pan turns between the two
+                out[(ts >= segments[n - 1]["at"][-1] + 0.05) & (ts < s["t"])] = first
+            else:  # turn in from the picture
+                turn = _apart(out[min(int(np.searchsorted(ts, s["t"])), len(ts) - 1)], first)
+                a = s["t"] - float(np.clip(turn / (wobbling.LEAD_PACE * motion["pan_speed_dps"]), *wobbling.LEAD_IN_S))
+                sel = (ts >= a) & (ts < s["t"])
+                w = np.clip((ts[sel] - a) / (0.7 * (s["t"] - a)), 0.0, 1.0)
+                out[sel] = first if turn > wobbling.ABOUT_DEG else self._tc_clear(_turn(out[sel], first, w), j)
+            t = np.array([g[0] for g in goals])
+            sel = (ts >= s["t"]) & (ts < s["end"])
+            up = np.array([int(g[1] > 0) for g in goals])[np.maximum(np.searchsorted(t, ts[sel], side="right") - 1, 0)]
+            out[sel] = poses[up]
+            sel = (ts >= s["end"]) & (ts < s["end"] + wobbling.LEAD_OUT_S)
+            if sel.any() and _apart(out[sel][-1], last) <= wobbling.ABOUT_DEG:  # …and back into it
+                w = 1.0 - (ts[sel] - s["end"]) / wobbling.LEAD_OUT_S
+                out[sel] = self._tc_clear(_turn(out[sel], last, w), j)
+        return out
+
+    def _tc_wobble_ends(self, j: int, az: float, deg: float) -> np.ndarray:
+        """Head j's lowest and highest direction for a wobble of `deg` at azimuth `az`: around the height where the room
+        leaves the swing as it is, or as much of it as anywhere, straight up and down."""
+        low = geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M
+        best, most = None, -1e9
+        for n, centre in enumerate(wobbling.LOW_CENTRES if low else wobbling.CENTRES):
+            want = self._direction_v(np.array([az, az]), np.array([centre - deg / 2, centre + deg / 2]))
+            got = self._tc_safe(want, j)
+            el = np.degrees(np.arcsin(np.clip(got[:, 2], -1, 1)))
+            pan = np.degrees(np.arctan2(got[:, 0], got[:, 1]))
+            aside = np.abs((pan - az + 180) % 360 - 180)
+            turn = abs((pan[1] - pan[0] + 180) % 360 - 180)
+            score = min(el[1] - el[0], deg) - 2.0 * turn - 0.3 * float(aside.max()) - 0.2 * n
+            if score > most:
+                best, most = got, score
+        return best
+
+    def _tc_safe(self, out: np.ndarray, j: int) -> np.ndarray:
+        """The room's, the zones' and the eyes' limits for head j's beams."""
+        if self.zones.heads:
+            out = self.zones.filter(self.head_pos[j], out)
+        out = self._room_safe_v(out, j)
+        return self._eye_safe_v(out, self.head_pos[j][2])
+
+    def _tc_clear(self, out: np.ndarray, j: int) -> np.ndarray:
+        """Only what a beam may never cross, for a turn between two directions that are safe themselves."""
+        if self.zones.heads:
+            out = self.zones.filter(self.head_pos[j], out)
+        return self._eye_safe_v(out, self.head_pos[j][2])
+
     @property
     def tc_read(self) -> dict | None:
         """The reading the show that plays was written from (timecode/reading.py); None: Amadeus' own, or no show."""
@@ -636,8 +805,11 @@ class TimecodeMixin(LightshowMixin):
                     hits.insert(0, {"t": x, "who": who, "hold": 0.6 * ring, "rel": 0.4 * ring, "what": "boom"})
                 for q in hits:
                     loud = q["what"] != "step"
-                    for ids, c, lane in ((q["who"], lit, "steps"), (wash if loud else [], base, "steps"),
-                                         (self.cine_strobes if loud and self.tc_hz > 0 else [], WHITE, "impact")):
+                    for ids, c, lane in (
+                        (q["who"], lit, "steps"),
+                        (wash if loud else [], base, "steps"),
+                        (self.cine_strobes if loud and self.tc_hz > 0 else [], WHITE, "impact"),
+                    ):
                         free = [i for i in ids if q["t"] - last.get(i, -9.0) >= gap - 1e-6]
                         if not free:
                             continue
@@ -1493,12 +1665,10 @@ class TimecodeMixin(LightshowMixin):
             phase = 2 * np.pi * ts / (SWAY_BEATS * beat) - 0.9 * out_
             az = az + side * amp * np.sin(phase)
             el = el + 0.4 * amp * np.sin(phase / 2)
-        out = self._direction_v(az, el)
-        head_pos = self.head_pos[j]
-        if self.zones.heads:
-            out = self.zones.filter(head_pos, out)
-        out = self._room_safe_v(out, j)
-        return self._eye_safe_v(out, head_pos[2])
+        out = self._tc_safe(self._direction_v(az, el), j)
+        if self.tc_wob:
+            out = self._tc_wobble_dirs(ts, j, out)
+        return out
 
 
 __all__ = ["NAME", "TimecodeMixin", "GRID_HZ"]

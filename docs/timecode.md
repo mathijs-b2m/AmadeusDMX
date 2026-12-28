@@ -59,6 +59,10 @@ section.
      sounds, fades out), moving to another group by pitch only once it has held a while. It plays on the groups in the bars where it is what you hear (it fills the bar and no steady kick
      runs under it, or the music is loud), soft when it's quiet; otherwise the beams chase across the groups in
      time (eighths when it's louder), and not at all when it's very quiet;
+   - *a dubstep wobble* (`amadeus/audio/wobble.py`, heard in the separated bass; `amadeus/timecode/wobble.py`): the
+     heads stop hitting, stay lit and tilt up on one "wub" and down on the next, their pan still. Four variations take
+     turns: two groups against each other, crossed halves, all together, and two by two in directions of their own.
+     Also in a show written by Astra;
    - *the drums*: the kick bumps the washes only at the climax; once it's loud the snare flashes the beams white;
    - decisions that would flip from bar to bar follow the majority of the bars around them, and the song's last
      bar fades to dark.
