@@ -51,6 +51,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - A streamed track (Spotify) whose copy will never come says why: the copy icon on its deck tells you that *Streamed tracks* is switched off or not installed, instead of *waiting*.
 - Some songs were counted at three quarters of their tempo, with the lights beside the beat (Katrina & The Waves' "Walking On Sunshine", some house tracks). They now run on the beat. Every song is analysed again the first time you play it.
 - Without an OpenAI key, a deck says *rules* instead of *quick plan*: no other plan is coming.
+- **Heads that mix their colour (CMY)**, like a MAC 700, no longer send their colour filters back and forth between two flashes of one colour, and no longer show a wrong colour as a flash starts: they go to their next colour while dark. The visualizer now shows the filters travel.
 
 ### Español
 
@@ -92,6 +93,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Una pista en streaming (Spotify) cuya copia nunca va a llegar dice por qué: el ícono de la copia en su deck te avisa que *Pistas en streaming* está desactivado o no está instalado, en vez de *en espera*.
 - Algunas canciones se contaban a tres cuartos de su tempo, con las luces fuera del beat ("Walking On Sunshine" de Katrina & The Waves, algunas pistas house). Ahora van con el beat. Cada canción se analiza de nuevo la primera vez que la reproduces.
 - Sin una clave de OpenAI, un deck dice *reglas* en vez de *plan rápido*: no va a llegar otro plan.
+- **Las cabezas que mezclan su color (CMY)**, como una MAC 700, ya no mueven sus filtros de color de un lado a otro entre dos destellos del mismo color, ni muestran un color equivocado al empezar un destello: van a su próximo color mientras están apagadas. El visualizador ahora muestra cómo se mueven los filtros.
 
 ## 1.12.2
 

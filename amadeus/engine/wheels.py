@@ -12,7 +12,12 @@ where that change can hide. Per change, in this order:
 
 Colours too short for a wheel (a fill's hit, a glint) are skipped too. How long a turn takes depends on the distance
 round the wheel and the fixture (`color_wheel.slot_s`, from a GDTF's RealFade; else a typical wheel). Only heads
-whose wheel makes the colour: CMY heads mix, and lasers switch their macros at once.
+whose wheel makes the colour: lasers switch their macros at once, and CMY heads mix.
+
+CMY heads get their colour in the dark too, with the same look-ahead: a dark one goes to its next lit colour as soon as
+it is dark, and stays there. What a look says of a light it leaves dark is no colour to go to: the filters would travel
+there and back between two flashes (you hear them), and each flash would open on filters still moving. A lit one mixes
+as the show says.
 
 Everything is worked out on a coarse grid some seconds ahead of the show, a few frames per render, so a jump in time
 never stalls the light loop: after one the wheel starts from where the show is and the look-ahead fills up again.
@@ -65,6 +70,43 @@ def wheel_fixtures(rig: dict) -> dict[str, dict]:
         if "color_wheel" in attrs and "cyan" not in attrs:
             out[e["id"]] = defn
     return out
+
+
+def mixing_fixtures(rig: dict) -> list[str]:
+    """The elements that mix their colour with cyan, magenta and yellow filters."""
+    fixtures = {f["id"]: f for f in rig["fixtures"]}
+    out = []
+    for e in rig["elements"]:
+        fx = fixtures[e["fixture"]]
+        chans = fxlib.channels(fxlib.get(fx["fixture"]), fx["mode"])
+        if e["kind"] != "laser" and any(c["attr"] == "cyan" for c in chans):
+            out.append(e["id"])
+    return out
+
+
+def through_filters(s) -> tuple[float, float, float]:
+    """The colour a CMY head's filters make of a state, its strongest part at 1 (as fixtures.patch sets them)."""
+    top = max(s.r, s.g, s.b) + s.white
+    if top < 1e-6:
+        return 1.0, 1.0, 1.0
+    return (s.r + s.white) / top, (s.g + s.white) / top, (s.b + s.white) / top
+
+
+class _Mixer:
+    """One CMY head: the colour the show wants per look-ahead frame, and the one it has while dark."""
+
+    def __init__(self, frames: int):
+        self.want = np.zeros((frames, 3), np.float32)
+        self.lit = np.zeros(frames, bool)
+        self.has = None  # the last lit colour
+
+    def colour(self, frame: int, seen: int) -> tuple | None:
+        """Dark at `frame`: the colour of the next lit frame up to `seen`, else the one it has."""
+        ahead = self.lit[frame + 1 : seen + 1]
+        k = int(ahead.argmax()) if len(ahead) else 0
+        if len(ahead) and ahead[k]:
+            self.has = tuple(float(x) for x in self.want[frame + 1 + k])
+        return self.has
 
 
 class _Wheel:
@@ -177,6 +219,7 @@ class WheelsMixin:
     def _init_wheels(self, rig: dict):
         frames = int(self.a.duration * TRACE_FPS) + 2
         self.wheel_heads = {eid: _Wheel(defn, frames) for eid, defn in wheel_fixtures(rig).items()}
+        self.mix_heads = {eid: _Mixer(frames) for eid in mixing_fixtures(rig)}
         beat = float(np.median(np.diff(self.beats))) if len(self.beats) > 1 else 0.5
         self.wheel_bar = max(int(min(4 * beat, MAX_BAR_S) * TRACE_FPS), 1)
         self.wheel_look = self.wheel_bar + int((MIN_HOLD_S + 1.0) * TRACE_FPS)  # to decide a change: what comes after
@@ -201,6 +244,10 @@ class WheelsMixin:
             s = states[eid]
             w.want[frame] = w.index((s.r, s.g, s.b))
             w.lit[frame] = max(s.dimmer, s.white) > DARK
+        for eid, m in self.mix_heads.items():
+            s = states[eid]
+            m.want[frame] = through_filters(s)
+            m.lit[frame] = max(s.dimmer, s.white) > DARK
 
     def _wheel_hit(self, frame: int) -> float:
         """When the note at this look-ahead frame starts: on the beat it's next to."""
@@ -211,14 +258,17 @@ class WheelsMixin:
         return best if abs(best - t) <= 1.5 / TRACE_FPS else t
 
     def _wheels_play(self, t: float, states: dict):
-        """The last word on the wheel heads: the slot the plan says for now, dark in a gap it made."""
-        if not self.wheel_heads:
+        """The last word on the wheel heads: the slot the plan says for now, dark in a gap it made. And on the CMY
+        heads that are dark: ready in the colour they light up in."""
+        if not self.wheel_heads and not self.mix_heads:
             return
         frame = min(max(int(t * TRACE_FPS), 0), self.wheel_frames - 1)
         if self.wheel_t is None or t < self.wheel_t - BACK_S or t > self.wheel_t + JUMP_S:
             self._wheel_note(frame, states)
             for w in self.wheel_heads.values():
                 w.restart(frame, int(w.want[frame]))
+            for m in self.mix_heads.values():
+                m.has = None
         self.wheel_t = t
         goal = min(frame + self.wheel_ahead, self.wheel_frames - 1)
         for k in range(self.wheel_seen + 1, min(goal, self.wheel_seen + FILL_PER_RENDER) + 1):
@@ -230,3 +280,10 @@ class WheelsMixin:
             s = states[eid]
             s.r, s.g, s.b = w.slots[int(w.slot[frame])]["rgb"]
             s.dimmer *= w.gain(t)
+        for eid, m in self.mix_heads.items():
+            s = states[eid]
+            if max(s.dimmer, s.white) > DARK:
+                m.has = through_filters(s)
+            elif (c := m.colour(frame, self.wheel_seen)) is not None:
+                s.dimmer, s.white = max(s.dimmer, s.white), 0.0
+                s.r, s.g, s.b = c
