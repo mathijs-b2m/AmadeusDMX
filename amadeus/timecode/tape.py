@@ -56,7 +56,7 @@ def save(path: Path, show: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(show, separators=(",", ":")) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    system.replace(tmp, path)
     return path
 
 

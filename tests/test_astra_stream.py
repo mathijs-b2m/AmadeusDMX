@@ -181,3 +181,26 @@ def test_live_its_show_starts_with_the_part_there_is(answers, live, monkeypatch)
     if answers:
         assert [d.section for d in plan] == ["intro", "groove", "drop", "outro"]
         assert [d.start for d in part][:3] == [d.start for d in plan][:3]
+
+
+def test_a_part_that_can_t_be_saved_never_costs_the_answer(tmp_path, monkeypatch):
+    """Windows refuses to replace a file that is being read: the answer is paid for, and kept."""
+    whole, _ = show(SETS[0], "club", tmp_path, monkeypatch)
+    path, answer = Path(whole.a.path), nested(club(whole.a), "club")
+    reading.cache_file(path, "club").unlink()
+    write, told = reading._write, []
+
+    def refuses(file, r):
+        if file.suffix == ".sofar":
+            told.append(r["until"])
+            raise PermissionError(5, "Access is denied")
+        write(file, r)
+
+    def ask_whole(path, prompt, song, contract, effort, timeout, client, tell):
+        tell(answer)
+        return answer
+
+    monkeypatch.setattr(reading, "_write", refuses)
+    monkeypatch.setattr(reading.astra, "ask_whole", ask_whole)
+    assert reading.ask(path, "club")["blocks"] and told
+    assert reading.kept(path, "club")

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from amadeus import aikey, paths
+from amadeus import aikey, paths, system
 from amadeus.audio import astra
 from amadeus.audio.model import Analysis
 from amadeus.audio.phrases import drop_score
@@ -384,7 +384,7 @@ class AstraDirector:
         file.parent.mkdir(parents=True, exist_ok=True)
         part = file.with_suffix(f".{os.getpid()}.part")
         part.write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
-        part.replace(file)
+        system.replace(part, file)
         return received(answer)
 
     def _so_far(self, answer: dict) -> None:

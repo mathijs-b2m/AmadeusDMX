@@ -21,6 +21,7 @@ song's own order, so a live show starts with the part there is while the rest st
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -437,7 +438,7 @@ def _write(file: Path, r: dict):
     file.parent.mkdir(parents=True, exist_ok=True)
     new = file.with_suffix(f".{os.getpid()}.part")
     new.write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
-    new.replace(file)
+    system.replace(new, file)  # (a show may be reading it: Windows refuses at first)
 
 
 def so_far(answer: dict) -> dict | None:
@@ -488,7 +489,8 @@ def ask(path: Path, kind: str, bpm: float = 0.0, client=None) -> dict:
 
     def tell(answer: dict):
         if r := so_far(answer):
-            _write(part, r)
+            with contextlib.suppress(OSError):  # (only a part: the answer itself, paid for, goes on)
+                _write(part, r)
 
     song = f"Software counts {bpm:.1f} BPM." if bpm > 0 and kind != "calm" else ""
     out = received(astra.ask_whole(path, prompt(kind), song, contract(kind), EFFORT, TIMEOUT_S, client, tell))
@@ -505,7 +507,8 @@ def in_process(path: Path, kind: str, bpm: float = 0.0, tell=None) -> dict:
     if aikey.missing():
         raise ValueError(astra.NO_KEY)
     part, seen, ends = part_file(path, kind), None, time.monotonic() + 2 * TIMEOUT_S + 60
-    part.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        part.unlink(missing_ok=True)
     r = subprocess.Popen(
         [sys.executable, "-m", "amadeus.timecode.reading", str(path), kind, str(bpm)],
         stdin=subprocess.DEVNULL,
@@ -532,7 +535,8 @@ def in_process(path: Path, kind: str, bpm: float = 0.0, tell=None) -> dict:
         if r.poll() is None:
             r.kill()
             r.wait()
-        part.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # (being read, on Windows: too old to play soon)
+            part.unlink(missing_ok=True)
     if found := kept(path, kind):
         return found
     said = out.decode("utf-8", errors="replace").strip().splitlines()

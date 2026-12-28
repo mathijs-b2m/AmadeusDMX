@@ -467,7 +467,7 @@ def listen(path: Path, client=None, again: bool = False, tell=None) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(f".{os.getpid()}.part")
     part.write_text(json.dumps(heard, indent=1), encoding="utf-8")
-    part.replace(out)
+    system.replace(part, out)
     return heard
 
 

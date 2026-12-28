@@ -15,7 +15,7 @@ import re
 import threading
 from pathlib import Path
 
-from amadeus import paths
+from amadeus import paths, system
 from amadeus.timecode import tape
 
 FILE = "timecode-songs.json"
@@ -40,7 +40,7 @@ def _write(songs: list[dict]):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps({"songs": songs}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(p)
+    system.replace(tmp, p)
 
 
 def _names(name: str) -> tuple[str, bool]:
