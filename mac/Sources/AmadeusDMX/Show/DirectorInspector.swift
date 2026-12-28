@@ -7,9 +7,9 @@ struct DirectorInspector: View {
     @State private var pinned: Int?
 
     var body: some View {
-        if let h = model.feed.hello, model.feed.state == .connected, !h.plan.isEmpty {
-            let i = min(h.plan.count - 1, pinned ?? model.feed.phrase)
-            let d = h.plan[i]
+        if let h = model.feed.hello, model.feed.state == .connected, !h.phrases.isEmpty {
+            let i = min(h.phrases.count - 1, pinned ?? model.feed.phrase)
+            let d = h.phrases[i]
             let hasLasers = h.fixtures.contains { $0.kind == .laser }
             let hasGroups = d.fields["grouping"] != nil && h.fixtures.filter { $0.kind == .head }.count > 4
             let hasSmoke = h.fixtures.contains { $0.kind == .smoke }
@@ -26,12 +26,12 @@ struct DirectorInspector: View {
                         Button { pinned = max(0, i - 1) } label: { Image(systemName: "chevron.left") }
                             .buttonStyle(.borderless).disabled(i == 0)
                         VStack(spacing: 2) {
-                            Text("Phrase \(i + 1) of \(h.plan.count)").font(.headline)
+                            Text("Phrase \(i + 1) of \(h.phrases.count)").font(.headline)
                             Text("\(timeString(d.start)) – \(timeString(d.end))").font(.caption).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
-                        Button { pinned = min(h.plan.count - 1, i + 1) } label: { Image(systemName: "chevron.right") }
-                            .buttonStyle(.borderless).disabled(i == h.plan.count - 1)
+                        Button { pinned = min(h.phrases.count - 1, i + 1) } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(.borderless).disabled(i == h.phrases.count - 1)
                     }
                     if pinned != nil {
                         Button("Follow the Show") { pinned = nil }.frame(maxWidth: .infinity)
@@ -41,7 +41,7 @@ struct DirectorInspector: View {
                     LabeledContent("Section") {
                         HStack(spacing: 6) {
                             Circle().fill(Color(simd: Sections.color(d.section))).frame(width: 9, height: 9)
-                            Text(d.section.capitalized)
+                            Text((d.source == "astra" ? d["role"] : d.section).capitalized)
                             if d.dropScore >= 0.6 { Image(systemName: "bolt.fill").foregroundStyle(.yellow) }
                             Confidence(d.confidence["section"])
                         }
@@ -50,7 +50,7 @@ struct DirectorInspector: View {
                     LabeledContent("Palette") {
                         HStack(spacing: 4) {
                             Text(d.palette.capitalized)
-                            ForEach(Array(Palettes.colors(d.palette).enumerated()), id: \.offset) { _, c in
+                            ForEach(Array(d.swatches.enumerated()), id: \.offset) { _, c in
                                 RoundedRectangle(cornerRadius: 3).fill(Color(simd: c)).frame(width: 12, height: 12)
                             }
                         }
@@ -63,6 +63,9 @@ struct DirectorInspector: View {
                     }
                     LabeledContent("Decided by", value: source(d.source))
                 }
+                if d.source == "astra" {
+                    WrittenPhrase(d: d)
+                } else {
                 SwiftUI.Section("Pars") {
                     Row("Between hits", d, "par_base")
                     Row("On a hit", d, "par_accent")
@@ -85,7 +88,8 @@ struct DirectorInspector: View {
                     }
                     if d.has("head_trigger", besides: "same") { Row("Pulses on", d, "head_trigger") }
                 }
-                if hasGroups {
+                }
+                if d.source == "astra" { EmptyView() } else if hasGroups {
                     SwiftUI.Section("Groups") {
                         Row("Together", d, "grouping")
                         if d["featured"] != "–" && !d["featured"].isEmpty { Row("Featured", d, "featured") }
@@ -97,7 +101,7 @@ struct DirectorInspector: View {
                         Row("Base glow", d, "base_glow")
                     }
                 }
-                if hasLasers {
+                if hasLasers, d.source != "astra" {
                     SwiftUI.Section("Lasers") {
                         Row("Look", d, "laser_look")
                         if d["laser_look"] != "off" {
@@ -106,7 +110,7 @@ struct DirectorInspector: View {
                         }
                     }
                 }
-                if d.has("sequence", besides: "") || hasUplighters || hasSmoke || d.has("special", besides: "off") {
+                if d.source != "astra", d.has("sequence", besides: "") || hasUplighters || hasSmoke || d.has("special", besides: "off") {
                     SwiftUI.Section("More") {
                         if d.has("sequence", besides: "") { Row("Sequencing", d, "sequence") }
                         if hasUplighters { Row("Wall cells", d, "wall_cells") }
@@ -114,7 +118,7 @@ struct DirectorInspector: View {
                         if d.has("special", besides: "off") { Row("Special", d, "special") }
                     }
                 }
-                if h.screen {
+                if h.screen, d.source != "astra" {
                     SwiftUI.Section("LED Wall") { Row("Shows", d, "screen") }
                 }
                 if let probs = bestProbabilities(d) {
@@ -136,7 +140,7 @@ struct DirectorInspector: View {
                 }
                 if !d.prompt.isEmpty {
                     SwiftUI.Section {
-                        DisclosureGroup("What the AI was told") {
+                        DisclosureGroup(d.source == "astra-director" ? "What Astra heard" : "What the AI was told") {
                             Text(d.prompt).font(.caption.monospaced()).textSelection(.enabled)
                         }
                     }
@@ -164,6 +168,7 @@ struct DirectorInspector: View {
         case "openai": "AI (Decisions API)"
         case "openai+hold": "AI, unsure: held the look"
         case "rules": "Rules"
+        case "astra", "astra-director": "GPT-6.3 Astra, by ear"
         default: s.hasPrefix("ollama") ? "Local AI" : s
         }
     }
@@ -171,6 +176,7 @@ struct DirectorInspector: View {
     private var rulesNote: String {
         let st = model.feed.decks.compactMap(\.status).first { $0.lights == "rules" }
         if st?.ai == "running", st?.writing == true { return "Quick plan for now: the AI has decided this track and its show is being written." }
+        if st?.astraListens == true { return "Quick plan for now: GPT-6.3 Astra listens to this track. Its show takes over when it is ready." }
         if st?.ai == "running" {
             return "Quick plan for now: the AI is still deciding this track (\(st?.aiDone ?? 0)/\(st?.aiTotal.map(String.init) ?? "…") phrases). It takes over when it is done."
         }
@@ -186,6 +192,20 @@ struct DirectorInspector: View {
             }
         }
         return nil
+    }
+}
+
+/// A phrase GPT-6.3 Astra cut itself: what it hears there, why it plays this, and what plays.
+private struct WrittenPhrase: View {
+    var d: Decision
+    var body: some View {
+        SwiftUI.Section("Heard") {
+            Text(d["heard"]).textSelection(.enabled)
+            if d.has("why", besides: "") { Text(d["why"]).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+        SwiftUI.Section("What Plays") {
+            ForEach(d.rows, id: \.0) { name, value in LabeledContent(name, value: value) }
+        }
     }
 }
 

@@ -136,7 +136,7 @@ def test_layers_only_on_channels_of_their_own():
 
 
 def test_the_arc_leaves_it_alone(tmp_path):
-    """No level, knob or stage has the tracks planned again; the lightshow keeps its own plan."""
+    """No level, knob or stage has the tracks planned again."""
     arc = ShowArc(
         {"fixtures": [], "elements": [], "stage": {}, "safety": {"master": 1.0}}, tmp_path / "arc.json", 1000.0
     )
@@ -145,8 +145,6 @@ def test_the_arc_leaves_it_alone(tmp_path):
     assert prefs.ambient(shape[5])
     arc.control({"type": "arc", "level": 5}, now=1002.0)
     assert arc.plan_shape() == shape
-    arc.control({"type": "arc", "lightshow": True}, now=1003.0)
-    assert len(arc.plan_shape()) == 5
 
 
 def test_the_plan_becomes_ambience():

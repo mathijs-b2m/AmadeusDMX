@@ -338,18 +338,21 @@ public sealed class AppModel : Observable
     public bool ShowZones { get => _showZones; set => Set(ref _showZones, value); }
     string? _playingFile;
     public string? PlayingFile { get => _playingFile; private set { if (Set(ref _playingFile, value)) ShowChanged(); } }
-    PlayProgram _playingAs;
-    /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
-    /// ahead of time; a live show switches it in the night card).
-    public PlayProgram PlayingAs { get => _playingAs; private set => Set(ref _playingAs, value); }
+    PlayProgram? _playingAs;
+    /// How the track that plays was asked to be played: null as remembered for the song, else switched to a timecode
+    /// show or off it, which is remembered for that song alone (a live show: the button on its deck).
+    public PlayProgram? PlayingAs { get => _playingAs; private set => Set(ref _playingAs, value); }
+    /// It plays as a timecode show, or its show is being written.
+    public bool PlaysTimecode => PlayingAs == PlayProgram.Timecode || (PlayingAs is null && (TimecodeLine is not null || Feed.Hello?.Program == "timecode"));
     string? _timecodeLine;
     /// The engine's last word on the timecode show of the track that plays: the step it is writing, or that it was
     /// written and saved, or played from the saved one (null: none yet).
     public string? TimecodeLine { get => _timecodeLine; private set { if (Set(ref _timecodeLine, value)) Changed(nameof(TimecodeNote)); } }
     /// …said for the now-playing card.
-    public string? TimecodeNote => PlayingAs != PlayProgram.Timecode || TimecodeLine is not { } line ? null
+    public string? TimecodeNote => !PlaysTimecode || TimecodeLine is not { } line ? null
         : System.Text.RegularExpressions.Regex.Match(line, @"\(\d/\d\): .*") is { Success: true } m
             ? L("Writing the timecode show for this set and rig {0}…", m.Value)
+        : line.Contains(".astra.timecode.json") ? L("Written by GPT-6.3 Astra for this set and rig, and saved")
         : line.Contains("written and saved") ? L("Written and saved for this set and rig: it plays from the saved show next time")
         : line.Contains("playing the saved show") ? L("Playing the saved show, written earlier for this set and rig")
         : null;
@@ -418,7 +421,7 @@ public sealed class AppModel : Observable
         if (d.String("play") is { } file)  // -play FILE [-playFrom SECONDS] [-timecode YES] (-lightshow YES: the timecode show, which replaced it)
         {
             var from = d.Double("playFrom");
-            var program = d.Bool("timecode") || d.Bool("lightshow") ? PlayProgram.Timecode : PlayProgram.Looks;
+            var program = d.Bool("timecode") || d.Bool("lightshow") ? PlayProgram.Timecode : (PlayProgram?)null;
             Later(() => Play(file, from, program));
         }
         Feed.Start();
@@ -672,19 +675,19 @@ public sealed class AppModel : Observable
     }
 
     /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `program`: as a timecode
-    /// show or not (null: as the track before). A timecode show is written first if there is none for this set
+    /// show or not, from now on for this song (null: as remembered for it). A timecode show is written first if there is none for this set
     /// and rig yet (the engine says "Visualiser" once it is).
     public void Play(string file, double from = 0, PlayProgram? program = null)
     {
         if (Workspace is not { } ws || SelectedSet.Length == 0) return;
         Section = Section.Show;  // starting a show: watch it
         PlayingFile = file;
-        if (program is { } p) PlayingAs = p;
+        PlayingAs = program;
         TimecodeLine = null;
         WatchFirewall(null);
         _runningWithDMX = SendArtNet;
         var args = new List<string> { "play", file, "--set", SelectedSet, "--rig", SelectedRig };
-        if (PlayingAs.Director() is { } director) args.AddRange(["--director", director]);
+        if (program is { } p) args.AddRange(["--timecode", p == PlayProgram.Timecode ? "on" : "off"]);
         if (SendArtNet) args.Add("--artnet");
         if (from > 0) args.AddRange(["--start", ((int)from).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         if (Defaults.Standard.Bool("muted")) args.Add("--mute");  // -muted YES (testing)
@@ -696,19 +699,18 @@ public sealed class AppModel : Observable
     /// The track that plays as a timecode show or the show of looks: it starts again where it was.
     public void SetPlayProgram(PlayProgram program)
     {
-        if (PlayingFile is null || !EngineRunning || program == PlayingAs) return;
-        PlayingAs = program;
-        JumpTo(Feed.Time);
+        if (PlayingFile is null || !EngineRunning || (program == PlayProgram.Timecode) == PlaysTimecode) return;
+        JumpTo(Feed.Time, program);
     }
 
     /// The track that plays, started again at `at` seconds (the timeline's click to jump). The old engine has to
     /// be gone first: it says so on this thread, so waiting for it here would leave Play to find it still running.
-    public async void JumpTo(double at)
+    public async void JumpTo(double at, PlayProgram? program = null)
     {
         if (PlayingFile is not { } file) return;
         Engine.Stop();
         for (var i = 0; i < 80 && Engine.IsRunning; i++) await Task.Delay(100);
-        Play(file, at);
+        Play(file, at, program);
     }
 
     /// Switch the mode. Turning the lights on or off needs a new engine: a running show asks first.
@@ -815,13 +817,3 @@ public enum SideTab { Night, Director }
 
 /// How a track on its own is played (Start › Play a Track…).
 public enum PlayProgram { Looks, Timecode }
-
-public static class PlayPrograms
-{
-    /// The engine's director for it (null: the set's own).
-    public static string? Director(this PlayProgram p) => p switch
-    {
-        PlayProgram.Timecode => "timecode",
-        _ => null,
-    };
-}

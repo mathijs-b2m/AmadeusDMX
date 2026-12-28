@@ -22,9 +22,9 @@ public sealed class DirectorInspector(AppModel model)
     {
         var feed = model.Feed;
         var h = feed.Hello;
-        var running = h is not null && feed.State == FeedState.Connected && h.Plan.Count > 0;
-        var i = running ? Director.Shown(_pinned, feed.Phrase, h!.Plan.Count) : -1;
-        var note = running && h!.Plan[i].Source == "rules" ? Director.RulesNote(feed.Decks) : "";
+        var running = h is not null && feed.State == FeedState.Connected && h.Phrases.Count > 0;
+        var i = running ? Director.Shown(_pinned, feed.Phrase, h!.Phrases.Count) : -1;
+        var note = running && h!.Phrases[i].Source == "rules" ? Director.RulesNote(feed.Decks) : "";
         var key = running ? $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(h)}|{i}|{_pinned is not null}|{note}" : "none";
         if (key == _shown && !force) return;
         _shown = key;
@@ -42,16 +42,16 @@ public sealed class DirectorInspector(AppModel model)
 
     FrameworkElement Content(Hello h, int i, string rulesNote)
     {
-        var d = h.Plan[i];
+        var d = h.Phrases[i];
         var hasLasers = h.Fixtures.Any(f => f.Kind == FixtureKind.Laser);
         var hasGroups = d.Fields.ContainsKey("grouping") && h.Fixtures.Count(f => f.Kind == FixtureKind.Head) > 4;
         var hasSmoke = h.Fixtures.Any(f => f.Kind == FixtureKind.Smoke);
         var hasWallCells = Director.ShowsWallCells(d, model.Feed.Arc);
 
         var back = UI.IconButton("chevron.left", "", () => Pin(Math.Max(0, i - 1))).Borderless().Disabled(i == 0);
-        var forward = UI.IconButton("chevron.right", "", () => Pin(Math.Min(h.Plan.Count - 1, i + 1))).Borderless().Disabled(i == h.Plan.Count - 1);
+        var forward = UI.IconButton("chevron.right", "", () => Pin(Math.Min(h.Phrases.Count - 1, i + 1))).Borderless().Disabled(i == h.Phrases.Count - 1);
         var title = UI.VStack(2,
-            UI.Text(L("Phrase {0} of {1}", i + 1, h.Plan.Count), Font.Headline).Center(),
+            UI.Text(L("Phrase {0} of {1}", i + 1, h.Phrases.Count), Font.Headline).Center(),
             UI.Text($"{TimeString(d.Start)} – {TimeString(d.End)}", Font.Caption).Secondary().Center());
         title.Alignment = 0.5;
         var sections = new List<UIElement?>
@@ -64,19 +64,22 @@ public sealed class DirectorInspector(AppModel model)
             ShowUI.FormSection(L("Moment"),
                 ShowUI.Labeled(L("Section"), UI.HStack(6,
                     new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = ShowUI.Section(d.Section) },
-                    UI.Text(Capitalized(d.Section)).Secondary(),
+                    UI.Text(Capitalized(d.Source == "astra" ? d["role"] : d.Section)).Secondary(),
                     d.DropScore >= Timeline.DropScore ? UI.Icon("bolt.fill").Foreground(Tint.Yellow) : null,
                     Confidence(d, "section"))),
                 ShowUI.Labeled(L("Intensity"), IntensityPips.Build(d.Intensity)),
                 ShowUI.Labeled(L("Palette"), UI.HStack(4, [
                     UI.Text(Capitalized(d.Palette)).Secondary(),
-                    .. Palettes.Colors(d.Palette).Select(c => (UIElement)new Border
+                    .. d.Swatches.Select(c => (UIElement)new Border
                     {
                         Width = 12, Height = 12, CornerRadius = new CornerRadius(3), Background = Tint.Brush(Tint.From(c)),
                     })])),
                 Director.Brightness(d) is { } brightness ? ShowUI.Labeled(L("Brightness"), IntensityPips.Build(brightness, labelHidden: true)) : null,
                 Director.Drop(d) is { } drop ? ShowUI.Labeled(L("Drop"), drop) : null,
                 ShowUI.Labeled(L("Decided by"), Director.Source(d.Source))),
+        };
+        if (d.Source == "astra") return UI.VStack(16, [.. sections, .. Written(d)]).Padding(16, 14);
+        sections.AddRange([
             ShowUI.FormSection(L("Pars"),
                 Row(L("Between hits"), d, "par_base"),
                 Row(L("On a hit"), d, "par_accent"),
@@ -93,7 +96,7 @@ public sealed class DirectorInspector(AppModel model)
                 d.Fields.ContainsKey("move_clock") ? Row(L("Clock"), d, "move_clock", Director.Clock) : null,
                 Director.Pace(d) is { } pace ? ShowUI.Labeled(L("Pace"), pace) : null,
                 Director.Has(d, "head_trigger", "same") ? Row(L("Pulses on"), d, "head_trigger") : null),
-        };
+        ]);
         if (hasGroups)
             sections.Add(ShowUI.FormSection(L("Groups"),
                 Row(L("Together"), d, "grouping"),
@@ -127,13 +130,22 @@ public sealed class DirectorInspector(AppModel model)
         if (d.Prompt.Length > 0)
             sections.Add(ShowUI.FormSection(null, new Expander
             {
-                Header = L("What the AI was told"),
+                Header = d.Source == "astra-director" ? L("What Astra heard") : L("What the AI was told"),
                 Content = UI.Text(d.Prompt, Font.MonoCaption).Wrap().Selectable(),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
             }));
         return UI.VStack(16, [.. sections]).Padding(16, 14);
     }
+
+    /// A phrase GPT-6.3 Astra cut itself: what it hears there, why it plays this, and what plays.
+    static UIElement[] Written(Decision d) =>
+    [
+        ShowUI.FormSection(L("Heard"),
+            UI.Text(d["heard"]).Wrap().Selectable(),
+            Director.Has(d, "why", "") ? UI.Text(d["why"], Font.Callout).Secondary().Wrap().Selectable() : null),
+        ShowUI.FormSection(L("What plays"), [.. d.Rows.Select(r => (UIElement)ShowUI.Labeled(Director.Line(r.Name), UI.Text(r.Value).Secondary()))]),
+    ];
 
     /// A decision's value, and how sure the director was of it.
     static Stack Row(string title, Decision d, string key, Func<string, string>? label = null) =>

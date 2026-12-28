@@ -160,11 +160,15 @@ public static class Night
             ? L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo ({0} BPM). The stages are detected from it.", Num.Round(b))
             : L("How hot the mix runs: the tracks' energy and the tempo against tonight's warm-up tempo. The stages are detected from it.");
 
-    /// The timecode show row's line (the wire still calls it the lightshow).
-    public static string LightshowStatus(bool on) =>
-        on ? L("Every track written as a timecode show and saved, until you switch it off") : L("Play the tracks as timecode shows");
+    /// The Timecode Songs line of the card, folded.
+    public static string TimecodeSongsSummary(IReadOnlyList<TimecodeSong> songs) => songs.Count switch
+    {
+        0 => L("None"),
+        1 => L("1 song"),
+        _ => L("{0} songs", songs.Count),
+    };
 
-    public static string LightshowHelp => L("Every track on the decks gets a show written for it on this rig, the way a desk programmer would: the washes fade with the music, the beams play the melody and the rhythm, the big hits land on the whole rig. Written in the background the first time a track is loaded (a minute or so; again once its instruments are separated) and saved; the show keeps playing meanwhile.");
+    public static string TimecodeSongLine(TimecodeSong song) => song.Saved ? L("Written for this set and rig") : L("Not written yet for this set and rig");
 
     /// The Intensity row's line: what the operator's level does.
     public static string LevelStatus(int level) => level switch
@@ -178,13 +182,13 @@ public static class Night
 
     public static string LevelHelp => L("How hard the show plays, whatever the knobs say: 2 is the show as designed, 1 a step gentler, 5 really intense (a lot of strobing, every look harder, the heads twice as fast, very fast waves now and then). Within the set's flash limit. Re-plans the tracks in a few seconds");
 
-    /// The named show plays: one is picked and the Lightshow isn't on (it waits for it).
-    public static bool NamedShowPlaying(ArcStatus arc) => arc.NamedShow is not null && arc.Lightshow != true;
+    /// The named show plays: one is picked and no timecode show plays (it waits for it).
+    public static bool NamedShowPlaying(ArcStatus arc) => arc.NamedShow is not null && arc.Timecode != true;
 
     /// The Named Show row's line.
     public static string NamedShowStatus(ArcStatus arc) =>
         arc.NamedShow is not { } show ? L("Each track in its genre's style")
-        : arc.Lightshow == true ? L("Waits while the timecode show plays") : L("Every track in {0}, until you pick None", show.Title);
+        : arc.Timecode == true ? L("Waits while the timecode show plays") : L("Every track in {0}, until you pick None", show.Title);
 
     /// The named shows' genres, in the engine's order (the menu's sections).
     public static IReadOnlyList<string> NamedShowGenres(IReadOnlyList<NamedShow> shows) => shows.Select(s => s.Genre).Distinct().ToList();
@@ -219,7 +223,7 @@ public static class Night
         _ => Formatting.Capitalized(step),
     };
 
-    public static string PrefStatus(ShowPref pref, bool lightshow, bool ambience) => lightshow ? L("Not in the Lightshow: it plays its own show")
+    public static string PrefStatus(ShowPref pref, bool timecode, bool ambience) => timecode ? L("Not in a timecode show: it plays its own")
         : ambience && pref.Name != "ambience" ? L("Rests while Ambience is on")
         : (pref.Name, pref.Value) switch
         {
@@ -274,6 +278,16 @@ public static class Night
     public static bool CanLengthen(ArcStatus arc) => arc.Length < MaxLength;
 }
 
+/// A song's timecode show, switched over the feed: `{"type": "timecode", …}` (docs/protocols.md).
+public static class TimecodeMessage
+{
+    /// The song on this deck, on or off (only while it is still on it).
+    public static Dictionary<string, object> Deck(DeckInfo deck, bool on) =>
+        new() { ["type"] = "timecode", ["deck"] = deck.Deck, ["track"] = deck.Track, ["on"] = on };
+    /// A song of the list, off.
+    public static Dictionary<string, object> Off(TimecodeSong song) => new() { ["type"] = "timecode", ["song"] = song.Id };
+}
+
 /// The messages the Night card sends the engine over the feed: `{"type": "arc", …}` (docs/protocols.md).
 public static class ArcMessage
 {
@@ -290,8 +304,6 @@ public static class ArcMessage
     public static Dictionary<string, object> Start() => Make("start", true);
     /// End the night: the arc stands by again (an older engine: a new night).
     public static Dictionary<string, object> Reset() => Make("reset", true);
-    /// The Lightshow on or off: every track played as a show piece.
-    public static Dictionary<string, object> Lightshow(bool on) => Make("lightshow", on);
     public static Dictionary<string, object> UncleJoe(bool on) => Make("uncle_joe", on);
     /// The DJ's named show by its key ("": none, each track in its genre's style).
     public static Dictionary<string, object> Named(string key) => Make("named", key);
@@ -363,10 +375,10 @@ public static class Timeline
         return pts;
     }
 
-    public static IEnumerable<Decision> Drops(Hello h) => h.Plan.Where(d => d.DropScore >= DropScore);
+    public static IEnumerable<Decision> Drops(Hello h) => h.Phrases.Where(d => d.DropScore >= DropScore);
 
     /// What the header says for the phrase under the pointer.
-    public static string Describe(Decision d) =>
+    public static string Describe(Decision d) => d.Source == "astra" ? $"{Formatting.TimeString(d.Start)} · {d["role"]} · {d["heard"]}" :
         L("{0} · {1}{2} · pars {3} + {4} · heads {5} / {6} · {7}", Formatting.TimeString(d.Start), d.Section, d.DropScore >= DropScore ? " ⚡" : "",
           d["par_base"], d["par_accent"], d["movement"], d["aim"], d.Palette);
 }
@@ -375,7 +387,7 @@ public static class Timeline
 
 public static class NowPlaying
 {
-    public static Decision? At(Hello h, int i) => i >= 0 && i < h.Plan.Count ? h.Plan[i] : null;
+    public static Decision? At(Hello h, int i) => i >= 0 && i < h.Phrases.Count ? h.Phrases[i] : null;
 
     public static bool IsDrop(Decision next) => next.DropScore >= Timeline.DropScore || next.Section == "drop";
 
@@ -408,7 +420,7 @@ public static class Decks
     public static string LinkLine(LinkStatus link) =>
         link.Up ? L("±{0:F0} ms · {1} lost", link.JitterMs, link.Lost) : L("link down");
 
-    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
+    public static string Lights(string l) => l switch { "openai" => L("AI plan"), "astra" => L("Astra's plan"), "rules" => L("quick plan"), "tempo" => L("tempo groove"), "timecode" => L("timecode show"), "cinematic" => L("cinematic show"), _ => l };
 
     /// A preparation step, shown as its icon in its state's colour, with the time or count beside it while it
     /// works; the hover says which step and how it stands.
@@ -439,13 +451,14 @@ public static class Decks
         if (s.Stream is { } stream) steps.Add(new(L("{0} copy", Formatting.Capitalized(stream)), "arrow.down.circle", s.Copy == "waiting" ? "running" : s.Copy));
         steps.Add(new(L("Analysis"), "waveform", s.Analysis));
         steps.Add(new(L("Instruments"), Step.InstrumentsIcon, s.Stems, s.Stems == "running" && s.Elapsed is { } e ? Formatting.TimeString(e) : null));
-        if (s.Timecode == "running" || (s.Timecode is not null && s.Lights == "timecode"))  // writing it, or where it came from
-            steps.Add(new(L("Timecode"), "metronome", s.Timecode, s.Timecode == "running" ? $"{s.TimecodeStep ?? 0}/{s.TimecodeSteps ?? 4}" : null,
-                s.Timecode == "running" ? null : s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
+        if (s.Timecode == "running") return steps;  // (the song's Timecode switch says how far it is)
+        if (s.Timecode is not null && s.Lights == "timecode")  // where it came from
+            steps.Add(new(L("Timecode"), "metronome", s.Timecode, null,
+                s.TimecodeFrom == "saved" ? L("from saved") : s.Timecode == "done" ? L("saved") : null));
         else
         {
             var deciding = s.Ai == "running" && s.Writing != true;  // (writing the show: the AI has decided every phrase)
-            steps.Add(new(L("AI"), "sparkles", s.Ai == "running" && !deciding ? "done" : s.Ai, deciding ? $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null));
+            steps.Add(new(L("AI"), "sparkles", s.Ai == "running" && !deciding ? "done" : s.Ai, !deciding ? null : s.AstraListens ? L("Astra listening") : $"{s.AiDone ?? 0}/{s.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…"}"));
             if (s.Writing == true) steps.Add(new(L("Show"), "pencil", "running", L("Writing the show")));
         }
         return steps;
@@ -455,12 +468,44 @@ public static class Decks
     public static IReadOnlyList<Step> Shown(TrackStatus s)
     {
         var all = Steps(s);
-        return GenreArt.Ready(all.Select(x => x.State)) ? [new(L("Ready"), "checkmark", "done"), .. all.Where(x => x.NeedsPack)] : all;
+        List<Step> shown = s.Timecode != "running" && GenreArt.Ready(all.Select(x => x.State)) ? [new(L("Ready"), "checkmark", "done"), .. all.Where(x => x.NeedsPack)] : [.. all];
+        if (WrittenBy(s) is { } by) shown.Add(by);
+        return shown;
     }
+
+    /// Whose timecode show plays, while GPT-6.3 Astra may write them (Settings › Director, an experiment).
+    static Step? WrittenBy(TrackStatus s) => s.Lights != "timecode" ? null : s.TimecodeBy switch
+    {
+        "astra" => new(L("Timecode"), "metronome", "done", L("by Astra")),
+        "listening" => new(L("Timecode"), "metronome", "running", L("Astra listening")),
+        "amadeus" => new(L("Timecode"), "metronome", "done", L("by Amadeus")),
+        _ => null,
+    };
+
+    /// Beside the deck's Timecode switch: how far the song's show is (null: off, nothing to say). The song's usual show
+    /// plays until it is ready.
+    public static string? TimecodeStatus(DeckInfo d) => d.TimecodeState switch
+    {
+        TimecodeState.Waiting => L("Getting ready"),
+        TimecodeState.Writing => L("Writing {0}/{1}", d.Status?.TimecodeStep ?? 0, d.Status?.TimecodeSteps ?? 4),
+        TimecodeState.AstraComing => L("Astra's version is coming"),
+        TimecodeState.Ready => L("Ready"),
+        TimecodeState.Failed => L("Failed"),
+        _ => null,
+    };
+
+    public static string TimecodeHint(DeckInfo d) => d.Timecode is null ? L("Timecode: possible once this song's file is here") : d.TimecodeState switch
+    {
+        TimecodeState.Waiting or TimecodeState.Writing => L("This song's timecode show is being made. Its usual show plays until it is ready."),
+        TimecodeState.AstraComing => L("Amadeus' own timecode show for this song plays now. GPT-6.3 Astra is writing its version, which takes over as soon as its first part is there."),
+        TimecodeState.Ready => L("This song plays as a timecode show, also the next time."),
+        TimecodeState.Failed => L("This song's timecode show could not be written: its usual show plays."),
+        _ => L("Off: this song plays its usual show. Switched on, it gets a timecode show, written for it on this rig, every hit and swell in time. Remembered for this song; every other song plays as usual."),
+    };
 
     /// What the card shows, without the volumes and the link's numbers (which move all the time): the card is rebuilt only when this changes.
     public static string Shape(IReadOnlyList<DeckInfo> decks, LinkStatus? link) =>
-        string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.GenreSource}:{d.Style}:{d.Status}"))
+        string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.GenreSource}:{d.Style}:{d.Timecode}:{d.Status}"))
         + (link is null ? "" : $"#{link.Name}:{link.Up}:{string.Join(",", link.Fetching)}");
 }
 
@@ -473,7 +518,17 @@ public static class Director
         "openai" => L("AI (Decisions API)"),
         "openai+hold" => L("AI, unsure: held the look"),
         "rules" => L("Rules"),
+        "astra" or "astra-director" => L("GPT-6.3 Astra, by ear"),
         _ => s.StartsWith("ollama", StringComparison.Ordinal) ? L("Local AI") : s,
+    };
+
+    /// What a line of a phrase Astra wrote is about (timecode/reading.py names them).
+    public static string Line(string name) => name switch
+    {
+        "Washes" => L("Washes"), "Heads" => L("Heads"), "Strobes" => L("Strobes"), "Movement" => L("Movement"),
+        "Single cues" => L("Single cues"), "Riff" => L("Riff"), "Leads" => L("Leads"), "Light" => L("Light"),
+        "Place" => L("Place"), "Beam" => L("Beam"), "Part" => L("Part"),
+        _ => name,
     };
 
     /// Under a rules plan: why there are no probabilities (yet).
@@ -481,6 +536,7 @@ public static class Director
     {
         var st = decks.Select(d => d.Status).FirstOrDefault(s => s?.Lights == "rules");
         if (st?.Ai == "running" && st.Writing == true) return L("Quick plan for now: the AI has decided this track and its show is being written.");
+        if (st?.AstraListens == true) return L("Quick plan for now: GPT-6.3 Astra listens to this track. Its show takes over when it is ready.");
         if (st?.Ai == "running")
             return L("Quick plan for now: the AI is still deciding this track ({0}/{1} phrases). It takes over when it is done.", st.AiDone ?? 0, st.AiTotal?.ToString(CultureInfo.InvariantCulture) ?? "…");
         if (st?.Stems == "running") return L("Quick plan for now: the instruments are separated first, then the AI decides.");

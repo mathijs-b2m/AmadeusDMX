@@ -240,6 +240,23 @@ public struct Decision: Decodable, Sendable, Identifiable {
     }
 
     public subscript(_ key: String) -> String { fields[key]?.text ?? "–" }
+
+    /// The colours it plays: its own (a phrase Astra wrote), else its palette's.
+    public var swatches: [SIMD3<Float>] {
+        let own = (fields["colours"]?.array ?? []).compactMap { c -> SIMD3<Float>? in
+            let v = (c.array ?? []).compactMap(\.number).map(Float.init)
+            return v.count == 3 ? SIMD3(v[0], v[1], v[2]) : nil
+        }
+        return own.isEmpty ? Palettes.colors(palette) : own
+    }
+
+    /// What plays in a phrase Astra wrote, line by line, in its own words.
+    public var rows: [(String, String)] {
+        (fields["rows"]?.array ?? []).compactMap { r in
+            guard let r = r.array, r.count == 2, let a = r[0].string, let b = r[1].string else { return nil }
+            return (a, b)
+        }
+    }
 }
 
 public struct Hello: Decodable, Sendable {
@@ -250,6 +267,8 @@ public struct Hello: Decodable, Sendable {
     public var fixtures: [FixtureInfo]
     public var stage: Stage
     public var plan: [Decision]
+    /// The phrases GPT-6.3 Astra cut itself, when it wrote the timecode show that plays (empty: ours are shown).
+    public var written: [Decision]
     public var maxFlashHz: Double
     public var energy: [Double]
     public var screen: Bool
@@ -270,7 +289,7 @@ public struct Hello: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case track, duration, bpm, director, fixtures, stage, plan, maxFlashHz = "max_flash_hz", energy, screen, screenPx = "screen_px", countdown, trusses, zones
-        case genre, genreSource = "genre_source", program, style, gobos
+        case genre, genreSource = "genre_source", program, style, gobos, written
     }
 
     public init(from decoder: Decoder) throws {
@@ -282,6 +301,7 @@ public struct Hello: Decodable, Sendable {
         fixtures = try c.decodeIfPresent([FixtureInfo].self, forKey: .fixtures) ?? []
         stage = try c.decodeIfPresent(Stage.self, forKey: .stage) ?? Stage()
         plan = try c.decodeIfPresent([Decision].self, forKey: .plan) ?? []
+        written = (try? c.decodeIfPresent([Decision].self, forKey: .written)) ?? []
         maxFlashHz = try c.decodeIfPresent(Double.self, forKey: .maxFlashHz) ?? 4
         energy = try c.decodeIfPresent([Double].self, forKey: .energy) ?? []
         screen = try c.decodeIfPresent(Bool.self, forKey: .screen) ?? false
@@ -306,9 +326,15 @@ public struct Hello: Decodable, Sendable {
         return (t as NSString).deletingPathExtension
     }
 
+    /// The phrases the app lists: of the show that plays, else of the plan. (The LED wall keeps to the plan.)
+    public var phrases: [Decision] { written.isEmpty ? plan : written }
+
     public func phraseIndex(at t: Double) -> Int? {
-        plan.lastIndex { $0.start <= t }
+        phrases.lastIndex { $0.start <= t }
     }
+
+    /// The listed phrase that plays: `i` is the plan's own.
+    public func listed(_ i: Int, at t: Double) -> Int { written.isEmpty ? i : phraseIndex(at: t) ?? 0 }
 }
 
 /// What is ready for a track in live mode: analysis, separated instruments, AI plan.
@@ -318,23 +344,30 @@ public struct TrackStatus: Decodable, Sendable, Equatable {
     public var ai: String?
     public var aiDone: Int?
     public var aiTotal: Int?
+    public var aiModel: String?  // the model asked for its plan ("astra": GPT-6.3 Astra listens to the track)
     public var lights: String?
     public var elapsed: Int?
     public var writing: Bool?  // its show is being written for this rig (the plan is there)
     public var stream: String?  // a streamed track ("spotify"): its local copy is fetched first
     public var copy: String?
-    /// The timecode show (the night card's switch): "running" while it is written, "done", "failed"; the step it
+    /// The song's timecode show: "waiting" for its turn, "running" while it is written, "done", "failed"; the step it
     /// is at (of `timecodeSteps`) and what that is; `timecodeFrom` "written" (now, and saved) or "saved" (stored).
     public var timecode: String?
     public var timecodeStep: Int?
     public var timecodeSteps: Int?
     public var timecodeText: String?
     public var timecodeFrom: String?
+    /// Who wrote it, while GPT-6.3 Astra may (an experiment): "astra", "amadeus", or "listening" (Amadeus' own plays while
+    /// Astra listens); empty when the experiment is off.
+    public var timecodeBy: String?
+
+    /// GPT-6.3 Astra listens to the track, to direct it; the show that plays meanwhile is another's.
+    public var astraListens: Bool { ai == "running" && aiModel == "astra" }
 
     enum CodingKeys: String, CodingKey {
-        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", lights, elapsed, writing, stream, copy, timecode
+        case analysis, stems, ai, aiDone = "ai_done", aiTotal = "ai_total", aiModel = "ai_model", lights, elapsed, writing, stream, copy, timecode
         case timecodeStep = "timecode_step", timecodeSteps = "timecode_steps", timecodeText = "timecode_text"
-        case timecodeFrom = "timecode_from"
+        case timecodeFrom = "timecode_from", timecodeBy = "timecode_by"
     }
 }
 
@@ -349,9 +382,28 @@ public struct DeckInfo: Decodable, Sendable, Identifiable, Equatable {
     /// "unknown": nothing but its tempo to go by (genre is empty then).
     public var genreSource: String?
     public var style: String?
+    /// This song plays as a timecode show, a setting of the song (nil: no file to write one from yet).
+    public var timecode: Bool?
     public var id: Int { deck }
 
-    enum CodingKeys: String, CodingKey { case deck, track, vol, play, ready, status, genre, genreSource = "genre_source", style }
+    /// How the song's timecode show stands, for its button.
+    public enum TimecodeState: Equatable, Sendable { case off, waiting, writing(step: Int, of: Int), ready, failed
+        /// Amadeus' own plays, GPT-6.3 Astra's is on its way (an experiment).
+        case astraComing
+    }
+    public var timecodeState: TimecodeState {
+        guard timecode == true else { return .off }
+        switch status?.timecode {
+        case "failed": return .failed
+        case "running": return .writing(step: status?.timecodeStep ?? 0, of: status?.timecodeSteps ?? 4)
+        case "done": return status?.timecodeBy == "listening" ? .astraComing : .ready
+        default: return .waiting
+        }
+    }
+    /// Switches the song on this deck on or off (`track`: only while it is still on it).
+    public func timecodeMessage(_ on: Bool) -> [String: Any] { ["type": "timecode", "deck": deck, "track": track, "on": on] }
+
+    enum CodingKeys: String, CodingKey { case deck, track, vol, play, ready, status, genre, genreSource = "genre_source", style, timecode }
 }
 
 /// A gobo picture from the fixture libraries (amadeus/library/gobos.py): how much light it lets through.
@@ -436,8 +488,8 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
     public var hazers: Int?
     /// The operator's haze push (nil: the show hazes by itself).
     public var haze: HazePush?
-    /// The operator's Lightshow: every track played as a show piece (nil: an engine without it).
-    public var lightshow: Bool?
+    /// The song that leads the mix plays as a timecode show.
+    public var timecode: Bool?
     /// The DJ's named show: a fixed style for the set ("": none; nil: an engine without named shows).
     public var named: String?
     /// The named shows the engine offers, per genre.
@@ -457,7 +509,7 @@ public struct ArcStatus: Decodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case on, length, elapsed, running, stage, stages, event, events, locked, picked, closed, heat, trend, bpm, baseBpm = "base_bpm"
-        case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, lightshow
+        case values, manual, groups, playing, movementLevel = "movement_level", hold, hazers, haze, timecode
         case named, namedShows = "named_shows", level, levels, uncleJoe = "uncle_joe", uplighters, prefs, replan
     }
 
@@ -643,6 +695,8 @@ public enum FeedMessage: Sendable {
     case frame(Frame)
     /// Perform Only: the lights in short, per half of the rig [level, r, g, b] (amadeus/show/feed.py Feed.glow).
     case glow([[Float]])
+    /// The songs that play as a timecode show (amadeus/timecode/songs.py).
+    case timecodeSongs([TimecodeSong])
 
     public static func decode(_ data: Data) -> FeedMessage? {
         struct Kind: Decodable { var type: String }
@@ -653,7 +707,17 @@ public enum FeedMessage: Sendable {
         case "glow":
             struct Glow: Decodable { var fx: [[Float]] }
             return (try? JSONDecoder().decode(Glow.self, from: data)).map { FeedMessage.glow($0.fx) }
+        case "timecode_songs":
+            struct Songs: Decodable { var songs: [TimecodeSong] }
+            return (try? JSONDecoder().decode(Songs.self, from: data)).map { FeedMessage.timecodeSongs($0.songs) }
         default: return nil
         }
     }
+}
+
+/// A song that plays as a timecode show; `saved`: its show is written for this set on this rig.
+public struct TimecodeSong: Decodable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var title: String
+    public var saved: Bool
 }

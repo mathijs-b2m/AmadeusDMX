@@ -19,6 +19,7 @@ struct DecksCard: View {
                     .transition(.opacity)
             }
             VStack(alignment: .leading, spacing: 10) {
+                if let active, picture != nil { TimecodeSwitch(deck: active) }
                 if let link = model.feed.link {  // VirtualDJ on a DJ laptop: how the link is doing
                     HStack(spacing: 6) {
                         Image(systemName: "laptopcomputer").foregroundStyle(link.up ? Color.green : Color.orange)
@@ -203,6 +204,63 @@ struct DeckRow: View {
             }
             ProgressView(value: min(1, deck.vol)).progressViewStyle(.linear).tint(deck.play ? .green : .gray)
             if let s = deck.status { DeckSteps(status: s) }
+            TimecodeSwitch(deck: deck)
+        }
+    }
+}
+
+/// This song as a timecode show, on its own deck: a setting of the song, remembered (amadeus/timecode/songs.py). Off
+/// for every other one. A switch with its label right beside it, one control (not a pill: those only tell something);
+/// at the far side how far the show is: the song's usual show plays until it is ready.
+struct TimecodeSwitch: View {
+    @Environment(AppModel.self) private var model
+    var deck: DeckInfo
+
+    var body: some View {
+        let state = deck.timecodeState
+        HStack(spacing: 6) {
+            Toggle("Timecode for \(deck.track)", isOn: Binding(get: { deck.timecode == true }, set: { set($0) }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+            Text("Timecode Show").font(.callout)
+                .foregroundStyle(deck.timecode == nil ? .secondary : .primary)
+                .contentShape(.rect)
+                .onTapGesture { if deck.timecode != nil { set(deck.timecode != true) } }  // (one control: its label clicks too)
+                .accessibilityHidden(true)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            if let status = Self.status(state) {
+                Text(status).monospacedDigit().foregroundStyle(state == .failed ? Color.red : Color.secondary)
+            }
+            if state == .failed {
+                Button("Try Again") { model.feed.send(deck.timecodeMessage(true)) }.controlSize(.mini)
+            }
+        }
+        .disabled(deck.timecode == nil)
+        .font(.caption).lineLimit(1)
+        .help(deck.timecode == nil ? "Timecode: possible once this song's file is here" : Self.hint(state))
+    }
+
+    private func set(_ on: Bool) { model.feed.send(deck.timecodeMessage(on)) }
+
+    /// How far its show is (nil: off, nothing to say).
+    static func status(_ s: DeckInfo.TimecodeState) -> String? {
+        switch s {
+        case .off: nil
+        case .waiting: "Getting ready"
+        case .writing(let k, let n): "Writing \(k)/\(n)"
+        case .astraComing: "Astra's version is coming"
+        case .ready: "Ready"
+        case .failed: "Failed"
+        }
+    }
+
+    static func hint(_ s: DeckInfo.TimecodeState) -> String {
+        switch s {
+        case .off: "Off: this song plays its usual show. Switched on, it gets a timecode show, written for it on this rig, every hit and swell in time. Remembered for this song; every other song plays as usual."
+        case .waiting, .writing: "This song's timecode show is being made. Its usual show plays until it is ready."
+        case .astraComing: "Amadeus' own timecode show for this song plays now. GPT-6.3 Astra is writing its version, which takes over as soon as its first part is there."
+        case .ready: "This song plays as a timecode show, also the next time."
+        case .failed: "This song's timecode show could not be written: its usual show plays."
         }
     }
 }
@@ -234,6 +292,7 @@ struct DeckSteps: View {
                 StepChip(title: "Ready", icon: "checkmark", state: "done",
                          hint: "Ready: \(s.stream.map { "\($0.capitalized) copy, " } ?? "")analysis\(s.stems == "n/a" ? "" : ", instruments") and \(s.lights == "timecode" ? "timecode show" : DeckRow.lights(s.lights ?? "AI plan")) done")
                 if s.stems == "n/a" { InstrumentsChip() }
+                if s.lights == "timecode" { WrittenBy(status: s) }
             } else {
                 if let stream = s.stream {
                     StepChip(title: "\(stream.capitalized) copy", icon: "arrow.down.circle",
@@ -246,17 +305,18 @@ struct DeckSteps: View {
                     StepChip(title: "Instruments", icon: "slider.vertical.3", state: s.stems,
                              extra: s.stems == "running" ? s.elapsed.map { timeString(Double($0)) } : nil)
                 }
-                if s.timecode == "running" || (s.timecode != nil && s.lights == "timecode") {
+                if s.timecode == "running" {
+                    EmptyView()  // (the song's Timecode switch says how far it is)
+                } else if s.timecode != nil && s.lights == "timecode" {
                     StepChip(title: "Timecode", icon: "metronome", state: s.timecode,
-                             extra: s.timecode == "running" ? "\(s.timecodeStep ?? 0)/\(s.timecodeSteps ?? 4)" : nil,
-                             hint: s.timecode == "running"
-                                 ? "Timecode: writing this track's show for this rig, \(s.timecodeText ?? "…") (the show keeps playing meanwhile)"
-                                 : s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
+                             hint: s.timecodeFrom == "saved" ? "Timecode: played from the show saved earlier for this track on this rig"
                                  : "Timecode: written for this track on this rig and saved, played from it the next time")
+                    if s.lights == "timecode" { WrittenBy(status: s) }
                 } else {
                     let deciding = s.ai == "running" && s.writing != true  // (writing the show: the AI has decided every phrase)
                     StepChip(title: "AI", icon: "sparkles", state: s.ai == "running" && !deciding ? "done" : s.ai,
-                             extra: deciding ? "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")" : nil)
+                             extra: !deciding ? nil : s.astraListens ? "Astra listening" : "\(s.aiDone ?? 0)/\(s.aiTotal.map(String.init) ?? "…")",
+                             hint: deciding && s.astraListens ? "GPT-6.3 Astra listens to the song to direct it; its show takes over when it is ready" : nil)
                     if s.writing == true {
                         StepChip(title: "Show", icon: "pencil", state: "running", extra: "Writing the show")
                     }
@@ -264,8 +324,27 @@ struct DeckSteps: View {
             }
             if label {
                 Spacer()
-                if let l = s.lights { Text(DeckRow.lights(l)).font(.caption2).foregroundStyle(.secondary) }
+                if let l = s.lights, l != "timecode" {  // (the Timecode switch says that)
+                    Text(DeckRow.lights(l)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
+        }
+    }
+}
+
+/// Whose timecode show plays, while GPT-6.3 Astra may write them (Settings › Director, an experiment).
+private struct WrittenBy: View {
+    var status: TrackStatus
+
+    var body: some View {
+        switch status.timecodeBy {
+        case "astra": StepChip(title: "Timecode", icon: "metronome", state: "done", extra: "Astra",
+                               hint: "This timecode show was written by GPT-6.3 Astra")
+        case "listening": StepChip(title: "Timecode", icon: "ear", state: "running", extra: "Astra listening",
+                                   hint: "Amadeus' own timecode show plays while GPT-6.3 Astra listens to the song; its show takes over when it is ready")
+        case "amadeus": StepChip(title: "Timecode", icon: "metronome", state: "done", extra: "Amadeus",
+                                 hint: "This timecode show was written by Amadeus itself")
+        default: EmptyView()
         }
     }
 }
@@ -322,7 +401,7 @@ extension DeckRow {
     }
 
     static func lights(_ l: String) -> String {
-        l == "openai" ? "AI plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l
+        l == "openai" ? "AI plan" : l == "astra" ? "Astra's plan" : l == "rules" ? "quick plan" : l == "tempo" ? "tempo groove" : l == "timecode" ? "timecode show" : l == "cinematic" ? "cinematic show" : l
     }
 }
 
@@ -338,7 +417,7 @@ struct StepChip: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: icon)   // static: a spinning icon redraws the window every frame
-            if let extra { Text(extra).monospacedDigit() }
+            if let extra { Text(extra).monospacedDigit().lineLimit(1).fixedSize() }
         }
         .font(.caption2.weight(.semibold))
         .frame(minWidth: 16)

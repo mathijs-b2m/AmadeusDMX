@@ -45,7 +45,7 @@ struct StatusPill: View {
                 .frame(width: 8, height: 8)
                 .shadow(color: dot(state), radius: state.isActive ? 4 : 0)
             if let h = model.feed.hello, state.isActive {
-                let d = h.plan.indices.contains(model.feed.phrase) ? h.plan[model.feed.phrase] : nil
+                let d = h.phrases.indices.contains(model.feed.phrase) ? h.phrases[model.feed.phrase] : nil
                 // short on room (a narrow window, a full toolbar): the title gives way, the section and time stay
                 Text(h.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 260).layoutPriority(-1)
                 if let d {

@@ -50,6 +50,10 @@ public sealed class LiveFeed : Observable, IDisposable
     /// A timecode show playing live: the expressive pads and the song's feel dial, else null.
     public PadStatus? Pads { get => _pads; private set => Set(ref _pads, value); }
 
+    IReadOnlyList<TimecodeSong>? _timecodeSongs;
+    /// The songs that play as a timecode show (null: an engine without them, or none connected).
+    public IReadOnlyList<TimecodeSong>? TimecodeSongs { get => _timecodeSongs; private set => Set(ref _timecodeSongs, value); }
+
     /// The newest frame (any thread may read it; the receiver writes it).
     readonly Lock _box = new();
     Frame? _latest;
@@ -171,12 +175,15 @@ public sealed class LiveFeed : Observable, IDisposable
                 if (!connected)
                 {
                     connected = true;
-                    _ui.Post(() => { if (_loop == loop) State = FeedState.Connected; });
+                    _ui.Post(() => { if (_loop == loop) { State = FeedState.Connected; TimecodeSongs = null; } });
                 }
                 switch (FeedMessage.Decode(message.GetBuffer().AsSpan(0, (int)message.Length)))
                 {
                     case HelloMessage { Hello: var h }:
                         _ui.Post(() => { if (_loop == loop) Hello = h; });
+                        break;
+                    case TimecodeSongsMessage { Songs: var s }:
+                        _ui.Post(() => { if (_loop == loop) TimecodeSongs = s; });
                         break;
                     case GlowMessage { Fx: var g }:
                         lock (_box) { _glow = g; _glowArrival = DateTime.UtcNow; }
@@ -230,7 +237,7 @@ public sealed class LiveFeed : Observable, IDisposable
         if (f.Arc != Arc) Arc = f.Arc;
         if (f.Pads != Pads) Pads = f.Pads;
         Time = f.T;
-        Phrase = f.Phrase;
+        Phrase = Hello?.Listed(f.Phrase, f.T) ?? f.Phrase;
         if (f.Decks is { } d && !d.SequenceEqual(Decks)) Decks = d;
         var g = f.LaserGuard ?? new Dictionary<string, string>();
         if (g.Count != LaserGuard.Count || g.Any(p => !LaserGuard.TryGetValue(p.Key, out var v) || v != p.Value)) LaserGuard = g;

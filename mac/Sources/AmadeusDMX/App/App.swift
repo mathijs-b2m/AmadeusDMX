@@ -191,12 +191,12 @@ struct AppCommands: Commands {
 /// Open panel for "Play a Track…" (and "… as Timecode Show").
 @MainActor
 enum PlayPanel {
-    static func choose(_ model: AppModel, as program: PlayProgram = .looks) {
+    static func choose(_ model: AppModel, as program: PlayProgram? = nil) {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio]
         p.message = switch program {
-        case .timecode: "Choose a track to play as a timecode show (written for this set and rig the first time: a minute or so)"
-        case .looks: "Choose a track to play with the lights"
+        case .timecode: "Choose a track to play as a timecode show, from now on (written for this set and rig the first time: a minute or so)"
+        default: "Choose a track to play with the lights"
         }
         p.prompt = "Play"
         model.takeEdited()   // the set and rig being edited, as the message says

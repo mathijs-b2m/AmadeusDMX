@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from amadeus import aikey, paths
+from amadeus.audio import astra
 from amadeus.dmx.outputs import drives_real_lights, open_output
 from amadeus.engine import State
 from amadeus.engine.ambience import NAME as AMBIENCE
@@ -210,6 +211,13 @@ def handover_s(old: tuple | None, new: tuple) -> float:
     return AMBIENCE_HANDOVER_S if slow else HANDOVER_S
 
 
+def deck_track(deck) -> str:
+    """The track on a deck as the apps show it."""
+    if deck.file and not deck.stream and not (deck.artist and feedlib.COPY_ID.search(deck.file)):
+        return feedlib.shown(Path(deck.file).stem)
+    return f"{deck.artist} – {deck.title}".strip(" –")
+
+
 def replan_status(shows: TrackShows, waiting: dict, deck: int | None, t: float) -> dict:
     """For the night card: tracks being planned again ("planning"), or the playing track's new plan waiting for the
     next phrase ("waiting", `in` seconds of the track; None: in the last phrase)."""
@@ -258,7 +266,7 @@ async def run(
         rig,
         shows.real_output,
         lambda: shows.named or shows.set_genre.current or "",
-        lambda: not arc.lightshow and prefs.ambient(arc.prefs),
+        lambda: prefs.ambient(arc.prefs),
         helpers,
     )
     handover: dict[int, tuple] = {}  # per deck: (when its new show took over, the show it fades out of, a stand-in?)
@@ -283,14 +291,23 @@ async def run(
             arc.control(m)
         elif m.get("type") in ("pad", "feel"):
             pad_taps.message(m)
+        elif m.get("type") == "timecode":  # a song as a timecode show or not: the one on a deck, or one off the list
+            if "song" in m:
+                threading.Thread(target=shows.drop_song, args=(str(m["song"]),), daemon=True).start()
+                return
+            deck = listener.decks.get(m.get("deck"))
+            if deck is not None and deck.file and deck_track(deck) == m.get("track"):  # (another one loaded meanwhile)
+                shows.set_timecode(deck.file, bool(m.get("on")))
 
     feed.on_message = on_message
     locks: dict[int, PhaseLock] = {}  # per deck: its position locked to Ableton Link's beat, when it sends one
     aligned: dict[str, float] = {}  # per streamed track's copy: how much later in it the music comes (s)
+    listening = astra.Listener()  # GPT-6.3 Astra beside our analysis, when switched on: only shown
     showing = None  # (deck, file, director, plan) the visualiser's hello describes
     phrase_of: dict[int, tuple] = {}  # per deck: (file, phrase) last logged
     dj_hint = getattr(listener, "hint", lambda: None)  # why it still waits, for the apps (sources/base.py)
 
+    threading.Thread(target=shows.list_songs, daemon=True).start()
     httpd = serve_http(http_port, show)
     if remote:
         print(f"Live mode: VirtualDJ on {listener.name}, via Amadeus Link.")
@@ -362,12 +379,11 @@ async def run(
                     decks.append(
                         {
                             "deck": deck.deck,
-                            "track": feedlib.shown(Path(deck.file).stem)
-                            if deck.file and not deck.stream and not (deck.artist and feedlib.COPY_ID.search(deck.file))
-                            else f"{deck.artist} – {deck.title}".strip(" –"),
+                            "track": deck_track(deck),
                             "vol": round(deck.vol, 2),
                             "play": deck.play,
                             "ready": show is not None,
+                            "timecode": shows.timecoded.get(deck.file, False) if deck.file else None,
                             "status": {
                                 **(shows.progress(deck.file) if deck.file else {"missing": True}),
                                 **({"stream": deck.stream, "copy": deck.copy} if deck.stream else {}),
@@ -401,6 +417,8 @@ async def run(
                                 aligned[deck.file] = _copy_offset(a, deck)
                             pos += aligned.get(deck.file, 0.0)
                         t = min(max(pos + lead, 0.0), a.duration - 0.05)  # the lights a little ahead (clock.py)
+                        if deck.play:
+                            shows.at[deck.file] = t
                         if deck.deck in waiting:
                             new, at, since_t = waiting[deck.deck]
                             if at is None:
@@ -464,7 +482,8 @@ async def run(
                         used,
                         plan[i] if used != STANDIN and 0 <= i < len(plan) and engine.program != AMBIENCE else None,
                     )
-                    key = (deck.deck, deck.file, used, id(plan))
+                    read = engine.tc_read
+                    key = (deck.deck, deck.file, used, id(plan), read is not None)
                     if key != showing:
                         showing = key
                         title = feedlib.track_title(deck.file, deck.deck)
@@ -474,7 +493,10 @@ async def run(
                             else arc.countdown(deck.file, a, plan, time.time())
                         )
                         engine.surprise = cd  # the night's surprise: the wall uplighters lean in (engine/uplights.py)
-                        feed.set_hello(feedlib.hello(a, plan, rig, real, title=title, director=used, countdown=cd))
+                        feed.set_hello(
+                            feedlib.hello(a, plan, rig, real, title=title, director=used, countdown=cd, read=read)
+                        )
+                        listening.playing(a, None if used == STANDIN else plan)
                         name = Path(deck.file).name or f"{deck.artist} – {deck.title}".strip(" –")
                         print(f"  ▶ heads follow deck {deck.deck}: {name}")
                 else:
@@ -484,8 +506,8 @@ async def run(
                 wall = time.time()
                 shows.repertoire.set_night(arc.started)  # Start Night: the repertoire's memory starts again
                 shows.set_shape(arc.plan_shape())  # calmer heads, fewer look changes (rebuilt in the background)
-                shows.set_lightshow(arc.lightshow)  # the operator's show piece (every track rebuilt in the background)
                 shows.set_named(arc.named)  # the DJ's named show (every track rebuilt in its style, in the background)
+                arc.timecode = bool(parts) and used == SHOW_PIECE
                 if parts:
                     bpm = deck.bpm or a.bpm * deck.speed
                     if used != STANDIN and bpm > 1:
@@ -505,6 +527,8 @@ async def run(
                     for f in rig["fixtures"]:
                         fxlib.patch(unis.setdefault(f["universe"], bytearray(512)), f, states)
                     sender.send(unis)
+                feed.set_compared(listening.take())
+                feed.set_songs(shows.songs)
                 if feed.watched:
                     b, ph, _ = engine.beat_info(t) if engine else (0, 0.0, 0.5)
                     guard = feedlib.guard_notes(engine) if engine else {}

@@ -32,13 +32,16 @@ def add_commands(sub) -> dict:
             default="auto",
             help="auto | openai | rules | ollama (local decision model nimble) | ollama:<decision model> | lightshow "
             "(a show piece: every hit played, building up layer by layer) | timecode (a show written for the song "
-            "ahead of time, every part on lights of its own: see `amadeus timecode`)",
+            "ahead of time, every part on lights of its own: see `amadeus timecode`) | astra (an experiment: GPT-6.3 "
+            "Astra listens to the track and plans the whole song at once)",
         )
         p.add_argument("--redo", action="store_true", help="re-run the director even if a plan is cached")
         if name == "play":
             add_set_args(p)
             add_dmx_arg(p)
             p.add_argument("--mute", action="store_true", help="don't play audio (clock runs silently)")
+            p.add_argument("--timecode", choices=["on", "off"],
+                           help="this song as a timecode show or not, from now on (else: as remembered)")  # fmt: skip
             p.add_argument("--start", type=float, default=0.0, help="start position in seconds")
             p.add_argument("--port", type=int, default=8080)
             p.add_argument("--ws-port", type=int, default=8765, help="visualiser feed (open /?ws=PORT for another)")
@@ -88,6 +91,8 @@ def add_commands(sub) -> dict:
     p.add_argument("wav", type=Path, metavar="TRACK")
     add_set_args(p)
     p.add_argument("--tempo", choices=["half", "double"], help="the song is half / double as fast as detected")
+    p.add_argument("--by", choices=["amadeus", "astra"], help="who writes it: astra = from what GPT-6.3 Astra hears "
+                   "(an experiment, your own OpenAI key; default: as set in Settings › Director)")  # fmt: skip
     p.add_argument("--rebuild", action="store_true", help="write it again even if a show for it is saved")
     p.add_argument("--bake", action="store_true", help="also render every frame's DMX into a .dmx.npz beside it")
 
@@ -143,7 +148,7 @@ def looks_command(args):
 def timecode_command(args):
     from amadeus.timecode import build
 
-    build.run(args.wav, args.show, tempo=args.tempo, rebuild=args.rebuild, bake=args.bake)
+    build.run(args.wav, args.show, tempo=args.tempo, rebuild=args.rebuild, bake=args.bake, by=args.by)
 
 
 def instruments_command(args):
@@ -242,7 +247,18 @@ def direct_or_play(args):
     from amadeus.pipeline import get_plan, pick_director, separate_now
     from amadeus.rig.loader import load_rig
 
+    if args.cmd == "play" and args.director == "auto":  # a timecode show is a setting of the song
+        from amadeus.timecode import songs
+
+        if args.timecode:
+            songs.put(args.wav.resolve(), args.timecode == "on")
+        if songs.on(args.wav.resolve()):
+            args.director = "timecode"
+    by_astra = False
     if args.director == "auto" and args.cmd == "play":  # the model chosen on the setup page
+        from amadeus.show.tracks import astra_directs
+
+        by_astra = astra_directs()  # (or GPT-6.3 Astra, when it is switched on)
         args.director = args.show.load().get("director", "auto")
         if args.director == "openai" and not os.environ.get("OPENAI_API_KEY"):
             # the set's choice never stops a show (as in a live show): without a key, an AI plan made before, else
@@ -259,7 +275,18 @@ def direct_or_play(args):
         from amadeus.timecode import build
 
         build.run(args.wav, args.show, tempo=args.tempo, quiet=True)
-    a, plan = get_plan(args.wav, director, args.redo, args.tempo, rig=rig, style_genre=args.style)
+    plan = None
+    if by_astra and director != "timecode":
+        from amadeus import aikey
+
+        a, plan = get_plan(args.wav, "astra", args.redo, args.tempo, rig=rig, style_genre=args.style)
+        if aikey.stood_in(plan, "astra"):
+            print(f"GPT-6.3 Astra didn't direct it: the {director} show plays.")
+            plan = None
+        else:
+            director = "astra"
+    if plan is None:
+        a, plan = get_plan(args.wav, director, args.redo, args.tempo, rig=rig, style_genre=args.style)
     if a.style:
         print(f"Style: {a.style}" + ("" if a.style == a.genre else f" (the track is {a.genre})"))
     if args.cmd != "play":

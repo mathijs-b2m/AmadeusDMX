@@ -274,19 +274,12 @@ def test_the_glow_between_hits_is_dark_in_silence(show):
         assert e._at(bed, t) < 0.05
 
 
-def test_the_switch_on_the_show_arc(tmp_path):
+def test_the_arc_has_no_switch_for_every_track(tmp_path):
+    """Timecode is a setting of the song (timecode/songs.py): an old switch, sent or saved, does nothing."""
     rig = load_rig("tests/sets/showcase.json")
     arc = ShowArc(rig, path=tmp_path / "arc.json", now=1000.0)
-    assert not arc.lightshow and not arc.snapshot(1000.0)["lightshow"]
     arc.control({"type": "arc", "lightshow": True}, now=1000.0)
-    assert arc.snapshot(1000.0)["lightshow"]
-    assert arc.plan_shape() == (2, 1, True, False, 2)  # the plan as the director made it (at the default level)
-    arc.started, arc.seen = 1000.0, 1000.0
-    arc.save(1000.0)
-    assert ShowArc(rig, path=tmp_path / "arc.json", now=1100.0).lightshow  # an engine restart keeps it…
-    assert not ShowArc(rig, path=tmp_path / "arc.json", now=1000.0 + 3 * 3600).lightshow  # …not a new night
-    arc.control({"type": "arc", "lightshow": False}, now=1000.0)
-    assert not arc.lightshow
+    assert not arc.timecode and arc.snapshot(1000.0)["timecode"] is False
 
 
 def test_the_arc_leaves_a_lightshow_as_it_plays(tmp_path):
@@ -294,7 +287,8 @@ def test_the_arc_leaves_a_lightshow_as_it_plays(tmp_path):
 
     rig = load_rig("tests/sets/showcase.json")
     arc = ShowArc(rig, path=tmp_path / "arc.json", now=1000.0)
-    arc.control({"type": "arc", "lightshow": True, "stage": "warmup"}, now=1000.0)
+    arc.timecode = True  # (the live loop: the song that leads the mix is a timecode show)
+    arc.control({"type": "arc", "stage": "warmup"}, now=1000.0)
     states = {e["id"]: State(dimmer=0.8, white=0.5) for e in rig["elements"]}
     arc.apply(states, None, 0.0, 0.025)
     assert all(states[eid].dimmer == pytest.approx(0.8) for eid in arc.lights)
@@ -303,21 +297,25 @@ def test_the_arc_leaves_a_lightshow_as_it_plays(tmp_path):
     assert all(states[eid].dimmer == pytest.approx(0.4) for eid in arc.lights)
 
 
-def test_track_shows_switch_to_the_timecode_show(monkeypatch):
+def test_track_shows_switch_one_song_to_its_timecode_show(monkeypatch, tmp_path):
+    from amadeus import paths
     from amadeus.show import tracks
 
+    monkeypatch.setattr(paths, "CONFIG", tmp_path)
     built = []
     shows = tracks.TrackShows(load_rig("tests/sets/small.json"), "rules", Path("."))
+    monkeypatch.setattr(shows, "_remember", lambda *a: None)
     monkeypatch.setattr(shows.pool, "submit", lambda fn, *args: built.append(args))
-    shows.shows["x.mp3"] = ("a", [], None, "rules")
-    assert shows.wanted() == "rules"
-    shows.set_lightshow(True)
-    assert shows.wanted() == "timecode" and built == [("x.mp3", False)]
-    shows.set_lightshow(True)  # (no change: nothing rebuilt)
+    shows.shows["x.mp3"] = shows.shows["y.mp3"] = ("a", [], None, "rules")
+    assert shows.wanted("x.mp3") == "rules"
+    shows.set_timecode("x.mp3", True)
+    assert shows.wanted("x.mp3") == "timecode" and shows.wanted("y.mp3") == "rules"
+    assert [b[0] for b in built] == ["x.mp3"]
+    shows.set_timecode("x.mp3", True)  # (no change: nothing rebuilt)
     assert len(built) == 1
     shows.pending.clear()
-    shows.set_lightshow(False)
-    assert shows.wanted() == "rules" and len(built) == 2
+    shows.set_timecode("x.mp3", False)
+    assert shows.wanted("x.mp3") == "rules" and len(built) == 2
 
 
 def test_switching_the_timecode_show_off_goes_back_to_the_rules_at_once(monkeypatch):

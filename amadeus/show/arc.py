@@ -28,10 +28,9 @@ themselves (engine/looks.py), head movement and look changes, which reshape each
 the track is rebuilt in the background: head paths are worked out ahead), and the LED wall, which the
 visualisers draw. The drop moment is never touched: it keeps its full response.
 
-The operator's **Lightshow** switch plays every track as a show piece (the lightshow program, engine/
-lightshow.py): the tracks are rebuilt with it in the background, and while it is on the arc leaves the frame
-as the program plays it (every group, the specials, full response); only the intensity and flashes knobs the
-operator holds still apply. It stays on until switched off (an engine restart keeps it for the night).
+A song switched on as a **timecode show** (timecode/songs.py) plays its own: while it leads the mix, the arc leaves
+the frame as the program plays it (every group, the specials, full response); only the intensity and flashes knobs
+the operator holds still apply.
 """
 
 from __future__ import annotations
@@ -583,7 +582,7 @@ class ShowArc:
         self.floor, self.floor_until = 0, 0.0  # after a pick: no stage before `floor` until night time `floor_until`
         self.warmup_done = False  # a pick moved the night past its warm-up: it does not come back tonight
         self.manual: dict[str, float] = {}
-        self.lightshow = False  # the operator's show piece: every track played by the lightshow program
+        self.timecode = False  # the song that leads the mix plays as a timecode show (the live loop says so)
         self.named = ""  # the DJ's named show (director/style.py, NAMED): every track lit in it ("": none)
         self.level = DEFAULT_LEVEL  # the operator's intensity level (LEVELS): how hard the show plays
         self.uncle_joe = False  # the uplighting never goes dark (engine/uplights.py; joe() here, whatever plays)
@@ -900,9 +899,7 @@ class ShowArc:
         """What the plans are shaped to (show/tracks.py rebuilds a track's engine when it changes): the movement
         level, how many phrases a look is held, whether a drop still brings its own look (not for small drops),
         the warm-up's ambient look (in the warm-up while the heads are calm), the intensity level and the
-        preferences (not in the lightshow: it plays the plan as its director made it)."""
-        if self.lightshow:  # the program plays the plan as its director made it
-            return 2, 1, True, False, PLAIN_LEVEL
+        preferences (not for a timecode show: it plays the plan as its director made it, show/tracks.py)."""
         if show_prefs.ambient(self.prefs):  # slow light all night: no knob or level has the tracks planned again
             return 2, 1, True, False, PLAIN_LEVEL, show_prefs.key(self.prefs)
         move = self.movement_level()
@@ -961,7 +958,7 @@ class ShowArc:
         if not self.enabled:
             self._waves(states, engine, t)
             return
-        if self.lightshow:
+        if self.timecode:
             self._waves(states, engine, t)
             self._as_programmed(states)
             return
@@ -998,7 +995,7 @@ class ShowArc:
         self._smoke(states)
 
     def _as_programmed(self, states: dict):
-        """The lightshow (and the ambience program) plays the frame as it is: every group and the
+        """A timecode show (and the ambience program) plays the frame as it is: every group and the
         specials; only the intensity and the flashes the operator holds dim it."""
         level, flashes = self.manual.get("intensity", 1.0), self.manual.get("flashes", 1.0)
         self.special_gain = 1.0
@@ -1262,7 +1259,7 @@ class ShowArc:
         event: type, start: true (start the night: its first stage, the clock runs, the music decides from there),
         reset: true (end the night: stand by again), enabled: bool,
         haze: {level: 0..1, seconds, every} (push the hazers, then keep the room that hazy: a burst every `every` s)
-        | "auto" (back to the show), lightshow: bool (every track played as a show piece), named: a named show's key
+        | "auto" (back to the show), named: a named show's key
         | "" (the DJ's fixed style for the set, or none), level: the operator's intensity level (LEVELS),
         uncle_joe: bool (the uplighting never goes dark), prefs: {name: step} (the operator's preferences,
         show/prefs.py)."""
@@ -1303,9 +1300,6 @@ class ShowArc:
             print(f"  ☾ show arc: the night is over, standing by in {self.title()}", flush=True)
         if "enabled" in msg:
             self.enabled = bool(msg["enabled"])
-        if "lightshow" in msg:
-            self.lightshow = bool(msg["lightshow"])
-            print(f"  ☾ show arc: lightshow {'on' if self.lightshow else 'off'}", flush=True)
         if "named" in msg and (msg["named"] or "") in (*NAMED, ""):
             self.named = msg["named"] or ""
             print(f"  ☾ show arc: named show {NAMED[self.named].title if self.named else 'off'}", flush=True)
@@ -1358,7 +1352,7 @@ class ShowArc:
             "ambient": self.plan_shape()[3],
             "hazers": len(self.hazers),
             "haze": self.haze_status(),
-            "lightshow": self.lightshow,
+            "timecode": self.timecode,
             "named": self.named,
             "named_shows": named_shows(),
             "level": self.level,
@@ -1386,7 +1380,6 @@ class ShowArc:
             "warmup_done": self.warmup_done,
             "standby": None if self.started is not None else STAGE_KEYS[self.stage],
             "manual": self.manual,
-            "lightshow": self.lightshow,
             "named": self.named,
             "level": self.level,
             "uncle_joe": self.uncle_joe,
@@ -1420,7 +1413,6 @@ class ShowArc:
         recent = now - float(d.get("seen") or 0) <= NEW_NIGHT_AFTER_S
         if recent:
             self.seen = float(d["seen"])
-            self.lightshow = bool(d.get("lightshow", False))  # (on for this night only)
             self.named = d.get("named") if d.get("named") in NAMED else ""  # (the DJ's set: this night only)
         if d.get("started") is None or not recent:
             if d.get("standby") in STAGE_KEYS:  # (the stage the operator stands by in)

@@ -53,18 +53,22 @@ from amadeus.director.style import NAMED
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
+from amadeus.engine.motion import LOW_HEAD_M
 from amadeus.engine.state import State
 from amadeus.engine.timing import STRIKE
 from amadeus.engine.uplights import JOE_LEVEL
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
-from amadeus.timecode import choreo, pads, tape
+from amadeus.rig import geometry
+from amadeus.timecode import choreo, hard, pads, reading, scored, tape
 from amadeus.timecode import score as scorelib
+from amadeus.timecode import steps as steplib
 
 NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
-PROGRAM_VERSION = 19  # bump when the written shows change: shows saved by an older version are written again
+RIFF_EARLY_BARS = 2
+PROGRAM_VERSION = 20  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -142,6 +146,7 @@ CALM_PULSE_TOP = 0.6  # …and a dim one comes up to this on a tap
 CALM_PULSE_STEP = 0.05
 PAD_GRID_HZ = 40.0  # the accents are drawn on this grid before they become fades
 CALM_FAN_DEG = 22.0  # calm music: the heads open in a fan over the crowd, this far out at the sides…
+LOW_EL = ((-30.0, -10.0, 45.0), (8.0, 11.0, 45.0))  # Astra's heights for heads in a truss → for heads on the floor
 CALM_EL_DEG = 4.0  # …just over the crowd's heads…
 CALM_SWAY_DEG = (16.0, 28.0)  # …and waver this far across (the quietest, the loudest; the room squeezes it)…
 CALM_LIFT_DEG = 9.0  # …and this far up and down…
@@ -186,8 +191,30 @@ def _carve(keys: list[list[float]], stabs) -> list[list[float]]:
     return out
 
 
+def _hush(keys: list[list[float]], a: float, b: float) -> list[list[float]]:
+    """A fade kept dark from `a` to `b`."""
+    if not keys:
+        return keys
+    k = np.array(keys, float)
+
+    def at(t, lv=None):
+        v = [round(float(np.interp(t, k[:, 0], k[:, j])), 3) for j in range(1, 5)]
+        return [round(t, 4), *([lv] if lv is not None else v[:1]), *v[1:]]
+
+    dark = [at(a - 0.05), at(a - 0.02, 0.0), at(b - 0.02, 0.0), at(b + 0.02)]
+    return sorted([q for q in keys if not a - 0.05 <= q[0] <= b + 0.02] + dark, key=lambda q: q[0])
+
+
 def _mix(c, k: float = 0.5):
     return tuple(float(x * (1 - k) + k) for x in c)
+
+
+def is_calm(a) -> bool:
+    """`tc_calm`, from the analysis alone."""
+    if getattr(a, "genre", "") in BEATLESS:
+        return True
+    groove = (getattr(a, "genre_facts", None) or {}).get("groove")
+    return groove is not None and float(groove) < CINEMATIC_GROOVE
 
 
 class TimecodeMixin(LightshowMixin):
@@ -261,6 +288,7 @@ class TimecodeMixin(LightshowMixin):
             [d.palette for d in self.plan],
             [(e["id"], e["kind"], e["fixture"], round(float(e.get("x", 0)), 3)) for e in rig["elements"]],
             [round(float(p), 3) for pos in self.head_pos for p in pos],
+            self.tc_reading and [reading.VERSION, scored.VERSION, self.tc_reading],  # (Astra's: its own show)
             round(self.tc_hz, 3),  # (the flash limits as the set and the app have them now)
             round(self.tc_gap, 4),
             sorted(getattr(self, "lead_ids", ())),  # (the rig's main character: cast around it)
@@ -271,10 +299,7 @@ class TimecodeMixin(LightshowMixin):
     def tc_calm(self) -> bool:
         """Music without a groove to play: a film score, classical, ambient, or any track that hardly grooves (a
         sung film song is called a song by its voice, but has no beat to play)."""
-        if getattr(self.a, "genre", "") in BEATLESS:
-            return True
-        groove = (getattr(self.a, "genre_facts", None) or {}).get("groove")
-        return groove is not None and float(groove) < CINEMATIC_GROOVE
+        return is_calm(self.a)
 
     @property
     def tc_drive(self) -> float:
@@ -314,13 +339,18 @@ class TimecodeMixin(LightshowMixin):
         if self.program != NAME:
             return super()._cine_events()
         self._cine_pictures()  # (the moves name them: made before the cinematic program would)
+        self.tc_reading = (
+            reading.load(self.a.path, reading.kind_of(self.a)) if self.a.path and reading.chosen() else None
+        )
         key = self.tc_key()
-        path = tape.path_for(self.a.path, self.rig)
+        path = tape.path_for(self.a.path, self.rig, "astra" if self.tc_reading else "")
         saved = None if self.tc_rebuild else tape.load(path, key)
         self.tc_from = "saved" if saved is not None else "written"
         if saved is None:
-            saved = self.tc_write(key)
-            if self.a.path and Path(self.a.path).exists():  # stored: played from it the next time
+            saved = self.tc_write_read(key) if self.tc_reading else self.tc_write(key)
+            if "until" in (self.tc_reading or ()):
+                print(f"  ✓ timecode show: written as far as GPT-6.3 Astra is ({self.tc_reading['until']:.0f} s)")
+            elif self.a.path and Path(self.a.path).exists():  # stored: played from it the next time
                 tape.save(path, saved)
                 print(f"  ✓ timecode show written and saved: {path.name} (played from it next time)", flush=True)
         else:
@@ -342,7 +372,7 @@ class TimecodeMixin(LightshowMixin):
         self.tc_pics = [int(m["pic"]) for m in moves]
         self.tc_glide = np.array([float(m.get("glide", 0.0)) for m in moves])
         self.tc_dark = np.array([m["t"] for m in moves if m.get("dark")])
-        self.tc_moves_key = hashlib.sha1(json.dumps(moves).encode()).hexdigest()[:10]
+        self.tc_moves_key = hashlib.sha1(json.dumps([moves, saved.get("motion")]).encode()).hexdigest()[:10]
         grid = self._grid()
         self.tc_base = []  # per wash family: its lights, and its level and colour on the grid
         for f in saved.get("fades", []):
@@ -353,6 +383,12 @@ class TimecodeMixin(LightshowMixin):
             rgb = np.stack([np.interp(grid, k[:, 0], k[:, j]) for j in (2, 3, 4)])
             self.tc_base.append((f["ids"], lv, rgb))
         self.tc_wall = self._tc_wall_glow(saved) if saved.get("calm") and self.uplight_ids else None
+        self.tc_strobes = sorted(saved.get("strobes", []), key=lambda s: s["t"])
+        self.tc_solos = saved.get("solos", [])
+        self.tc_darks = [(float(a), float(b)) for a, b in saved.get("darks", [])]
+        self.tc_table = [(None, None, look[2]) for look in saved.get("table") or []] or CALM_MOODS
+        m = saved.get("motion")
+        self.tc_motion = {k: v if k == "step" else np.array(v, float) for k, v in m.items()} if m else None
         self.tc_pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
         self.tc_look_of = {}  # calm: per head, its mood over the song (its gobo), as (times, moods)
         head_j = {e["id"]: j for j, e in enumerate(self.heads)}
@@ -381,14 +417,108 @@ class TimecodeMixin(LightshowMixin):
                     s.dimmer, s.r, s.g, s.b = v, float(rgb[0, k]), float(rgb[1, k]), float(rgb[2, k])
         for eid, (j, times, moods) in self.tc_look_of.items():  # calm: the mood's gobo, set in the dark, turning slowly
             s = out.get(eid)
-            style = CALM_MOODS[moods[max(bisect.bisect_right(times, t) - 1, 0)] % len(CALM_MOODS)][2]
+            style = self.tc_table[moods[max(bisect.bisect_right(times, t) - 1, 0)] % len(self.tc_table)][2]
             group = (self.gobo_groups[j].get(style) or []) if style else []
             if s is None or not group:
                 continue
             favs = self.gobo_favs[j] if getattr(self, "gobo_favs", None) else []
             s.fx, s.gobo, s.fx_speed = "gobo_rotate", gobos.calm_pick(group, favs) - 1, CALM_GOBO_SPEED
             s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
+        self._tc_effects(t, out)
         return out
+
+    def _tc_effects(self, t: float, out: dict) -> None:
+        """A read show's strobes, solos and blackouts, over its cues (timecode/hard.py)."""
+        for q in self.tc_strobes:
+            if q["t"] > t:
+                break
+            if t >= q["end"]:
+                continue
+            gate, hz = self.grid_flash(t, q["div"])
+            if hz <= 0:  # (strobe-free: the cues play on)
+                continue
+            for eid in q["ids"]:
+                if (s := out.get(eid)) is not None:
+                    s.dimmer, s.gate, s.strobe_hz = STRIKE, gate, hz
+                    s.r, s.g, s.b = q["c"]
+                    if eid in self.cine_strobes:
+                        s.white = STRIKE
+        for q in self.tc_solos:
+            if q["t"] <= t < q["end"]:
+                for eid, s in out.items():
+                    s.dimmer = STRIKE if eid in q["ids"] else 0.0
+                    s.white, s.gate, s.strobe_hz = 0.0, 1.0, 0.0
+                    if eid in q["ids"]:
+                        s.r, s.g, s.b = q["c"]
+        if any(a <= t < b for a, b in self.tc_darks):
+            for s in out.values():
+                s.dimmer = s.white = s.strobe_hz = 0.0
+
+    def tc_write_read(self, key: str) -> dict:
+        """Write the show from Astra's reading of the track (timecode/reading.py), on what we measured."""
+        self._tc_say(1, "listening to every part's notes")
+        sc = scorelib.build(self.a)
+        self._tc_say(2, "casting the rig")
+        fams = self._tc_beams(self.cine_sections)
+        x_of = {e["id"]: float(e.get("x", 0.0)) for e in self.rig["elements"]}
+        roles = choreo.roles(sc, fams, x_of, lead=set(getattr(self, "lead_ids", ())))
+        self._tc_say(3, "putting GPT-6.3 Astra's score on the measured hits")
+        end = float(self.a.duration)
+        said = reading.carried_on(self.tc_reading, [(d.start, d.end, d.section) for d in self.plan])
+        if self.tc_calm:
+            read = reading.align(said, self.a)
+            read["movements"] = read["movements"] or [
+                {"t": 0.0, "end": end, "role": "theme", "colour": "night", "beams": "open", "pose": "open", "leads": [],
+                 "tension": 0.5, "density": 0.5, "motion": 0.3, "heard": "", "why": ""}]  # fmt: skip
+            read["phrases"] = read["phrases"] or [
+                {"t": 0.0, "end": end, "of": 0, "heard": "", "leads": [], "energy": 0.5, "light": "hold",
+                 "heads": "stay"}]  # fmt: skip
+        else:
+            pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
+            down = np.asarray(self.downbeat_times, float)
+            read = hard.align(said, np.asarray(self.beats, float), down, end, pauses)
+        self._tc_say(4, "writing the cues")
+        if self.tc_calm:
+            dial = getattr(self, "tc_feel_dial", None)
+            dial = pads.feel(self.a.path) if dial is None else dial
+            level = CALM_DRIVE_LEVEL.get(getattr(self, "op_level", None) or 2, 0.0)
+            pal = self.decision_at(0.0)[1]
+            own = None
+            if getattr(pal, "palette", "") in NAMED_PALETTES:  # (a named show keeps its own colours)
+                cs = self._colours(pal)
+                own = [tuple(map(float, cs[0])), tuple(map(float, cs[2 % len(cs)]))]
+            push = float(np.clip((max(0.5, self.tc_feel) if dial is None else dial) + level, 0, 1))  # (none: as heard)
+            show = scored.write(read, roles, fams, end, push, own, getattr(self.a, "hits", None))
+        else:
+            gap = self.tc_gap if self.tc_hz <= 0 or flashlimit.limit(self.rig["safety"]) else 0.0
+            show = hard.Writer(read, roles, fams, self.cine_strobes, sc.lanes, self.beats, self.downbeat_times,
+                               end, gap, self._tc_steps()).write()  # fmt: skip
+        parts = read["movements"] if self.tc_calm else read["blocks"]
+        return {
+            "version": tape.VERSION,
+            "program": PROGRAM_VERSION,
+            "key": key,
+            "by": "astra",
+            "track": str(self.a.path),
+            "duration": end,
+            "families": [{"name": f["name"], "units": f["units"], "kind": f["kind"]} for f in fams],
+            "roles": {"wash": roles.wash, "beams": roles.beams, "groups": roles.groups},
+            "score": sc.summary(),
+            "sections": [{"start": m["t"], "end": m["end"], "name": m["role"], "kind": choreo.kind_of(m["role"])}
+                         for m in parts],
+            "bars": [],
+            "cues": [],
+            "moves": [{"t": 0.0, "pic": 0, "dark": True}],
+            "pictures": [],
+            "heads": [e["id"] for e in self.heads],
+            "stats": {},
+            "calm": self.tc_calm,
+            "feel": self.tc_feel,
+            "drive": 0.0,
+            "expression": [],
+            "read": read,
+            **show,
+        }  # fmt: skip
 
     def tc_write(self, key: str) -> dict:
         """Write the show: the score, the roles and each bar's layers (the choreography), then the cues."""
@@ -418,6 +548,7 @@ class TimecodeMixin(LightshowMixin):
         fades += swells + self._tc_waves(roles, bars, hits)
         if not self.tc_calm:  # (calm: the taps lead the takeovers, in _tc_waves)
             fades += self._tc_accents(roles, bars)
+            self._tc_riffs(sc, sections, roles, cues, fades)
         moves = self._tc_moves(sc, sections, bars)
         keep = ("start", "end", "rank", "kind", "level", "levels", "base", "chase", "wave", "melody", "soft", "kick",
                 "snare", "riser", "hit_start", "tutti")  # fmt: skip
@@ -449,6 +580,73 @@ class TimecodeMixin(LightshowMixin):
                 if e is not None
             ],
         }
+
+    @property
+    def tc_read(self) -> dict | None:
+        """The reading the show that plays was written from (timecode/reading.py); None: Amadeus' own, or no show."""
+        return (getattr(self, "tc_tape", None) or {}).get("read") if self.program == NAME else None
+
+    def _tc_steps(self):
+        """Every step of the synths, as measured on the whole recording (timecode/steps.py)."""
+        return steplib.load(self.a.path, 0.0, float(self.a.duration), self.beats)
+
+    def _tc_riffs(self, sc, sections, roles, cues: list[dict], fades: list[dict]) -> None:
+        """A drop that is a programmed riff with stutters: its bars play the notes themselves, in place of the
+        kick, snare and chase patterns there (changes `cues` and `fades`)."""
+        down = np.asarray(self.downbeat_times, float)
+        runs: list[list[float]] = []
+        for a, b, name in sections:
+            if name == "drop":
+                if runs and a - runs[-1][1] < 0.05:
+                    runs[-1][1] = b
+                else:
+                    runs.append([a, b])
+        steps = self._tc_steps() if runs else None
+        groups = roles.groups
+        if steps is None or not groups:
+            return
+        fams = self.cine_sections
+        heads = {i for g in groups for i in g}
+        wash = [i for f in roles.wash for u in fams[f]["units"] for i in u if i not in heads]
+        beat = float(np.median(np.diff(self.beats)))
+        steps = steps.with_kicks(sc.lanes["kick"].t, beat) if "kick" in sc.lanes else steps
+        gap = self.tc_gap if self.tc_hz <= 0 or flashlimit.limit(self.rig["safety"]) else 0.0
+        for a, b in runs:
+            early = RIFF_EARLY_BARS * self._tc_bar()  # (our section can start a bar after the riff does)
+            ds = [float(d) for d in down if a - early - 0.05 <= d < b - 0.3]
+            stretches: list[list[float]] = []
+            for x, y in steplib.riff_bars(steps, list(zip(ds, [*ds[1:], b]))):
+                if stretches and x - stretches[-1][1] < 0.05:
+                    stretches[-1][1] = y
+                else:
+                    stretches.append([x, y])
+            for x, y in stretches:
+                cues[:] = [c for c in cues if not x - 0.03 <= c["t"] < y - 0.03]
+                for c in cues:  # (what still rings from before is gone when the riff starts)
+                    if c["t"] < x < c["t"] + c["hold"] + c["rel"] + 0.03:
+                        c["hold"] = round(min(c["hold"], max(x - c["t"] - 0.06, 0.03)), 4)
+                        c["rel"] = round(max(min(c["rel"], x - c["t"] - c["hold"] - 0.03), 0.0), 4)
+                cols = self._colours(self.decision_at(x + 0.1)[1])
+                lit, base = (tuple(map(float, cols[k % len(cols)])) for k in (1, 0))
+                last: dict[str, float] = {}
+                hits = steplib.play(steps, x, y, groups, beat)
+                if hits and hits[0]["t"] - x > 0.5 * beat:  # (a drop lands on its one, also with a bare sub bass)
+                    ring = hits[0]["t"] - x - 0.06
+                    who = [i for g in groups for i in g]
+                    hits.insert(0, {"t": x, "who": who, "hold": 0.6 * ring, "rel": 0.4 * ring, "what": "boom"})
+                for q in hits:
+                    loud = q["what"] != "step"
+                    for ids, c, lane in ((q["who"], lit, "steps"), (wash if loud else [], base, "steps"),
+                                         (self.cine_strobes if loud and self.tc_hz > 0 else [], WHITE, "impact")):
+                        free = [i for i in ids if q["t"] - last.get(i, -9.0) >= gap - 1e-6]
+                        if not free:
+                            continue
+                        last.update(dict.fromkeys(free, q["t"]))
+                        cue = {"t": round(q["t"], 4), "ids": free, "lv": 1.0, "hold": round(q["hold"], 4)}
+                        cues.append({**cue, "rel": round(q["rel"], 4), "c": [round(v, 3) for v in c], "lane": lane})
+                for f in fades:
+                    f["keys"] = _hush(f["keys"], x, y)
+        cues.sort(key=lambda c: c["t"])
 
     def _tc_palette(self, bars) -> dict[float, list[tuple]]:
         """Each bar's colours (by its start), as the plan's palette has them; calm music fades from one palette to
@@ -676,6 +874,11 @@ class TimecodeMixin(LightshowMixin):
         steps on the beat (engine/uplights.py), which blinks against a tranquil show; here they breathe instead:
         brighter in the song's bigger bars, up over CALM_UP_S and down over CALM_DOWN_S, out to dark where the mood
         changes and back in its new wash colour."""
+        if saved.get("wall"):  # (a read show says it itself)
+            k = np.array(saved["wall"], float)
+            ts = np.arange(0.0, float(self.a.duration) + CALM_WALL_STEP, CALM_WALL_STEP)
+            lv, *rgb = (np.interp(ts, k[:, 0], k[:, j]) for j in (1, 2, 3, 4))
+            return ts, lv, np.stack(rgb, 1)
         bars = [b for b in saved.get("bars", []) if b.get("wave")]
         moods = [(float(a), int(m)) for a, m in saved.get("moods") or [[0.0, 0]]]
         mood_at = lambda t: moods[max(bisect.bisect_right([a for a, _ in moods], t) - 1, 0)][1]  # noqa: E731
@@ -1243,7 +1446,18 @@ class TimecodeMixin(LightshowMixin):
         off = xs[j] - mid if j < len(xs) else 0.0
         side = 0.0 if abs(off) < 1e-3 else float(np.sign(off))
         out_ = abs(off) / max(max(xs) - mid, 1e-3) if xs else 0.0  # (0 in the middle, 1 at the sides)
-        if calm:  # a fan over the crowd, wavering slowly and wide: the room squeezes it, never stills it
+        if getattr(self, "tc_motion", None):  # a read show: how the heads hang and wave is written out
+            m = self.tc_motion
+            at = np.arange(len(m["fan"])) * m["step"]
+            of = lambda k: np.interp(ts, at, m[k])  # noqa: E731
+            phase = of("phase") - 1.2 * out_
+            az = side * (of("fan") * out_ + of("sway") * np.sin(phase))
+            el = of("el") + of("lift") * np.sin(phase * (0.5 if calm else 1.0) + (0.8 * out_ if calm else np.pi / 2))
+            if "split" in m:  # (pairs from the outside in, one up and the next down: mirror images together)
+                el = el + of("split") * (1.0 if int(round(out_ * 7)) % 2 else -1.0)
+            if geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M:  # (on the floor: up over the crowd)
+                el = np.interp(el, *LOW_EL)
+        elif calm:  # a fan over the crowd, wavering slowly and wide: the room squeezes it, never stills it
             if len(self.tc_ranks) > 1:  # (the swell glides from phrase to phrase: a step would jerk the beams)
                 ends = list(starts[1 : len(self.tc_ranks)]) + [float(self.a.duration)]
                 mids = (starts[: len(self.tc_ranks)] + np.asarray(ends)) / 2

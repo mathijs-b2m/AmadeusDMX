@@ -39,6 +39,7 @@ struct MainView: View {
             .toolbar(model.cleanStage ? .hidden : .visible, for: .windowToolbar)
         }
         .onAppear { model.reopenMain = { [openWindow] in openWindow(id: "main") } }
+        .background(HintsInBackground())
         .onChange(of: model.cleanStage) { _, clean in   // a recording: Show Cam films, the pointer hides
             if clean {
                 if camBeforeClean == nil { camBeforeClean = stage.showCam }
@@ -150,4 +151,19 @@ struct EngineMissingView: View {
                 .buttonStyle(.glassProminent)
         }
     }
+}
+
+/// The hints (.help) also show while another app is in front: during a show that is the DJ software, and macOS then
+/// shows none by default.
+private struct HintsInBackground: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.allowsToolTipsWhenApplicationIsInactive = true
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ v: Probe, context: Context) {}
 }

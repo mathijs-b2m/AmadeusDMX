@@ -30,10 +30,13 @@ def rig_id(rig: dict) -> str:
     return hashlib.sha1(json.dumps(ids).encode()).hexdigest()[:8]
 
 
-def path_for(track: str | Path, rig: dict) -> Path:
+def path_for(track: str | Path, rig: dict, by: str = "") -> Path:
+    """`by`: who wrote it, when that isn't Amadeus itself ("astra", timecode/reading.py): each keeps its own file."""
     stem = Path(track).name.split(".decoded")[0].removesuffix(".wav")
     stem = re.sub(r"\.[0-9a-f]{8}$", "", stem)  # (a decoded copy's name carries its source's hash)
-    return system.fit(DIR, stem, f".{rig_id(rig)}.timecode.json", name_room=5, path_room=5)  # (.dmx.npz)
+    return system.fit(
+        DIR, stem, f".{rig_id(rig)}{'.' + by if by else ''}.timecode.json", name_room=5, path_room=5
+    )  # (.dmx.npz)
 
 
 def load(path: Path, key: str | None = None) -> dict | None:
@@ -53,7 +56,7 @@ def save(path: Path, show: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(show, separators=(",", ":")) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    system.replace(tmp, path)
     return path
 
 

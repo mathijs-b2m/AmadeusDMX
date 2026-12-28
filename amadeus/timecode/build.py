@@ -7,11 +7,13 @@ import io
 from pathlib import Path
 
 from amadeus import pipeline
-from amadeus.timecode import tape
+from amadeus.timecode import reading, tape
 
 
-def run(wav: Path, show, tempo: str | None = None, rebuild: bool = False, bake: bool = False, quiet: bool = False):
-    """Write (or load) the show and save it; with `bake` also every frame's DMX. Returns the show's path."""
+def run(wav: Path, show, tempo: str | None = None, rebuild: bool = False, bake: bool = False, quiet: bool = False,
+        by: str | None = None):  # fmt: skip
+    """Write (or load) the show and save it; with `bake` also every frame's DMX. `by`: "astra" or "amadeus"
+    writes it (None: as the setting says). Returns the show's path."""
     from amadeus.engine import timecode as program
     from amadeus.engine.engine import Engine
     from amadeus.rig.loader import load_rig
@@ -20,13 +22,22 @@ def run(wav: Path, show, tempo: str | None = None, rebuild: bool = False, bake: 
     pipeline.separate_now(wav)  # (the parts: their notes are the score)
     with contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext():
         a, plan = pipeline.get_plan(wav, program.NAME, False, tempo, rig=rig)
+    before, reading.only = reading.only, by or reading.only
     program.TimecodeMixin.tc_rebuild = rebuild
     try:
+        if reading.missing(a):
+            print(f"  ⧗ timecode show (1/{program.STEPS}): GPT-6.3 Astra listens to the song (a minute or three)",
+                  flush=True)  # fmt: skip
+            try:
+                reading.get(a)
+            except Exception as err:  # noqa: BLE001 - Amadeus' own show plays then
+                print(f"  ⚠ GPT-6.3 Astra wrote no show ({err}): Amadeus writes it", flush=True)
         e = Engine(a, plan, rig)
     finally:
         program.TimecodeMixin.tc_rebuild = False
+        reading.only = before
     s = e.tc_tape
-    path = tape.path_for(a.path, rig)
+    path = tape.path_for(a.path, rig, s.get("by", ""))
     tape.save(path, s)
     if not quiet:
         report(s)
@@ -47,6 +58,13 @@ def report(s: dict):
     print(f"Hits (beams):   {names(s['roles']['beams'])}, in {len(s['roles']['groups'])} groups")
     for lane, st in s["stats"].items():
         print(f"  {lane:7} {st['played']}/{st['notes']} played")
+    if s.get("read"):
+        r = s["read"]
+        print(f"Written from GPT-6.3 Astra's score: {r['story']}")
+        for m in r.get("movements") or r.get("blocks") or []:
+            look = [m[k] for k in ("pose", "beams") if k in m] or [m["accent"], m["heads"], m["washes"], m["strobes"]]
+            print(f"  {int(m['t'] // 60)}:{int(m['t'] % 60):02d}  {m['role']:11} {', '.join([m['colour'], *look])}")
+        return
     print("Sections (the music decides bar by bar; the section only nudges it):")
     bars = s["bars"]
     for sec in s["sections"]:

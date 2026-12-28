@@ -26,7 +26,8 @@ def _director(monkeypatch, tmp_path, director="auto"):
         raise Stop
 
     monkeypatch.setattr(pipeline, "pick_director", pick)
-    args = Namespace(cmd="play", director=director, show=Show(), wav=tmp_path / "t.wav", redo=False, tempo=None)
+    args = Namespace(cmd="play", director=director, show=Show(), wav=tmp_path / "t.wav", redo=False, tempo=None,
+                     timecode=None)  # fmt: skip
     with pytest.raises(Stop):
         cli.direct_or_play(args)
     return chosen[0]

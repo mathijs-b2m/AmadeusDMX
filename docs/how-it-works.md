@@ -154,8 +154,8 @@ Film scores and trailer music have no beat grid to light. The cinematic program 
 
 ### The lightshow
 
-In the apps the [timecode show](timecode.md) took its place (the night card's and the now-playing card's
-**Timecode Show** switch); the lightshow stays in the engine, the timecode show is built on it, and it still
+In the apps the [timecode show](timecode.md) took its place (the **Timecode Show** switch on a song's
+deck and the now-playing card's switch); the lightshow stays in the engine, the timecode show is built on it, and it still
 plays from the command line with `--director lightshow`. It is the cinematic program, hit by hit, turned all the way up, and it plays the band:
 
 - **the drums lead**: every kick and every snare of the drummer (from the separated drums, where the guitars

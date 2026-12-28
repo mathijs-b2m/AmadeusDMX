@@ -6,6 +6,7 @@ import asyncio
 import time
 
 from amadeus import aikey
+from amadeus.audio import astra
 from amadeus.audio.model import Analysis
 from amadeus.director import Decision
 from amadeus.dmx.outputs import drives_real_lights, open_output
@@ -41,7 +42,13 @@ async def play(
     feed = feedlib.Feed(rig, real, period)
     title = feedlib.track_title(a.path)  # one track on its own: its main drop is the moment (no night to save it for)
     engine.surprise = countdown_drop(a, plan)  # the wall uplighters lean in where the wall counts (engine/uplights.py)
-    feed.set_hello(feedlib.hello(a, plan, rig, real, title=title, director=director, countdown=engine.surprise))
+    feed.set_hello(
+        feedlib.hello(
+            a, plan, rig, real, title=title, director=director, countdown=engine.surprise, read=engine.tc_read
+        )
+    )
+    listening = astra.Listener()  # GPT-6.3 Astra beside our analysis, when switched on: only shown
+    listening.playing(a, plan)
     bands = [a.band_norm(k) for k in a.bands_db]
 
     httpd = serve_http(http_port)
@@ -72,6 +79,7 @@ async def play(
                     last_phrase = i
                 if sender:
                     sender.send(engine.dmx(states))
+                feed.set_compared(listening.take())
                 if feed.watched:
                     beat, phase, _ = engine.beat_info(t)
                     guard = feedlib.guard_notes(engine)

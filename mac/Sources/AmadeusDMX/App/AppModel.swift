@@ -262,18 +262,21 @@ final class AppModel {
 
     func showWhatsNew() { whatsNewShown = releaseNotes?.upTo(updates.version) ?? [] }
     var playingFile: URL?
-    /// How the track that plays is played: the show of looks, or as a timecode show (written for the song on this rig
-    /// ahead of time; a live show switches it in the night card).
-    var playingAs: PlayProgram = .looks
+    /// How the track that plays was asked to be played: nil as remembered for the song, else switched to a timecode
+    /// show or off it, which is remembered for that song alone (a live show: the button on its deck).
+    var playingAs: PlayProgram?
+    /// It plays as a timecode show, or its show is being written.
+    var playsTimecode: Bool { playingAs == .timecode || (playingAs == nil && (timecodeLine != nil || feed.hello?.program == "timecode")) }
     /// The engine's last word on the timecode show of the track that plays: the step it is writing, or that it was
     /// written and saved, or played from the saved one (nil: none yet).
     var timecodeLine: String?
     /// …said for the now-playing card.
     var timecodeNote: String? {
-        guard playingAs == .timecode, let line = timecodeLine else { return nil }
+        guard playsTimecode, let line = timecodeLine else { return nil }
         if let r = line.range(of: #"\(\d/\d\): .*"#, options: .regularExpression) {  // "(2/4): casting the rig"
             return "Writing the timecode show for this set and rig \(line[r])…"
         }
+        if line.contains(".astra.timecode.json") { return "Written by GPT-6.3 Astra for this set and rig, and saved" }
         if line.contains("written and saved") { return "Written and saved for this set and rig: it plays from the saved show next time" }
         if line.contains("playing the saved show") { return "Playing the saved show, written earlier for this set and rig" }
         return nil
@@ -340,8 +343,8 @@ final class AppModel {
         // -play FILE [-playFrom SECONDS] [-timecode YES] (-lightshow YES: the timecode show, which replaced it)
         if let file = UserDefaults.standard.string(forKey: "play") {
             let from = UserDefaults.standard.double(forKey: "playFrom")
-            let program: PlayProgram = UserDefaults.standard.bool(forKey: "timecode")
-                || UserDefaults.standard.bool(forKey: "lightshow") ? .timecode : .looks
+            let program: PlayProgram? = UserDefaults.standard.bool(forKey: "timecode")
+                || UserDefaults.standard.bool(forKey: "lightshow") ? .timecode : nil
             DispatchQueue.main.async { self.play(URL(filePath: file), from: from, as: program) }
         }
         wallOutput.source = { [weak self] in
@@ -527,17 +530,17 @@ final class AppModel {
     }
 
     /// Play a track with the engine itself (no VirtualDJ): to try a set or a look. `program`: as a timecode
-    /// show or not (nil: as the track before). A timecode show is written first if there is none for this set
+    /// show or not, from now on for this song (nil: as remembered for it). A timecode show is written first if there is none for this set
     /// and rig yet (the engine says "Visualiser" once it is).
     func play(_ file: URL, from start: Double = 0, as program: PlayProgram? = nil) {
         guard let ws = workspace, !selectedSet.isEmpty else { return }
         section = .show  // starting a show: watch it
         playingFile = file
-        if let program { playingAs = program }
+        playingAs = program
         timecodeLine = nil
         runningWithDMX = sendArtNet
         var args = ["play", file.path, "--set", selectedSet, "--rig", selectedRig]
-        if let director = playingAs.director { args += ["--director", director] }
+        if let program { args += ["--timecode", program == .timecode ? "on" : "off"] }
         if sendArtNet { args.append("--artnet") }
         if start > 0 { args += ["--start", String(Int(start))] }
         if UserDefaults.standard.bool(forKey: "muted") { args.append("--mute") }   // -muted YES (testing)
@@ -548,19 +551,18 @@ final class AppModel {
 
     /// The track that plays as a timecode show or the show of looks: it starts again where it was.
     func setPlayProgram(_ program: PlayProgram) {
-        guard playingFile != nil, engineRunning, program != playingAs else { return }
-        playingAs = program
-        jump(to: feed.time)
+        guard playingFile != nil, engineRunning, (program == .timecode) != playsTimecode else { return }
+        jump(to: feed.time, as: program)
     }
 
     /// The track that plays, started again at `at` seconds (the timeline's click to jump). The old engine has to
     /// be gone first: it says so on the main actor, so waiting for it there would leave play() to find it running.
-    func jump(to at: Double) {
+    func jump(to at: Double, as program: PlayProgram? = nil) {
         guard let file = playingFile else { return }
         engine.stop()
         Task {
             for _ in 0..<80 where engine.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
-            play(file, from: at)
+            play(file, from: at, as: program)
         }
     }
 
@@ -654,7 +656,4 @@ final class AppModel {
 /// How a track on its own is played (Start › Play a Track…).
 enum PlayProgram: String {
     case looks, timecode
-
-    /// The engine's director for it (nil: the set's own).
-    var director: String? { self == .looks ? nil : rawValue }
 }

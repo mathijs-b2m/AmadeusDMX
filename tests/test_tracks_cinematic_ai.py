@@ -19,13 +19,14 @@ def shows_with(tmp_path, monkeypatch, genre, source):
     monkeypatch.setattr(pipeline, "get_plan", lambda *args, **kw: (a, plan))
     ts = tracks.TrackShows.__new__(tracks.TrackShows)  # no engine: only what the deck card is told
     ts.lock, ts.pending, ts.failed, ts.stood_in = threading.Lock(), set(), {}, {}
-    ts.director, ts.lightshow, ts.named, ts.rig = "openai", False, None, None
+    ts.director, ts.timecoded, ts.named, ts.rig = "openai", {}, None, None
+    ts.asked, ts.heard = {}, set()
     ts.status = {str(song): {}}
     ts.shows = {str(song): (a, plan, None, "rules")}
     installed = []
     ts._install = lambda f, a, p, d: installed.append(d)
     ts._step = lambda f, **kw: ts.status[f].update(kw)
-    ts._style_genre = lambda f: None
+    ts._style_genre = lambda f, director="": None
     return ts, str(song), installed
 
 

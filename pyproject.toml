@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-openai = ["openai>=2"]
+openai = ["openai>=3.76"]  # (audio input in the Responses API: audio/astra.py)
 usb = ["pyserial>=3.5", "ftd2xx>=1.3.8; sys_platform == 'win32'"]
 mixxx = ["python-rtmidi>=1.5; sys_platform != 'win32'"]  # Mixxx: its controller script talks MIDI (Windows: WinMM)
 djay = [  # djay: its window (Accessibility / UI Automation)

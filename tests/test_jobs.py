@@ -102,7 +102,7 @@ def test_a_separation_under_way_is_stopped_for_the_playing_track_and_done_later(
 
     monkeypatch.setattr(stems, "STEMS_DIR", tmp_path)
     monkeypatch.setattr(stems, "available", lambda: True)
-    monkeypatch.setattr(analysis, "readable_audio", lambda path, cache: path)
+    monkeypatch.setattr(analysis, "readable_audio", lambda path, cache=None: path)
     started, notes = [], set()
     monkeypatch.setattr(stems, "load_notes", lambda p: () if str(p) in notes else None)
     old, new = str(tmp_path / "old.wav"), str(tmp_path / "new.wav")

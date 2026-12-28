@@ -32,6 +32,8 @@ public final class LiveFeed {
     public private(set) var arc: ArcStatus?
     /// A timecode show playing live: the expressive pads and the song's feel dial, else nil.
     public private(set) var pads: PadStatus?
+    /// The songs that play as a timecode show (nil: an engine without them, or none connected).
+    public private(set) var timecodeSongs: [TimecodeSong]?
 
     /// The newest frame (any thread may read it; the receiver writes it).
     @ObservationIgnored private let box = OSAllocatedUnfairLock<(Frame?, Date)>(initialState: (nil, .distantPast))
@@ -112,7 +114,7 @@ public final class LiveFeed {
             while !Task.isCancelled {
                 let msg = try await task.receive()
                 let first = !connected
-                if !connected { connected = true; await feed?.set(state: .connected, gen: gen) }
+                if !connected { connected = true; await feed?.set(state: .connected, gen: gen); await feed?.set(timecodeSongs: nil, gen: gen) }
                 let data: Data
                 switch msg {
                 case .string(let s): data = Data(s.utf8)
@@ -123,6 +125,8 @@ public final class LiveFeed {
                 switch m {
                 case .hello(let h):
                     await feed?.set(hello: h, gen: gen)
+                case .timecodeSongs(let s):
+                    await feed?.set(timecodeSongs: s, gen: gen)
                 case .glow(let fx):
                     glowBox.withLock { $0 = (fx, Date()) }
                 case .frame(let f):
@@ -162,6 +166,7 @@ public final class LiveFeed {
     private func clearDecks(gen: Int) { if gen == generation, !decks.isEmpty { decks = [] } }
 
     private func set(state s: State, gen: Int) { if gen == generation, state != s { state = s } }
+    private func set(timecodeSongs s: [TimecodeSong]?, gen: Int) { if gen == generation, timecodeSongs != s { timecodeSongs = s } }
     private func set(hello h: Hello?, gen: Int) { if gen == generation { hello = h } }
 
     private func update(gen: Int, time t: Double, phrase p: Int, decks d: [DeckInfo]?, guard g: [String: String], link l: LinkStatus?,
@@ -172,7 +177,8 @@ public final class LiveFeed {
         if k != aiKey { aiKey = k }
         if a != arc { arc = a }
         time = t
-        if p != phrase { phrase = p }
+        let shown = hello?.listed(p, at: t) ?? p
+        if shown != phrase { phrase = shown }
         if let d, d != decks { decks = d }
         if g != laserGuard { laserGuard = g }
         if let f { fps = f }

@@ -187,7 +187,7 @@ public static class PlayPanel
 {
     static readonly string[] Audio = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aiff", ".aif", ".opus"];
 
-    public static async void Choose(AppModel model, Window window, PlayProgram program = PlayProgram.Looks)
+    public static async void Choose(AppModel model, Window window, PlayProgram? program = null)
     {
         var picker = new FileOpenPicker(window.AppWindow.Id)
         {

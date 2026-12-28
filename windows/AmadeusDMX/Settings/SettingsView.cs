@@ -221,7 +221,55 @@ public sealed class DirectorSettings(AppModel model)
         Form.Page(680,
             new DirectorChoiceSection(model).Build(),
             Form.Section(L("AI Director: OpenAI API key"), [new OpenAIKeyView(model).Build()],
-                L("With a key, the AI director (OpenAI) decides the show; without one, the rule-based director does. Your key is kept in Windows Credential Manager and handed to the engine when it starts, never written to a file, and only sent to OpenAI.")));
+                L("With a key, the AI director (OpenAI) decides the show; without one, the rule-based director does. Your key is kept in Windows Credential Manager and handed to the engine when it starts, never written to a file, and only sent to OpenAI.")),
+            new AstraSection(model).Build());
+}
+
+/// The Astra experiment, off by default: GPT-6.3 Astra hears the song and directs its show (amadeus/director/astra.py,
+/// amadeus/timecode/reading.py).
+public sealed class AstraSection(AppModel model)
+{
+    readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+
+    public FrameworkElement Build()
+    {
+        _host.Loaded += (_, _) => Show();
+        Show();
+        return _host;
+    }
+
+    void Show()
+    {
+        var shows = model.Workspace?.IntegrationSetting("astra", "shows") ?? false;
+        var write = UI.Toggle("", shows, v => { model.Workspace?.SetIntegrationSetting("astra", "shows", v); Show(); }).Disabled(model.Workspace is null);
+        var rows = new List<UIElement?>
+        {
+            Form.Row(UI.VStack(2, UI.Text(L("Let GPT-6.3 Astra direct the shows")),
+                    UI.Text(L("It listens to the whole song, cuts it into its own phrases and designs the show for them: every normal show, instead of the set's decision model, and every timecode show. Amadeus' own show plays until it is ready."), Font.Caption).Secondary().Wrap()),
+                write),
+        };
+        if (shows && KeySource.Current(Keychain.OpenAIKey, model.Workspace).Where == KeySource.Kind.None)
+            rows.Add(Form.Note("exclamationmark.triangle", L("Needs an OpenAI API key: enter one above."), Tint.Orange));
+        rows.Add(Costs());
+        _host.Content = Form.Section(L("Experiment"), rows,
+            L("Off by default. The whole recording of every track, up to 20 minutes, is sent to OpenAI, without its title. Takes effect at the next track."));
+    }
+
+    /// What it costs, before it is switched on: OpenAI bills the user's own key, song by song.
+    static Stack Costs()
+    {
+        static UIElement Price(string what, string price) => Form.Row(what, UI.Text(price, Font.Title3));
+        static UIElement Point(string text) => UI.Text("•  " + text, Font.Callout).Secondary().Wrap();
+        return UI.VStack(8,
+            UI.Text(L("This costs money for every new song"), Font.Headline).Wrap(),
+            Price(L("Normal show, per song"), "$0.15 – $0.25"),
+            Price(L("Timecode show, per song"), "$0.25 – $0.70"),
+            Price(L("For example: a night of 50 new songs, normal shows"), "$7.50 – $12.50"),
+            Point(L("OpenAI charges this to your own API key. The amounts are estimates; long songs cost the most.")),
+            Point(L("Loading a new song on a deck is enough to be charged, even if you don't play it.")),
+            Point(L("Each show is paid once. After that it is saved and plays for free.")),
+            Point(L("A normal and a timecode show of the same song are paid separately. A rig with other kinds of lights can mean paying again for a normal show.")));
+    }
 }
 
 /// What each DJ software integration needs or may do: one section per DJ software.
