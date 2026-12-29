@@ -499,6 +499,7 @@ final class AppModel {
     /// What to do while the show waits for the DJ software.
     var djWaiting: String {
         if let remoteDJ { return "Waiting for \(remoteDJ)…" }
+        if !feed.decks.isEmpty { return "\(djName) is connected. Press play: the lights start with the music." }  // between songs: no setup steps
         return liveSource?.waiting ?? "Load a track in VirtualDJ with AmadeusLink as master effect."
     }
 

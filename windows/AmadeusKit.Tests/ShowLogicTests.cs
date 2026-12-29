@@ -383,6 +383,14 @@ public class ShowLogicTests
         DeckInfo D(double vol) => new() { Deck = 1, Track = "a", Vol = vol, Play = true, Status = s };
         Assert.Equal(Decks.Shape([D(0.2)], null), Decks.Shape([D(0.9)], null));
         Assert.NotEqual(Decks.Shape([D(0.2)], null), Decks.Shape([D(0.2) with { Play = false }], null));
+        Assert.NotEqual(Decks.Shape([D(0.2)], null, 1), Decks.Shape([D(0.2)], null, 2));  // another deck on the banner
+        // nor do the preparation and the Timecode switch: a rebuilt card blinks
+        Assert.Equal(Decks.Shape([D(0.2)], null), Decks.Shape([D(0.2) with { Timecode = true, Status = s with { Elapsed = 76, Stems = "done", Timecode = "running", TimecodeStep = 2 } }], null));
+        // the steps follow what they show, not every second the engine counts
+        var prepared = s with { Stems = "done", Ai = "done", Copy = "done" };
+        Assert.Equal(Decks.StepsShape(prepared), Decks.StepsShape(prepared with { Elapsed = 76 }));
+        Assert.NotEqual(Decks.StepsShape(s), Decks.StepsShape(s with { Elapsed = 76 }));  // (the instruments' clock)
+        Assert.NotEqual(Decks.StepsShape(s), Decks.StepsShape(s with { AiDone = 4 }));
     }
 
     [Fact]

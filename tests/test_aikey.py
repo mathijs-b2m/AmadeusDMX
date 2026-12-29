@@ -239,6 +239,45 @@ def test_a_key_entered_later_is_asked(monkeypatch):
     assert aikey.may_ask()
 
 
+def test_the_clock_stops_once_a_track_is_prepared():
+    from amadeus.rig.loader import load_rig
+    from amadeus.show import tracks
+
+    shows = tracks.TrackShows(load_rig("tests/sets/small.json"), "openai", Path("."))
+    shows._step(__file__, stems="running")
+    assert shows.progress(__file__)["elapsed"] == 0
+    shows._step(__file__, stems="done", ai="running")
+    assert "elapsed" in shows.progress(__file__)
+    shows._step(__file__, ai="done")
+    st = shows.progress(__file__)
+    assert "elapsed" not in st and "since" not in st  # (it ticked on all night: the card redrew every second)
+
+
+@pytest.mark.parametrize("key, ai", [("", "n/a"), ("sk-test", None)])
+def test_without_a_key_the_first_show_is_already_the_rules(monkeypatch, key, ai):
+    from amadeus.rig.loader import load_rig
+    from amadeus.show import tracks
+
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    shows = tracks.TrackShows(load_rig("tests/sets/small.json"), "openai", Path("."))
+    monkeypatch.setattr(shows, "_look_up", lambda f: None)
+    monkeypatch.setattr(shows, "_quick", lambda f: "rules")
+    shows._first_show(__file__)
+    assert shows.progress(__file__).get("ai") == ai
+
+
+def test_ollama_not_running_is_found_out_at_once():
+    import socket
+
+    from amadeus.web.rig import _listening
+
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        port = s.getsockname()[1]
+        assert _listening(f"http://localhost:{port}") and _listening(f"http://127.0.0.1:{port}")
+    assert not _listening(f"http://localhost:{port}")
+    assert _listening("http://studio-pc:11434")  # another computer: asked itself
+
+
 def test_a_step_that_crashes_does_not_stay_at_work(monkeypatch):
     from amadeus import pipeline
     from amadeus.rig.loader import load_rig

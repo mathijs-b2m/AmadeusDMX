@@ -93,10 +93,12 @@ public sealed class EngineFooter(AppModel model, MainWindow window)
 {
     public FrameworkElement Build()
     {
-        // rebuilt when the app's state or the power meter changes, and when the feed's link or kind changes (not
-        // with every frame's time: a button rebuilt 5 times a second can't be clicked). The link comes with every
-        // feed update: its jitter moves in place, only another DJ laptop or the link going up or down rebuilds.
-        var live = UI.Live([model, model.Power], Content)
+        // rebuilt when the app's state changes, and when the feed's link or kind changes (not with every frame's
+        // time: a button rebuilt 5 times a second can't be clicked). The link comes with every feed update: its
+        // jitter moves in place, only another DJ laptop or the link going up or down rebuilds. The power meter's
+        // numbers move in place too (PowerLine): a rebuild for every sample, all night, piles up in Windows' memory.
+        var live = UI.Live([model], Content)
+            .BindAll(model.Power, c => { if (PowerShape() != _power) c.Rebuild(Content); })
             .Bind(model.Feed, [nameof(LiveFeed.Link), nameof(LiveFeed.Lite), nameof(LiveFeed.State)], c =>
             {
                 var feed = model.Feed;
@@ -117,13 +119,18 @@ public sealed class EngineFooter(AppModel model, MainWindow window)
     }
 
     string? _shape;
+    (bool, bool, bool, bool, bool)? _power;
     TextBlock? _linkLine;
+
+    (bool, bool, bool, bool, bool) PowerShape() =>
+        (model.Power.Measured, model.Power.StageIsHeavy, model.Power.OnBattery, model.Power.LowPower, model.Power.Hot);
 
     static string LinkLine(LinkStatus link) => link.Up ? L("{0} · {1:F0} ms jitter", link.Name, link.JitterMs) : L("{0}: link down", link.Name);
 
     UIElement Content()
     {
         _shape = $"{model.Feed.Link?.Name}|{model.Feed.Link?.Up}|{model.Feed.Lite}|{model.Feed.State}";
+        _power = PowerShape();
         _linkLine = null;
         var state = model.ShowState;
         var fps = model.Feed.State == FeedState.Connected && state.IsActive && !model.Feed.Lite
@@ -268,16 +275,20 @@ public static class PowerLine
 {
     public static FrameworkElement Build(PowerMeter power, bool stageOn) =>
         UI.VStack(2,
-            Row(L("Lights"), power.Engine.Cpu, null),
-            stageOn ? Row(L("3D stage"), power.Stage.Cpu, power.Gpu) : null)
+            Row(power, L("Lights"), () => power.Engine.Cpu, null),
+            stageOn ? Row(power, L("3D stage"), () => power.Stage.Cpu, () => power.Gpu) : null)
         .Tooltip(L("CPU use (100% = one core) of the light engine and of the app's 3D stage, and the GPU time the stage takes. Measured every {0} s.",
                    (int)PowerMeter.Interval.TotalSeconds));
 
     // one line each, however narrow the sidebar: a taller footer would push the show's timeline out of the window
-    static FrameworkElement Row(string name, double cpu, double? gpu) =>
+    static FrameworkElement Row(PowerMeter power, string name, Func<double> cpu, Func<double>? gpu) =>
         UI.HStack(6,
             UI.Text(name, Font.Caption).Secondary().Frame(width: 58),
-            UI.Text(gpu is { } g ? L("{0:F0}% CPU · GPU {1:F0}%", cpu * 100, g * 100) : L("{0:F0}% CPU", cpu * 100), Font.Caption).Secondary().Lines(1));
+            UI.Text("", Font.Caption).Secondary().Lines(1).BindAll(power, t =>
+            {
+                var text = gpu is null ? L("{0:F0}% CPU", cpu() * 100) : L("{0:F0}% CPU · GPU {1:F0}%", cpu() * 100, gpu() * 100);
+                if (t.Text != text) t.Text = text;
+            }));
 }
 
 /// The 3D stage costs more than the show can spare: say so, and offer Perform Only.

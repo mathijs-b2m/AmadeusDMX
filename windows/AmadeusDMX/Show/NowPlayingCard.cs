@@ -21,7 +21,7 @@ public sealed class NowPlayingCard(AppModel model)
 
     /// Turn Off pressed: on which program, when (it says so until the program has gone, or for a while).
     (string Program, DateTime At)? _turningOff;
-    string? _bannerShown;   // the banner as last built: program and note (the arc only rebuilds the card when it changes)
+    string? _bannerShown;   // the banner as last built: program and note (the arc and the decks only rebuild the card when it changes)
 
     /// What the banner says after Turn Off while the program still plays: the new plan waiting for the next phrase,
     /// or being made (null: not pressed, or long ago: the button again).
@@ -43,7 +43,12 @@ public sealed class NowPlayingCard(AppModel model)
         return ProgramBanner.Build(program, off is null ? null : () => { _turningOff = (program, DateTime.Now); off(); }, OffNote(program));
     }
 
-    string BannerKey() => model.Feed.Hello is { } h ? $"{Program(h)}|{OffNote(Program(h))}" : "";
+    string BannerKey()
+    {
+        if (model.Feed.Hello is not { } h) return "";
+        var deck = GenreArt.Active(model.Feed.Decks) is { Timecode: true } d ? $"{d.Deck}:{d.Track}" : "";  // whose show Turn Off switches off
+        return $"{Program(h)}|{OffNote(Program(h))}|{deck}";
+    }
 
     readonly PadsCard _pads = new(model);  // (one for the card's life: its MIDI and keys outlive a rebuild)
 
@@ -52,7 +57,7 @@ public sealed class NowPlayingCard(AppModel model)
         // rebuilt when the state, the track, the phrase or the guard changes; the times follow the feed by themselves
         var live = UI.Live(model, Content, nameof(AppModel.ShowState), nameof(AppModel.ShowTitle), nameof(AppModel.DjWaiting), nameof(AppModel.CurrentSet), nameof(AppModel.TimecodeNote))
             .Bind(model.Feed, [nameof(LiveFeed.Hello), nameof(LiveFeed.Phrase), nameof(LiveFeed.LaserGuard)], c => c.Rebuild(Content))
-            .Bind(model.Feed, nameof(LiveFeed.Arc), c => { if (BannerKey() != _bannerShown) c.Rebuild(Content); });
+            .Bind(model.Feed, [nameof(LiveFeed.Arc), nameof(LiveFeed.Decks)], c => { if (BannerKey() != _bannerShown) c.Rebuild(Content); });
         return ShowUI.Glass(live).MaxWidth(420).Leading();
     }
 
