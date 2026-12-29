@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- **Denon DJ players (experimental):** a live show can follow standalone Denon players with Engine DJ OS over the network, without DJ software. Tested on a Prime 4 so far: try your player before a gig.
+
+### Español
+
+- **Reproductores Denon DJ (experimental):** un show en vivo puede seguir por la red los reproductores autónomos Denon con Engine DJ OS, sin software de DJ. Por ahora se ha probado con un Prime 4: prueba tu reproductor antes de un evento.
+
 ## 1.13.0
 
 - **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.

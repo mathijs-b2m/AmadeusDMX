@@ -44,6 +44,16 @@
     }
   },
   {
+    "name": "stagelinq",
+    "app": "Engine DJ (Denon players)",
+    "module": "amadeus.show.sources.stagelinq",
+    "class": "StageLinq",
+    "about": "Denon DJ players with Engine DJ OS (SC5000/SC6000, Prime 4/2/Go, SC Live): StageLinQ, over the network (UDP 51337); opts port, broadcast, fetch=0",
+    "position": "exact",
+    "verified": "Prime 4 (Engine DJ OS 5.4.0) with 4 decks playing, on Windows: some 30 readings/s, longest gap 114 ms; hot cues, pitch moves and the crossfader not yet",
+    "waiting": "Connect the Denon player and this computer to the same network (cable) and load a track."
+  },
+  {
     "name": "replay",
     "app": "a recording",
     "module": "amadeus.show.sources.replay",
