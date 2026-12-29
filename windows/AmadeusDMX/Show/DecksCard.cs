@@ -324,7 +324,11 @@ public sealed class DecksCard(AppModel model)
     }
 
     /// A preparation step as its icon (static: a spinning icon would redraw the window every frame), explained on hover.
-    static FrameworkElement StepChip(Decks.Step step) =>
-        ShowUI.Capsule(UI.HStack(3, UI.Icon(step.Icon, Theme.Size(Font.Caption2)), step.Extra is null ? null : UI.Text(step.Extra, Font.Caption2)).Foreground(ShowUI.Brush(step.Tone)),
-                       ShowUI.Brush(step.Tone, 0.18), 6, 3).Tooltip(step.Hint);
+    static FrameworkElement StepChip(Decks.Step step)
+    {
+        var extra = step.Extra is null ? null : UI.Text(step.Extra, Font.Caption2);
+        if (extra is not null) Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(extra, FontNumeralAlignment.Tabular);  // the seconds tick without moving the chips beside them
+        return ShowUI.Capsule(UI.HStack(3, UI.Icon(step.Icon, Theme.Size(Font.Caption2)), extra).Foreground(ShowUI.Brush(step.Tone)),
+                              ShowUI.Brush(step.Tone, 0.18), 6, 3).Tooltip(step.Hint);
+    }
 }

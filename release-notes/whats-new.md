@@ -11,22 +11,6 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
-## Unreleased
-
-- **Windows:** the genre picture and the *Timecode Show* switch on the deck card no longer flicker every second, and the card asks less of the computer.
-- **Windows:** the app no longer uses more and more memory while a show runs.
-- Without an OpenAI key a deck says *rules* right away, not *quick plan* until the instruments are separated.
-- **Windows:** the list of decision models opens at once when Ollama isn't running; it took about 4 seconds.
-- Between songs the app says your DJ software is connected, instead of showing how to set it up again.
-
-### Español
-
-- **Windows:** la imagen del género y el interruptor *Show con timecode* de la tarjeta de los decks ya no parpadean cada segundo, y la tarjeta le exige menos a la computadora.
-- **Windows:** la app ya no usa cada vez más memoria mientras corre un show.
-- Sin una clave de OpenAI, un deck dice *reglas* enseguida, no *plan rápido* hasta que se separan los instrumentos.
-- **Windows:** la lista de modelos de decisión se abre al instante cuando Ollama no está abierto; tardaba unos 4 segundos.
-- Entre canciones, la app dice que tu software de DJ está conectado, en vez de mostrar otra vez cómo configurarlo.
-
 ## 1.13.0
 
 - **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.
@@ -72,6 +56,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Some songs were counted at three quarters of their tempo, with the lights beside the beat (Katrina & The Waves' "Walking On Sunshine", some house tracks). They now run on the beat. Every song is analysed again the first time you play it.
 - Without an OpenAI key, a deck says *rules* instead of *quick plan*: no other plan is coming.
 - **Heads that mix their colour (CMY)**, like a MAC 700, no longer send their colour filters back and forth between two flashes of one colour, and no longer show a wrong colour as a flash starts: they go to their next colour while dark. The visualizer now shows the filters travel.
+- **Windows:** the deck card asks less of the computer.
+- **Windows:** the app no longer uses more and more memory while a show runs.
+- **Windows:** the list of decision models opens at once when Ollama isn't running; it took about 4 seconds.
+- Between songs the app says your DJ software is connected, instead of showing how to set it up again.
 
 ### Español
 
@@ -118,6 +106,10 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - Algunas canciones se contaban a tres cuartos de su tempo, con las luces fuera del beat ("Walking On Sunshine" de Katrina & The Waves, algunas pistas house). Ahora van con el beat. Cada canción se analiza de nuevo la primera vez que la reproduces.
 - Sin una clave de OpenAI, un deck dice *reglas* en vez de *plan rápido*: no va a llegar otro plan.
 - **Las cabezas que mezclan su color (CMY)**, como una MAC 700, ya no mueven sus filtros de color de un lado a otro entre dos destellos del mismo color, ni muestran un color equivocado al empezar un destello: van a su próximo color mientras están apagadas. El visualizador ahora muestra cómo se mueven los filtros.
+- **Windows:** la tarjeta de los decks le exige menos a la computadora.
+- **Windows:** la app ya no usa cada vez más memoria mientras corre un show.
+- **Windows:** la lista de modelos de decisión se abre al instante cuando Ollama no está abierto; tardaba unos 4 segundos.
+- Entre canciones, la app dice que tu software de DJ está conectado, en vez de mostrar otra vez cómo configurarlo.
 
 ## 1.12.2
 

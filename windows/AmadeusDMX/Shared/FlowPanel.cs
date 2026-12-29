@@ -9,6 +9,10 @@ public sealed partial class FlowPanel : Panel
     public double Spacing { get; set; } = 6;
     public double LineSpacing { get; set; } = 4;
 
+    /// Windows rounds sizes to whole pixels of the screen: a row given just the width it asked for can come out a
+    /// fraction short, and its last chip would jump to a second line.
+    const double Rounding = 1;
+
     protected override Size MeasureOverride(Size available)
     {
         double x = 0, y = 0, line = 0, widest = 0;
@@ -17,7 +21,7 @@ public sealed partial class FlowPanel : Panel
             c.Measure(new Size(available.Width, double.PositiveInfinity));
             var s = c.DesiredSize;
             if (s.Width == 0 && s.Height == 0) continue;  // collapsed
-            if (x > 0 && x + s.Width > available.Width) { y += line + LineSpacing; x = 0; line = 0; }
+            if (x > 0 && x + s.Width > available.Width + Rounding) { y += line + LineSpacing; x = 0; line = 0; }
             x += s.Width + Spacing;
             line = Math.Max(line, s.Height);
             widest = Math.Max(widest, x - Spacing);
@@ -32,7 +36,7 @@ public sealed partial class FlowPanel : Panel
         {
             var s = c.DesiredSize;
             if (s.Width == 0 && s.Height == 0) { c.Arrange(new Rect(0, 0, 0, 0)); continue; }
-            if (x > 0 && x + s.Width > final.Width) { y += line + LineSpacing; x = 0; line = 0; }
+            if (x > 0 && x + s.Width > final.Width + Rounding) { y += line + LineSpacing; x = 0; line = 0; }
             c.Arrange(new Rect(x, y, s.Width, s.Height));
             x += s.Width + Spacing;
             line = Math.Max(line, s.Height);
