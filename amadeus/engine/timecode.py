@@ -959,9 +959,7 @@ class TimecodeMixin(LightshowMixin):
             spots = _turn(np.repeat(poses[:1], len(top), 0), poses[1], top, ease=False)
             if how == "jump":  # it stands there, lit: never at the audience's eyes, where it would be dark
                 spots = self._tc_safe(spots, j)
-                if np.einsum("ij,ij->i", spots[1:], spots[:-1]).min() < np.cos(
-                    np.radians(1.0)
-                ):
+                if np.einsum("ij,ij->i", spots[1:], spots[:-1]).min() < np.cos(np.radians(1.0)):
                     spots = np.repeat(spots[:1], len(spots), 0)  # (the rise would cross them)
             first, last = spots[0], spots[-1]
             if waits:  # on from the wobble before: the pan turns between the two
