@@ -350,7 +350,8 @@ def test_the_heads_sway_mirrored(show):
     j = 0
     k = int(np.argmin([abs(x - (2 * mid - xs[j])) for x in xs]))
     assert k != j
-    ts = np.linspace(10, 30, 50)
+    ts = np.linspace(10, 25, 50)
+    assert not any(w["t"] - 1 < ts[-1] and w["end"] + 1 > ts[0] for w in e.tc_waves)  # (a wave runs across the rig)
     a, b = e._cinematic_head_dirs(ts, j), e._cinematic_head_dirs(ts, k)
     # their sway moves together: the change in height over time is the same on both sides
     assert np.corrcoef(np.diff(a[:, 2]), np.diff(b[:, 2]))[0, 1] > 0.9

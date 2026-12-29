@@ -50,7 +50,6 @@ BED_TOP = 0.75  # the beds under the notes outside the peaks sit this much lower
 CELL_HOLD, CELL_RELEASE = 0.1, 0.4  # a cell's note in a pattern, in steps: short, so the pattern travels
 CELL_SPREAD = 0.8  # the pattern runs over the bar in this much of a step (the last cell lights here)
 LEAN_DEG = 35.0  # the surprise: leaning in this far from straight up …
-EYE_MARGIN_DEG = 3.0  # … never under the eye rule for low heads (audience_min_up_deg) plus this
 SURPRISE_HOLD_BEATS = 16  # leaning for four bars, then back up
 COMET_RELEASE = 1.2  # a comet's cells let go this slowly: a long tail behind the head
 JOE_LEVEL = 0.5  # Uncle Joe: the uplighters never go under this
@@ -138,20 +137,17 @@ class UplightsMixin:
                     self.up_aim[e["id"]] = (0.0, 0.0, 0.0, 0.0)
                 continue
             pan, up = geometry.to_dmx(fx, defn, *geometry.ik(fx, defn, np.array([0.0, 0.0, 1.0]), None))
-            lean_deg = LEAN_DEG
-            if st.get("eye_safety"):
-                lean_deg = min(lean_deg, 90.0 - st["audience_min_up_deg"] - EYE_MARGIN_DEG)
             r = math.radians(fx.get("rot_deg", 0.0))
             front = np.array([-math.sin(r), math.cos(r)])  # the way the bar tilts (its front, seen from above)
             middle = np.array([st["width_m"] / 2, float(st.get("room_depth_m") or 6.0) / 2]) - pos[:2]
             if front @ middle < 0:
                 front = -front
-            a = math.radians(lean_deg)
+            a = math.radians(LEAN_DEG)
             d = np.array([front[0] * math.sin(a), front[1] * math.sin(a), math.cos(a)])
             _, lean = geometry.to_dmx(fx, defn, *geometry.ik(fx, defn, d, None))
             speed = float(defn.get("motion", DEFAULT_MOTION)["tilt_speed_dps"])
             for e in cells:
-                self.up_aim[e["id"]] = (pan, up, lean, max(0.15, lean_deg / max(speed, 1.0)))
+                self.up_aim[e["id"]] = (pan, up, lean, max(0.15, LEAN_DEG / max(speed, 1.0)))
         self._init_ring(units, rig, fixtures)
         placed.sort(key=lambda p: p[0])  # from the stage to the back of the room
         for y, ids in placed:
