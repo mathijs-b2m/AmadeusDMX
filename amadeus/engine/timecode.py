@@ -57,7 +57,7 @@ from amadeus.director.style import NAMED
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
-from amadeus.engine.motion import DEFAULT_MOTION, LOW_HEAD_M
+from amadeus.engine.motion import DEFAULT_MOTION, LOW_HEAD_M, MOTION_FPS
 from amadeus.engine.state import State
 from amadeus.engine.strobing import FLASH_ON_S
 from amadeus.engine.timing import STRIKE
@@ -537,6 +537,10 @@ class TimecodeMixin(LightshowMixin):
         if any(a <= t < b for a, b in wobbling.stretches(self.tc_wob)):  # a wobble: tight beams
             for eid in heads:
                 out[eid].zoom = 0.0
+            s = next(s for s in reversed(self.tc_wob) if s["t"] <= t)
+            for j, e in enumerate(self.heads):  # (dark until the light jumps back: its colour stays, no wheel turns)
+                if e["id"] in out and s.get("how", {}).get(self._motor_owner(j), [""])[0] == "jump":
+                    out[e["id"]].r, out[e["id"]].g, out[e["id"]].b = s["c"]
         for ids, lv, rgb in self.tc_base:
             v = float(lv[k])
             if v <= 0.005:
@@ -737,12 +741,14 @@ class TimecodeMixin(LightshowMixin):
         }
 
     def _tc_wobble(self, show: dict) -> None:
-        """Where the bass wobbles the heads play it (timecode/wobble.py), and only by tilting: their light stays on, in
-        one colour, in place of their hits, chases and strobes there. The other lights play on. (Changes `show`.)"""
+        """Where the bass wobbles the heads play it (timecode/wobble.py): they tilt, lit, or the light jumps between
+        them where they are too slow, in one colour, in place of their hits, chases and strobes there. The other lights
+        play on. (Changes `show`.)"""
         ups = set(self.uplight_ids or ())
         heads = [e["id"] for e in self.heads if e["id"] not in ups]
         if not self.tc_wobbles or not heads:
             return
+        self._tc_cast_wobble(set(heads))
         show["wobble"] = self.tc_wobbles
         wheels = set(wheel_fixtures(self.rig))
         spans = wobbling.stretches(self.tc_wobbles)
@@ -770,27 +776,33 @@ class TimecodeMixin(LightshowMixin):
                     rel = min(c["rel"], left - hold)
                     cues.append({**c, "ids": hit, "hold": round(hold, 4), "rel": round(rel, 4)})
             show["cues"] = cues
-            if room:
-                fades = []
-                for f in show.get("fades", []):
-                    hit = [i for i in f["ids"] if i in mine]
-                    if not hit:
-                        fades.append(f)
-                        continue
-                    if rest := [i for i in f["ids"] if i not in mine]:
-                        fades.append({**f, "ids": rest})
-                    keys = f["keys"]
-                    for a, b in spans:
-                        keys = _hush(keys, max(a - room, 0.06), b + room)
-                    fades.append({**f, "ids": hit, "keys": keys})
-                show["fades"] = fades
+            # (the glow under the hits too: a head whose turn it isn't is dark)
+            if "fades" not in show:
+                continue
+            fades = []
+            for f in show["fades"]:
+                hit = [i for i in f["ids"] if i in mine]
+                if not hit:
+                    fades.append(f)
+                    continue
+                if rest := [i for i in f["ids"] if i not in mine]:
+                    fades.append({**f, "ids": rest})
+                keys = f["keys"]
+                for a, b in spans:
+                    keys = _hush(keys, max(a - room, 0.06), b + room)
+                fades.append({**f, "ids": hit, "keys": keys})
+            show["fades"] = fades
         cues, mine = show["cues"], set(heads)
         for a, b in spans:
             cols = self._colours(self.decision_at(a + 0.05)[1])
             had = seen.get((a, b))
             colour = [round(float(x), 3) for x in (max(had, key=had.get) if had else cols[1 % len(cols)])]
-            cues.append({"t": round(a, 4), "ids": heads, "lv": 1.0, "hold": round(b - a, 4), "rel": 0.15, "c": colour,
-                         "lane": "wobble"})  # fmt: skip
+            for s in self.tc_wobbles:
+                if a - 1e-3 <= s["t"] < b:
+                    s["c"] = colour
+            for ids, t, end, rel in self._tc_wobble_light(heads, a, b):
+                cues.append({"t": round(t, 4), "ids": ids, "lv": 1.0, "hold": round(end - t, 4), "rel": rel,
+                             "c": colour, "lane": "wobble"})  # fmt: skip
         show["cues"] = sorted(cues, key=lambda c: c["t"])
         strobes = []
         for q in show.get("strobes", []):
@@ -896,6 +908,51 @@ class TimecodeMixin(LightshowMixin):
             s.dimmer = v if eid in heads else max(v, rigwave.FLOOR)
             s.r, s.g, s.b = w["wheel"] if eid in wheels else rigwave.colour(max(d, 0.0), w["colours"])
 
+    def _tc_cast_wobble(self, heads: set[str]) -> None:
+        """Which head plays the wobbles how: by its motor and its light (`wobbling.cast`)."""
+        motors: dict[str, list[int]] = {}
+        for j, e in enumerate(self.heads):
+            if e["id"] in heads:  # (the cells of one bar share its motor: the bar's middle says what they all play)
+                motors.setdefault(self._motor_owner(j), []).append(j)
+        flashes = self.tc_hz > 0  # (a strobe-free set: no light goes on and off, they tilt in turn)
+        wobbling.cast(
+            self.tc_wobbles,
+            [
+                (
+                    owner,
+                    float(np.mean([float(self.heads[j].get("x", 0.5)) for j in js])),
+                    self.head_fx[js[0]][1].get("motion", DEFAULT_MOTION),
+                    not flashes or bool(fxlib.lamp(self.head_fx[js[0]][1])),
+                )
+                for owner, js in motors.items()
+            ],
+            1.0 / (flashlimit.limit(self.rig["safety"]) or min(self.tc_hz, strobe.DIMMER_MAX_HZ)) if flashes else 0.0,
+        )
+
+    def _tc_wobble_light(self, heads: list[str], a: float, b: float) -> list[tuple[list[str], float, float, float]]:
+        """The heads' light over a stretch of wobbles: (who, from, to, release), each lit on without a gap while its
+        next light follows at once."""
+        owner = {e["id"]: self._motor_owner(j) for j, e in enumerate(self.heads)}
+        spans: dict[str, list[list[float]]] = {}
+        for s in self.tc_wobbles:
+            if not a - 1e-3 <= s["t"] < b:
+                continue
+            lit = [(t, end, set(who)) for t, end, who in s["lit"]]
+            lit.append((s["t"], s["end"], {o for o, h in s["how"].items() if h[0] != "jump"}))
+            for t, end, who in sorted(lit, key=lambda q: q[0]):
+                for i in heads:
+                    if owner[i] in who:
+                        mine = spans.setdefault(i, [])
+                        if mine and t - mine[-1][1] < 1e-3:
+                            mine[-1][1] = end
+                        else:
+                            mine.append([t, end])
+        same: dict[tuple[float, float], list[str]] = {}
+        for i, on in spans.items():
+            for t, end in on:
+                same.setdefault((t, end), []).append(i)
+        return [(ids, t, end, 0.15 if end >= b - 1e-3 else wobbling.JUMP_REL_S) for (t, end), ids in same.items()]
+
     def _tc_find_struck(self) -> dict | None:
         """The hits off the beat grid this track has (timecode/struck.py): a speed-up in any music with a groove, a
         chopped synth in club music only (a guitar picking triplets is no stutter)."""
@@ -972,7 +1029,8 @@ class TimecodeMixin(LightshowMixin):
 
     def _tc_wobble_dirs(self, ts: np.ndarray, j: int, out: np.ndarray) -> np.ndarray:
         """Head j's directions with its wobbles in them: turned to their place in time for the first wub, up and down
-        with every wub, and back into the show's picture. `out`: where the show has it otherwise."""
+        with the wubs (or standing high or low, for the light to jump to: `wobbling.cast`), and back into the show's
+        picture. `out`: where the show has it otherwise."""
         segments = self.tc_wob
         if not segments or self.heads[j]["id"] in (self.uplight_ids or ()):
             return out
@@ -988,8 +1046,19 @@ class TimecodeMixin(LightshowMixin):
         out = out.copy()
         ends: dict[tuple, np.ndarray] = {}
         for n, s in enumerate(segments):
-            az, phase = wobbling.part(s["move"], side, outward, ring, rings)
-            goals, deg = wobbling.keys(s["at"], phase, vmax, acc, 1.0 if self._tc_is_bar(j) else wobbling.SNAP)
+            how, az, level = s.get("how", {}).get(owners[j]) or (
+                "snap",
+                *wobbling.part(s["move"], side, outward, ring, rings),
+            )  # (struck.py's snaps are cast by nobody)
+            if how == "jump":  # in its place, rising a little all the while
+                k = np.linspace(0.0, 1.0, 1 + max(int((s["end"] - s["t"]) * MOTION_FPS), 1))
+                rise = level * (1 - wobbling.JUMP_DRIFT) + wobbling.JUMP_DRIFT * k
+                goals = list(zip(s["t"] + k * (s["end"] - s["t"]), 2 * rise - 1))
+                deg = wobbling.JUMP_DEG
+            else:
+                at = wobbling.in_turn(s["at"], int(level)) if how == "turns" else s["at"]
+                snap = 1.0 if self._tc_is_bar(j) else wobbling.SNAP
+                goals, deg = wobbling.keys(at, int(level), vmax, acc, snap)
             deg = round(deg)
             if (az, deg) not in ends:
                 ends[az, deg] = self._tc_wobble_ends(j, az, deg)
@@ -997,9 +1066,18 @@ class TimecodeMixin(LightshowMixin):
             waits = n > 0 and s["t"] - segments[n - 1]["at"][-1] < wobbling.REST_S
             top = np.array([(g[1] + 1) / 2 for g in goals])  # (0 the bottom of the swing, 1 its top)
             spots = _turn(np.repeat(poses[:1], len(top), 0), poses[1], top, ease=False)
+            if how == "jump":  # it stands there, lit: where the room and the zones let it
+                spots = self._tc_safe(spots, j)
+                if np.einsum("ij,ij->i", spots[1:], spots[:-1]).min() < np.cos(np.radians(1.0)):
+                    spots = np.repeat(spots[:1], len(spots), 0)  # (the rise would jump round a zone)
             first, last = spots[0], spots[-1]
             if waits:  # on from the wobble before: the pan turns between the two
-                out[(ts >= segments[n - 1]["at"][-1] + 0.05) & (ts < s["t"])] = first
+                before = segments[n - 1]
+                leaves = before["at"][-1] + 0.05
+                if before.get("how", {}).get(owners[j], [""])[0] == "jump":  # (as its light there goes out)
+                    lit = [b for _, b, who in before["lit"] if owners[j] in who]
+                    leaves = min(max(lit, default=before["t"]) + wobbling.JUMP_REL_S, s["t"])
+                out[(ts >= leaves) & (ts < s["t"])] = first
             else:  # turn in from the picture
                 turn = _apart(out[min(int(np.searchsorted(ts, s["t"])), len(ts) - 1)], first)
                 a = s["t"] - float(np.clip(turn / (wobbling.LEAD_PACE * motion["pan_speed_dps"]), *wobbling.LEAD_IN_S))
