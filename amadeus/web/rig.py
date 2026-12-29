@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 from amadeus import aikey, paths
@@ -77,6 +79,21 @@ def ai_key(req=None) -> dict:
     return {"problem": aikey.check()}
 
 
+def _listening(host: str) -> bool:
+    """Is there anything on this computer at `host`? Windows takes 2 s to refuse each of localhost's two addresses, and
+    the list of models waited for both. Another computer: not looked at (True)."""
+    url = urllib.parse.urlsplit(host)
+    if url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return True
+    for address in ("127.0.0.1", "::1") if url.hostname == "localhost" else (url.hostname,):
+        try:
+            socket.create_connection((address, url.port or (443 if url.scheme == "https" else 80)), timeout=0.3).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
 def directors(req=None) -> list[dict]:
     """The decision models available right now: rules, the OpenAI Decisions API, local Ollama models."""
     out = [{"value": "rules", "label": "Rules (no AI)", "available": True, "note": "instant, offline"}]
@@ -91,6 +108,8 @@ def directors(req=None) -> list[dict]:
     )
     host = paths.ollama_host()
     try:
+        if not _listening(host):
+            raise OSError("nothing there")
         with urllib.request.urlopen(f"{host}/api/tags", timeout=2) as r:
             models = json.loads(r.read()).get("models", [])
     except (OSError, ValueError):

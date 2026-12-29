@@ -513,10 +513,16 @@ public static class Decks
         _ => L("Off: this song plays its usual show. Switched on, it gets a timecode show, written for it on this rig, every hit and swell in time. Remembered for this song; every other song plays as usual."),
     };
 
-    /// What the card shows, without the volumes and the link's numbers (which move all the time): the card is rebuilt only when this changes.
-    public static string Shape(IReadOnlyList<DeckInfo> decks, LinkStatus? link) =>
-        string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.GenreSource}:{d.Style}:{d.Timecode}:{d.Status}"))
+    /// What the card is built from: it is rebuilt only when this changes. Without what moves in place, the volumes, the
+    /// link's numbers, the preparation steps and the Timecode switches: a rebuild makes the picture and the switches
+    /// blink. `banner`: the deck on it.
+    public static string Shape(IReadOnlyList<DeckInfo> decks, LinkStatus? link, int? banner = null) =>
+        $"{banner}#" + string.Join("|", decks.Select(d => $"{d.Deck}:{d.Track}:{d.Play}:{d.Genre}:{d.GenreSource}:{d.Style}:{d.Status is not null}"))
         + (link is null ? "" : $"#{link.Name}:{link.Up}:{string.Join(",", link.Fetching)}");
+
+    /// What a deck's preparation steps show: their chips are made again only when this changes (not for every second
+    /// the engine counts).
+    public static string StepsShape(TrackStatus s) => $"{string.Join("|", Shown(s))}#{s.Lights}:{s.Ai == "n/a"}";
 }
 
 // MARK: the director (DirectorInspector)

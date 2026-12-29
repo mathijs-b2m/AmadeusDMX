@@ -547,14 +547,21 @@ public sealed class AppModel : Observable
     /// The engine or the feed changed: so did what follows from them.
     /// EngineRunning only when it really changed: the DJ's decks report many times a second, and pages that rebuild on
     /// it (the Test Bench's bar) flickered with every report.
+    /// The state and its words too: every part of the window they rebuild costs Windows a little memory for good.
     void ShowChanged()
     {
-        Changed(nameof(ShowState), nameof(ShowTitle), nameof(DjWaiting));
+        var now = (ShowState, ShowTitle, DjWaiting);
+        if (now != _shown)
+        {
+            _shown = now;
+            Changed(nameof(ShowState), nameof(ShowTitle), nameof(DjWaiting));
+        }
         if (EngineRunning == _engineWasRunning) return;
         _engineWasRunning = EngineRunning;
         Changed(nameof(EngineRunning));
     }
     bool _engineWasRunning;
+    (ShowState, string, string)? _shown;
 
     public ShowState ShowState => Engine.State.Kind switch
     {
@@ -584,6 +591,7 @@ public sealed class AppModel : Observable
     /// What to do while the show waits for the DJ software.
     public string DjWaiting => RemoteDJ is { } r ? L("Waiting for {0}…", r)
         : FollowsDjay ? DjayHelp.Waiting(Feed.Dj)
+        : Feed.Decks.Count > 0 ? L("{0} is connected. Press play: the lights start with the music.", DjName)  // between songs: no setup steps
         : LiveSource?.Waiting ?? L("Load a track in VirtualDJ with AmadeusLink as master effect.");
 
     /// The show's state for people: "Waiting for djay Pro" rather than a fixed name.

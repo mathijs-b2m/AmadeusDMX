@@ -259,8 +259,9 @@ class TrackShows:
         st["lights"] = show[3] if show else None
         if not st.get("writing"):  # (said only while its show is being written)
             st.pop("writing", None)
-        if "since" in st:
-            st["elapsed"] = round(time.monotonic() - st.pop("since"))
+        since = st.pop("since", None)
+        if since is not None and "running" in (st.get("stems"), st.get("ai")):  # (no clock once done)
+            st["elapsed"] = round(time.monotonic() - since)
         return st
 
     def _step(self, file: str, **kw):
@@ -323,7 +324,10 @@ class TrackShows:
     def _first_show(self, file: str) -> tuple:
         self._step(file, analysis="running")
         self._look_up(file)
-        return STEMS, self._instruments, self._quick(file)
+        done = self._quick(file)
+        if done == "rules" and self.wanted(file) == "openai" and aikey.missing():
+            self._step(file, ai="n/a")  # no key: these are the rules, not a quick plan until the model's
+        return STEMS, self._instruments, done
 
     def _written(self, file: str) -> bool:
         from amadeus.timecode import songs
