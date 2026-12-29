@@ -291,7 +291,7 @@ Compilar desde el código, cómo funciona por dentro, la documentación, la estr
 contribuir: todo eso está en inglés, en el [README en inglés](README.md#for-developers).
 
 Amadeus DMX es gratis, también para eventos pagados, bajo la [licencia PolyForm Shield 1.0.0](LICENSE): puedes
-usarlo, cambiarlo y compartirlo, pero no ofrecer un producto que compita con él (las versiones hasta la 1.12.1
+usarlo, cambiarlo y compartirlo, pero no ofrecer un producto que compita con él (las versiones hasta la 1.12.2
 siguen bajo MIT); las definiciones de fixtures y los modelos opcionales tienen
 sus propias licencias, ver [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

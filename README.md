@@ -350,7 +350,7 @@ python3 -m venv .venv
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Amadeus DMX is free to use, gigs
 included, under the [PolyForm Shield License 1.0.0](LICENSE): you may use, change and share it, but not offer a
-product that competes with it (versions up to 1.12.1 stay MIT); fixture definitions converted from QLC+ are Apache-2.0, from the Open Fixture Library MIT
+product that competes with it (versions up to 1.12.2 stay MIT); fixture definitions converted from QLC+ are Apache-2.0, from the Open Fixture Library MIT
 and from the DMXControl DDF library CC BY-SA 4.0 (a data file of its own), and the optional instrument models
 are non-commercial, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

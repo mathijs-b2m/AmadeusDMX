@@ -1,6 +1,6 @@
 # Third-party notices
 
-Amadeus DMX is licensed under the PolyForm Shield License 1.0.0 (see `LICENSE`; versions up to 1.12.1 are
+Amadeus DMX is licensed under the PolyForm Shield License 1.0.0 (see `LICENSE`; versions up to 1.12.2 are
 MIT). It includes or uses the following.
 
 ## Included in this repository
