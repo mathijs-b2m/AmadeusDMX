@@ -271,7 +271,7 @@ def test_a_drop_of_one_bar_finds_its_bar_line(move, off):
     at = [round(float(downs[k]), 4) for k in (0, 4, 5, 9)]
     blocks = [{"t": a, "end": b, "role": role, "move": m}
               for a, b, role, m in zip(at, at[1:], ("build", "drop", "drop"), ("rise", move, "split"))]  # fmt: skip
-    roles = SimpleNamespace(groups=[["h1"], ["h2"]], wash=[])
+    roles = SimpleNamespace(groups=[["h1"], ["h2"]], wash=[], featured=[])
     m = hard.Writer({"blocks": blocks}, roles, [], [], {}, beats, downs, 20.0, 0.0).motion()
     el = np.array(m["el"])
     assert np.isfinite(el).all()
