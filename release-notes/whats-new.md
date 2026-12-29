@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- **Timecode shows:** the dubstep **wobble** now works on moving heads that are too slow to tilt with it. The heads stand high and low and the light jumps between them on every "wub", or climbs from height to height, while they slowly rise. Lamp heads (like a MAC 700) stay lit and tilt in two groups that take turns, with much bigger moves. Heads that are fast enough still tilt on every "wub". Saved timecode shows with a wobble are written again once.
+
+### Español
+
+- **Shows con timecode:** el **wobble** del dubstep ahora también funciona con cabezas móviles demasiado lentas para inclinarse a su ritmo. Las cabezas se quedan arriba y abajo y la luz salta de unas a otras en cada "wub", o sube de altura en altura, mientras ellas se elevan despacio. Las cabezas de lámpara (como una MAC 700) siguen encendidas y se inclinan en dos grupos que se turnan, con movimientos mucho más amplios. Las cabezas lo bastante rápidas se siguen inclinando en cada "wub". Los shows con timecode guardados que tienen un wobble se escriben de nuevo una vez.
+
 ## 1.13.0
 
 - **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.
