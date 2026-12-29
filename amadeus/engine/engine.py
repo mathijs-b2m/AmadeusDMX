@@ -461,7 +461,9 @@ class Engine(
             s.r, s.g, s.b = fxlib.nearest_slot(like, (s.r, s.g, s.b))["rgb"]
         for eid, defn in self.wheels.items():  # show only colours the wheel can actually make
             s = states[eid]
-            if self.program == AMBIENCE and eid in self.amb_mixers:  # (CMY next to its wheel: the colour as it melts)
+            if eid in self.mix_heads:  # (CMY next to its wheel: it mixes, and the wheel stays open)
+                if self.program != AMBIENCE:
+                    s.dimmer, s.white = max(s.dimmer, s.white), 0.0  # (filters can't follow a white flash either)
                 continue
             # A mechanical wheel can't follow 70 ms white flashes: those become a dimmer bump instead.
             slot = fxlib.nearest_slot(defn, (s.r, s.g, s.b))

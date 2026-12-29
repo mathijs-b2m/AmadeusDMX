@@ -662,3 +662,78 @@ def test_a_song_is_planned_by_its_parts_never_with_drops():
     song = direct(a, TimecodeDirector(), verbose=False)
     assert [d.section for d in song] == [p.part for p in a.phrases]
     assert {choreo.kind_of(d.section) for d in song} <= set(choreo.KINDS)
+
+
+def _profile_fams():
+    kind = {"kind": "head", "projects": True}
+    minis = {**kind, "units": [[f"mini{k}"] for k in range(4)], "floor": False, "beam_min": 3.0}
+    macs = {**kind, "units": [[f"mac{k}"] for k in range(4)], "floor": True, "beam_min": 16.0}
+    pars = {"kind": "par", "units": [["par0"], ["par1"]], "floor": True, "beam_min": 25.0}
+    x_of = {f"{n}{k}": (k + 0.5) / 4 for n in ("mini", "mac") for k in range(4)} | {"par0": 0.2, "par1": 0.8}
+    return [minis, macs, pars], x_of
+
+
+def test_wide_profile_heads_play_along_and_take_nobodys_turn():
+    from types import SimpleNamespace
+
+    fams, x_of = _profile_fams()
+    r = choreo.roles(SimpleNamespace(lanes={}), fams, x_of)
+    assert r.wash == [2] and not r.lead  # (the PARs carry the base, the MACs don't)
+    assert sorted(r.featured) == ["mac0", "mac1", "mac2", "mac3"]
+    plain = choreo.roles(SimpleNamespace(lanes={}), [fams[0], fams[2]], x_of)
+    assert [[i for i in g if i.startswith("mini")] for g in r.groups] == plain.groups
+    assert {i for g in r.groups for i in g if i.startswith("mac")} == set(r.featured)
+    # somebody else is the main character: the MACs play beside them
+    starred = choreo.roles(SimpleNamespace(lanes={}), fams, x_of, lead={f"mini{k}" for k in range(4)})
+    assert 1 in starred.beams and 1 not in starred.wash
+    assert all(i.startswith("mini") for i in starred.featured)
+
+
+def test_a_featured_lights_cue_is_its_own():
+    cues = [{"t": 1.0, "ids": ["mini0", "mac0"]}, {"t": 2.0, "ids": ["mac0"]}]
+    assert [c["ids"] for c in choreo.own_cues(cues, ["mac0"])] == [["mini0"], ["mac0"], ["mac0"]]
+
+
+def test_a_projected_look_changes_only_in_the_dark():
+    from amadeus.timecode import projection
+
+    lit = np.ones(2000, bool)  # 20 s at 100 Hz: dark at 5.0-5.6 and 12.0-12.1 (too short for a wheel)
+    lit[500:560] = lit[1200:1210] = False
+    got = projection.in_the_dark([0.0, 4.0, 11.0], lit, 100.0)
+    assert [k for _, k in got] == [0, 1]
+    assert 5.0 <= got[1][0] <= 5.3
+    assert projection.in_the_dark([0.0, 4.0], np.ones(2000, bool), 100.0) == [(0.0, 0)]
+
+
+def test_a_dark_colour_opens_and_keeps_its_hue():
+    from amadeus.timecode import projection
+
+    r, g, b = projection.lift(0.0, 0.1, 1.0)
+    assert b == 1.0 and r < g < 0.6
+    assert sum(w * x for w, x in zip(projection.LUMA, (r, g, b))) == pytest.approx(projection.LEVEL)
+    assert projection.lift(0.0, 0.9, 1.0) == (0.0, 0.9, 1.0)  # (bright enough as it is)
+
+
+def test_a_cmy_head_with_a_wheel_mixes_its_colours():
+    """Its wheel is no limit: the colour the show asks for goes to the filters, not to the nearest slot."""
+    from amadeus.engine.engine import Engine
+    from amadeus.engine.state import State
+
+    mixer, wheel = State(dimmer=1.0, r=0.0, g=0.9, b=1.0), State(dimmer=1.0, r=0.0, g=0.9, b=1.0)
+    slots = {"color_wheel": {"slots": [{"name": "open", "rgb": [1, 1, 1]}, {"name": "red", "rgb": [1, 0, 0]}]}}
+    e = _BareEngine(wheels={"mac": slots, "mini": slots}, mix_heads={"mac": None})
+    Engine._finish(e, {"mac": mixer, "mini": wheel}, 0.0)
+    assert (mixer.r, mixer.g, mixer.b) == (0.0, 0.9, 1.0)
+    assert (wheel.r, wheel.g, wheel.b) != (0.0, 0.9, 1.0)
+
+
+class _BareEngine:
+    """Just enough of an engine for `_finish`: no heads to move, no smoke, no lasers."""
+
+    program, traj, traj_n, wheel_as, lasers, dj_spots = "", {}, 2, {}, [], None
+
+    def __init__(self, **k):
+        self.__dict__.update(k)
+
+    def _fog(self, states, t):
+        pass
