@@ -49,7 +49,6 @@ ROW_AIMS = {
 }
 LOWEST_DOWN_DEG, HIGHEST_DOWN_DEG = -100.0, -20.0  # a hung bar: from a little past straight down to out over the crowd
 CLEAR_LEAST_DEG = 20.0  # a row keeps clear of the fixtures over it while that leaves it this much swing
-EYE_MARGIN_DEG = 4.0  # with eye safety on, a row stays this far over the eye rule for low heads
 DRIFT_DEG, DRIFT_BEATS = 4.0, 32.0  # a pose's slow drift
 STEPPED = {"step_on_beat", "bounce", "swing", "zigzag", "sway"}  # movements that land on the beat
 FIGURES = {  # by formation: the figures a phrase picks from (by its path's variant: a return plays the next)
@@ -246,9 +245,6 @@ class BarRowMixin:
                         }
                 hung = bars[0].get("mount") == "hang"
                 lo, hi = (LOWEST_DOWN_DEG, HIGHEST_DOWN_DEG) if hung else ROW_AIMS[aim]["range"]
-                if not hung and self.stage.get("eye_safety"):  # the eye rule for low heads: the whole swing above
-                    lo = max(lo, float(self.stage["audience_min_up_deg"]) + EYE_MARGIN_DEG)  # it, not bent up to it
-                    hi = max(hi, lo + 2 * SWING_DEG[0])
                 span = self._row_clear(js, lo, hi)
                 for j in js:
                     self.row_cell[j].update(hung=hung, range=span)

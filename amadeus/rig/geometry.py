@@ -36,9 +36,7 @@ DEFAULT_STAGE = {
     # audience, z its height): most of the heads play towards it. "camera_share": how many of them (0..1, default 0.7)
     # "dj_y_m": where the front of the DJ's booth stands (0 the stage's front edge, back is negative); when it isn't
     # there, it follows the stage and the rig
-    "eye_safety": False,  # on: keep beams out of the audience's eye height (lasers, very bright beams)
-    "audience_min_down_deg": 20.0,  # beams towards the audience must point at least this far down …
-    "audience_min_up_deg": 35.0,  # … or this far up (heads below 2.5 m); 10° for higher heads
+    "eye_safety": False,  # on: a party laser, which can't be kept out of the audience's eyes, stays dark (lasers only)
     "ceiling_guard": True,  # moving-head beams stay off the ceiling (they reach it no nearer than CEILING_RUN_M)
     "back_guard": True,  # … and never swing back past the rig towards the stage and the DJ
 }
@@ -246,29 +244,6 @@ def to_dmx(fx: dict, defn: dict, phi: float, theta: float) -> tuple[float, float
     phi *= -1 if fx.get("pan_invert") else 1
     theta *= -1 if fx.get("tilt_invert") else 1
     return ((phi + ph) / P if P else phi * 0 + 0.5), (theta + th) / T
-
-
-def in_eye_band(d: np.ndarray, head_z: float, st: dict) -> bool:
-    """True if the beam travels towards the audience at roughly eye height (and eye safety is on)."""
-    if not st["eye_safety"] or d[1] <= 0.15:
-        return False
-    elev = math.degrees(math.asin(max(-1.0, min(1.0, float(d[2])))))
-    hi = 10.0 if head_z >= 2.5 else st["audience_min_up_deg"]
-    return -st["audience_min_down_deg"] < elev < hi
-
-
-def eye_safe(d: np.ndarray, head_z: float, st: dict) -> np.ndarray:
-    """Keep beams that travel towards the audience out of the eye-height band (if eye safety is on)."""
-    if not st["eye_safety"] or d[1] <= 0.15:  # off, or pointing sideways/back
-        return d
-    elev = math.degrees(math.asin(max(-1.0, min(1.0, float(d[2])))))
-    lo = -st["audience_min_down_deg"]
-    hi = 10.0 if head_z >= 2.5 else st["audience_min_up_deg"]
-    if lo - 3 < elev < hi + 3:  # 3° margin: motors don't track perfectly
-        elev = lo - 3 if elev - lo < hi - elev else hi + 3
-        az = math.degrees(math.atan2(d[0], d[1]))
-        return direction(az, elev)
-    return d
 
 
 def over_ground(pos, st: dict) -> float:

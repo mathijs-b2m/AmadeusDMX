@@ -598,7 +598,7 @@ class MotionMixin:
         # (last: the limits above can turn a beam back onto the DJ)
         if f in ("focus", "cross") or d.movement == "twister":
             out = clear_of_dj(head_pos, out, self.dj_head)
-        return geometry.eye_safe(out[0], head_pos[2], self.stage)
+        return out[0]
 
     # ---------------------------------------------------------------- pour
 
@@ -652,9 +652,8 @@ class MotionMixin:
         return np.mod((pos - lag) / period, 1.0), period
 
     def _pour_marks(self, d: Decision, j: int, period: float) -> tuple[float, float, float, float]:
-        """A pour's moments for head j, as shares of its cycle: the fall starts, the light lets go (at the floor,
-        or where the beam would enter the audience's eye height), the head flies back up; and how long the light
-        takes to let go."""
+        """A pour's moments for head j, as shares of its cycle: the fall starts, the light lets go at
+        the floor, the head flies back up; and how long the light takes to let go."""
         beat = float(np.median(np.diff(self.beats))) if len(self.beats) > 2 else 0.45
         cycle_s = period * beat
         aim_name = self._aim_name(d.aim, j)
@@ -663,12 +662,6 @@ class MotionMixin:
         spare = 1.0 - POUR_HOLD - POUR_MARGIN - 2 * fall
         release = min(max(spare, POUR_RELEASE_S[0] / cycle_s), POUR_RELEASE_S[1] / cycle_s)
         arrive = POUR_HOLD + fall
-        st = self.stage
-        az = AIMS.get(aim_name, AIMS["crowd"])["az"]
-        if st["eye_safety"] and math.cos(math.radians(az)) > 0.15:
-            hi = 10.0 if self.head_pos[j][2] >= 2.5 else st["audience_min_up_deg"]
-            if floor < hi < top:  # dark before the beam crosses eye height: no flash on the way through
-                arrive = POUR_HOLD + fall * (top - hi) / (top - floor)
         back = max(1.0 - POUR_MARGIN - fall, arrive + release)
         return POUR_HOLD, arrive, back, release
 
@@ -944,21 +937,6 @@ class MotionMixin:
         a, e = np.radians(az), np.radians(el)
         return np.stack([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)], axis=-1)
 
-    def _eye_safe_v(self, out: np.ndarray, head_z: float) -> np.ndarray:
-        st = self.stage
-        if not st["eye_safety"]:
-            return out
-        elev = np.degrees(np.arcsin(np.clip(out[:, 2], -1, 1)))
-        lo = -st["audience_min_down_deg"]
-        hi = 10.0 if head_z >= 2.5 else st["audience_min_up_deg"]
-        bad = (out[:, 1] > 0.15) & (elev > lo - 3) & (elev < hi + 3)
-        if not bad.any():
-            return out
-        new_el = np.where(elev - lo < hi - elev, lo - 3, hi + 3)
-        az = np.degrees(np.arctan2(out[:, 0], out[:, 1]))
-        fixed = self._direction_v(az, new_el)
-        return np.where(bad[:, None], fixed, out)
-
     def _flow_pos_v(self, ts: np.ndarray) -> np.ndarray:
         """The flowing clock at times `ts`, in its beats: one clock for the whole track, so a path runs on through a
         phrase change; each phrase's pace (flow_rate) eases into the next over FLOW_EASE_S."""
@@ -1102,7 +1080,7 @@ class MotionMixin:
         # (last: the limits above can turn a beam back onto the DJ)
         if row is None and (f in ("focus", "cross") or movement == "twister"):
             out = clear_of_dj(head_pos, out, self.dj_head)
-        return self._eye_safe_v(out, head_pos[2])
+        return out
 
     def _room_safe_v(self, out: np.ndarray, j: int) -> np.ndarray:
         """The room's limits for head j's beams (geometry.room_safe_v). A beam aimed back turns steep, or sideways

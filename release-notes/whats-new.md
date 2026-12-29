@@ -11,6 +11,16 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- **Timecode shows** send one **wave through the whole rig** a few times a song: every light joins in by where it hangs, as if the rig were one long strip, with the colours running along the wave and the moving heads lifting their beams as it passes. It goes left to right, from the middle out, right to left or from the floor up. Saved timecode shows are written again once.
+- **Eye safety** on a rig is for lasers only now: moving heads no longer go dark or change their aim when a beam crosses the audience.
+
+### Español
+
+- Los **shows timecode** envían una **ola por todo el rig** algunas veces por canción: cada luz participa según el lugar donde cuelga, como si el rig fuera una sola tira larga, con los colores a lo largo de la ola y las cabezas móviles levantando sus beams cuando pasa. Va de izquierda a derecha, del centro hacia afuera, de derecha a izquierda o del piso hacia arriba. Los shows timecode guardados se escriben de nuevo una vez.
+- La **seguridad ocular** de un rig ahora es solo para láseres: las cabezas móviles ya no se apagan ni cambian su dirección cuando un beam cruza al público.
+
 ## 1.13.0
 
 - **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.

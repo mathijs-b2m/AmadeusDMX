@@ -169,8 +169,9 @@ class _Wheel:
                 return True
         return False
 
-    def decide(self, limit: int, floor: int, bar: int, hit_time, on_bar, gaps: bool) -> None:
-        """Place the changes up to frame `limit`; frames before `floor` have been played."""
+    def decide(self, limit: int, floor: int, bar: int, hit_time, on_bar, gaps: bool, whole=()) -> None:
+        """Place the changes up to frame `limit`; frames before `floor` have been played. No gap is made in the `whole`
+        stretches (from, to: seconds): the colour before it stays on."""
         hold = int(MIN_HOLD_S * TRACE_FPS)
         n = len(self.slots)
         for c in range(self.scan, limit + 1):
@@ -199,6 +200,8 @@ class _Wheel:
                 continue
             elif due and gaps:  # 4: make the gap
                 start = max(hit - (need + 1) / TRACE_FPS, floor / TRACE_FPS)  # (a frame's margin: see below)
+                if any(start - RELEASE_S < b and hit > a for a, b in whole):
+                    continue
                 if start < hit:
                     self.dips.append((max(start - RELEASE_S, floor / TRACE_FPS), start, hit))
                     self.last_dip = hit
@@ -230,6 +233,7 @@ class WheelsMixin:
         self.wheel_frames = frames
         self.wheel_seen = -1  # the look-ahead reaches this frame
         self.wheel_t: float | None = None
+        self.wheel_whole: list[tuple[float, float]] = []  # no gaps here (a wave through the rig: timecode/rigwave.py)
         self.wheel_gaps = True  # may the show make a gap for a wheel? (a stand-in groove stays lit: no)
 
     def _wheel_colours(self, mixed: dict, colours: dict) -> dict:
@@ -276,7 +280,15 @@ class WheelsMixin:
         done = self.wheel_seen >= self.wheel_frames - 1
         limit = self.wheel_seen if done else self.wheel_seen - self.wheel_look
         for eid, w in self.wheel_heads.items():
-            w.decide(limit, frame + 1, self.wheel_bar, self._wheel_hit, self.wheel_bars.__contains__, self.wheel_gaps)
+            w.decide(
+                limit,
+                frame + 1,
+                self.wheel_bar,
+                self._wheel_hit,
+                self.wheel_bars.__contains__,
+                self.wheel_gaps,
+                self.wheel_whole,
+            )
             s = states[eid]
             s.r, s.g, s.b = w.slots[int(w.slot[frame])]["rgb"]
             s.dimmer *= w.gain(t)

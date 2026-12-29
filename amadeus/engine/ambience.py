@@ -342,7 +342,7 @@ class AmbienceMixin:
 
     def _amb_range(self, j: int) -> tuple[float, float]:
         """The elevations head j wanders in: over the crowd and onto the floor from a truss, up and over it from the
-        floor, under the ceiling, and on one side of the audience's eyes (a path across them would go dark)."""
+        floor, under the ceiling."""
         pos, st = self.head_pos[j], self.stage
         mode = self.truss_aim[j] if self.truss_aim else None
         if mode == "down":
@@ -352,18 +352,10 @@ class AmbienceMixin:
         low = geometry.over_ground(pos, st) < 1.0  # (motion.LOW_HEAD_M)
         lo = 4.0 if low else max(float(geometry.throw_lowest_deg(pos, st, 0.0)) + 2.0, DOWN_DEG)
         hi = max(top - 1.0, lo + 4.0) if low else min(top - 1.0, 12.0)
-        if st["eye_safety"]:
-            band = -st["audience_min_down_deg"] - 4.0, (10.0 if pos[2] >= 2.5 else st["audience_min_up_deg"]) + 4.0
-            if low or (pos[2] < 2.5 and top >= band[1] + 8.0):
-                lo, hi = max(lo, band[1]), max(top - 1.0, band[1] + 4.0)
-            else:
-                hi = min(hi, band[0])
-                lo = min(lo, hi - 14.0)
         return (lo, hi) if hi > lo else (hi - 6.0, hi)
 
     def _amb_hide(self) -> None:
-        """Where a head's light melts away (once the paths are known): it hurries past a keep-out zone, or its beam
-        crosses the audience's eyes (dark there anyway: engine.py _finish; this makes it a fade)."""
+        """Where a head's light melts away (once the paths are known): it hurries past a keep-out zone."""
         self.amb_hidden: dict[str, np.ndarray] = {}
         every = max(int(MOTION_FPS / GRID_HZ), 1)
         for j, e in enumerate(self.heads):
@@ -372,8 +364,6 @@ class AmbienceMixin:
             dirs = np.array([geometry.fk(fx, defn, float(p), float(q)) for p, q in zip(pan, tilt)])
             speed = np.degrees(np.linalg.norm(np.diff(dirs, axis=0), axis=1)) * GRID_HZ
             bad = np.r_[speed > HIDE_FROM_DPS, False] | np.r_[False, speed > HIDE_FROM_DPS]
-            if self.stage["eye_safety"]:
-                bad |= np.array([geometry.in_eye_band(d, self.head_pos[j][2], self.stage) for d in dirs])
             if not bad.any():
                 continue
             at = np.flatnonzero(bad)
@@ -431,7 +421,7 @@ class AmbienceMixin:
         dt = float(ts[1] - ts[0]) if len(ts) > 1 else 0.02
         out = smooth(out, MOTION_SMOOTH_S / dt, self.amb_loop)
         out = out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9)
-        return self._eye_safe_v(self._amb_slow(out, math.radians(SPEED_DPS) * dt), pos[2])
+        return self._amb_slow(out, math.radians(SPEED_DPS) * dt)
 
     @staticmethod
     def _amb_slow(out: np.ndarray, step: float) -> np.ndarray:

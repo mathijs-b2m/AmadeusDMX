@@ -73,6 +73,11 @@ section.
      drums are out (`amadeus/audio/chops.py`): both are off the beat grid, so the lights play them hit by hit, with
      the rest dark (`amadeus/timecode/struck.py`). The speed-up starts on one group a hit, more join, and it ends in
      a strobe at the speed of the hits; the chops walk over the groups, everything on one that follows a rest;
+   - *a wave through the whole rig* (`amadeus/timecode/rigwave.py`), a few times a song: every light, whatever its
+     kind, plays one crest that crosses the rig by where the lights hang, left to right, from the middle out, right to
+     left or from the floor up in turn, with the colours along it like a spectrum. In the loud parts it fills the last
+     two bars of eight (once through, then twice, into the next downbeat), in a breakdown four bars, and calm music
+     gets a slow swell in its biggest moments. Also in a show written by Astra;
    - *the drums*: the kick bumps the washes only at the climax; once it's loud the snare flashes the beams white;
    - decisions that would flip from bar to bar follow the majority of the bars around them, and the song's last
      bar fades to dark.
@@ -88,8 +93,8 @@ section.
 `config/shows/<track>.<set-on-rig>.timecode.json` (`amadeus/timecode/tape.py`): what the show was written from
 (`score`, `roles`, the plan's `sections`, and every bar's layers in `bars`), the base's `fades` (per wash family: its lights and key
 points `[time, level, r, g, b]`), the `cues` (each: `t` seconds, `ids` the lights, `lv` level, `hold`, `rel`
-release, `c` colour, `lane`), the heads' `moves` (time, picture, moved to in the dark or not) and the
-`pictures`. Its `key` covers what it was written for (the track's sections, the rig's lights and where they
+release, `c` colour, `lane`), the heads' `moves` (time, picture, moved to in the dark or not), the
+`waves` through the whole rig (from when to when, which way, when each crossing starts, the colours) and the `pictures`. Its `key` covers what it was written for (the track's sections, the rig's lights and where they
 hang, the flash limits): when that changes the show is written again. With `--bake`, the `.dmx.npz` beside it has
 every frame's DMX per universe (`u1`, `u2`, …) at the rig's Art-Net rate (`fps`).
 

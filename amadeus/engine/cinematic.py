@@ -648,4 +648,4 @@ class CinematicMixin:
         if self.zones.heads:
             out = self.zones.filter(head_pos, out)
         out = self._room_safe_v(out, j)  # off the ceiling, not back at the DJ, not into the rig
-        return self._eye_safe_v(out, head_pos[2])
+        return out

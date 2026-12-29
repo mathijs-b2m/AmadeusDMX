@@ -435,7 +435,7 @@ class Engine(
         return states
 
     def _finish(self, states: dict[str, State], t: float, peek: bool = False) -> dict[str, State]:
-        """What every look gets last: the heads' real and target positions, dark while crossing the eye band,
+        """What every look gets last: the heads' real and target positions,
         colours the wheels can make, the smoke machines, and the laser guard."""
         self._fog(states, t)
         f = t * MOTION_FPS
@@ -444,18 +444,13 @@ class Engine(
         fl = (t + DMX_LEAD_S) * MOTION_FPS
         g0 = int(min(max(fl, 0), self.traj_n - 2))
         gk = min(max(fl - g0, 0.0), 1.0)
-        for j, (eid, (pan, tilt)) in enumerate(self.traj.items()):
+        for eid, (pan, tilt) in self.traj.items():
             s = states[eid]
             s.pan = float(pan[i0] + (pan[i0 + 1] - pan[i0]) * k)  # where the head actually is (predicted)
             s.tilt = float(tilt[i0] + (tilt[i0 + 1] - tilt[i0]) * k)
             gp, gt = self.goals[eid]  # where we tell it to go, a little early
             s.dmx_pan = float(gp[g0] + (gp[g0 + 1] - gp[g0]) * gk)
             s.dmx_tilt = float(gt[g0] + (gt[g0 + 1] - gt[g0]) * gk)
-            # Targets are eye-safe, but the path between them may cross the audience's eye band
-            # (e.g. sky → crowd). Like "blackout by movement" on real heads: dark while crossing.
-            fx, defn = self.head_fx[j]
-            if geometry.in_eye_band(geometry.fk(fx, defn, s.pan, s.tilt), self.head_pos[j][2], self.stage):
-                s.dimmer, s.white = 0.0, 0.0
         for eid, like in self.wheel_as.items():  # a stand-in: the colour the fixture it replaces can make
             s = states[eid]
             s.r, s.g, s.b = fxlib.nearest_slot(like, (s.r, s.g, s.b))["rgb"]

@@ -7,8 +7,8 @@ wherever the fixture points. So it never plays by itself. Its channel is held (o
 - **when**: through a drop (intensity 2 or more) and in the song's heaviest phrases (the blinders' moments,
   engine/blinders.py), so it means something; dark everywhere else.
 - **how**: on for the whole phrase and off at its end, a held note: never chopped with the beat.
-- **never**: with the rig's eye safety on (beams kept out of eye height: a party laser can't be kept out), with the
-  master down, or in a timecode show for calm music.
+- **never**: with the rig's eye safety on (lasers only: a party laser can't be kept out of the audience's eyes), with
+  the master down, or in a timecode show for calm music.
 """
 
 from __future__ import annotations
