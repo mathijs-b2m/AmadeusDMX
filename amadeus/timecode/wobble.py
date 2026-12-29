@@ -10,7 +10,17 @@ breaks:
 
 The pan is set before the wobble starts and stays put in a variation; the light stays on. Each move is sized by what
 the head's tilt motor can do in the time to that wub, at full speed, and leaves just in time to land as the filter
-opens: a snap and a stop, like a laser. Every head plays every wub.
+opens: a snap and a stop, like a laser.
+
+Most heads can't swing far enough in the time a quick wobble leaves them: tilting along they only tremble. So a head
+plays a variation in one of three ways (`cast`), by how far its own motor gets from wub to wub:
+
+- **snap**: far enough (SNAP_DEG): it tilts on every wub, lit, as above;
+- **jump**: too slow, an LED: the heads stand high and low and the light jumps between them, a jump per wub, so the
+  beam goes up and down with no motor to wait for. "together" climbs instead, height by height, and back down. All
+  of them rise slowly meanwhile, and they take their next place in the dark where there is time;
+- **turns**: too slow, a lamp (it can't pulse, its light stays on) or a set without flashes: two groups tilt in turn,
+  each on every second wub, with twice the time to swing.
 """
 
 from __future__ import annotations
@@ -19,7 +29,7 @@ import bisect
 
 import numpy as np
 
-VERSION = 2  # (2: every wub, at full speed)
+VERSION = 3  # (2: every wub, at full speed; 3: slow heads let the light jump, or tilt in turn)
 MOVES = ("groups", "cross", "together", "pairs")
 WINDOW_BARS = 2  # a variation plays this many bars, then the next one takes over where the wobble breaks…
 LONGEST_BARS = 4  # …or, in one that goes on and on, after this many
@@ -40,6 +50,11 @@ PUSH_ACCEL = 2.2  # …and this much harder off the mark (its figures are for bi
 FLAT_SPEED = 2.2  # the real heads are sent jumps, their own motors flat out; this is the path the engine predicts of
 FLAT_ACCEL = 6.0  # …it (the visualizers, and what a head is sent on a rig with no-beam zones), near enough a jump
 SNAP = 0.75  # a head leaves this share of its counted travel time before the wub (flat out it gets there sooner)
+SNAP_DEG = 20.0  # a head whose motor swings this far from wub to wub (by its library figures) tilts on every one
+JUMP_DEG = 40.0  # from the low heads to the high ones, where the light jumps between them
+JUMP_DRIFT = 0.15  # …of which they rise this share over a variation
+JUMP_REL_S = 0.03
+CLIMB = 4  # "together" jumping: at most this many heights
 CROSS_DEG = 32.0
 FAN_DEG = 22.0
 PAIR_DEG = (30.0, -14.0, 48.0, 6.0)  # pairs: each two's direction, seen from the middle, outside in
@@ -157,3 +172,92 @@ def keys(
         leaves = max(at[k] - snap * travel(abs(to - here), vmax, acc), at[k] - 0.95 * float(g))
         out.append((leaves, to / (deg / 2)))
     return out, deg
+
+
+def way(at: list[float], motion: dict, lamp: bool) -> str:
+    """How a head plays these wubs (see the module's text): "snap", "jump" or "turns"."""
+    acc = motion.get("tilt_accel_dps2", motion["accel_dps2"])
+    gap = float(np.median(np.diff(at)))
+    if reach(gap, motion["tilt_speed_dps"], acc) >= SNAP_DEG:
+        return "snap"
+    return "turns" if lamp else "jump"
+
+
+def two(move: str, spots: list[tuple[float, float, int]]) -> list[int]:
+    """Which of two groups each head is in, never all in one (`spots`: `places` of these heads alone)."""
+    rings = 1 + max(p[2] for p in spots)
+    if move == "together":
+        move = "groups"
+    out = [part(move, *p, rings)[1] for p in spots]
+    if len(set(out)) > 1 or len(out) < 2:
+        return out
+    return [k % 2 for k in range(len(out))]  # (all in one line, or two in the middle: one by one)
+
+
+def steps(move: str, spots: list[tuple[float, float, int]]) -> tuple[list[int], list[int]]:
+    """Heads the light jumps between: (each one's height, 0 the lowest, the heights in the order they light)."""
+    rings = 1 + max(p[2] for p in spots)
+    if move == "together" and rings > 2:  # it climbs from the outside in, and back
+        n = min(rings, CLIMB)
+        size = [sum(p[2] == r for p in spots) for r in range(rings)]
+        mid = [(sum(size[:r]) + size[r] / 2) / len(spots) for r in range(rings)]  # (about as many heads per height)
+        at = [int(m * n) for m in mid]
+        floors = sorted(set(at))
+        n = len(floors)
+        if n > 2:
+            return [floors.index(at[p[2]]) for p in spots], [*range(n), *range(n - 2, 0, -1)]
+    return [1 - g for g in two(move, spots)], [1, 0]
+
+
+def jumps(at: list[float], end: float, gap: float) -> list[tuple[float, float]]:
+    """When the light jumps, (from, to): on every wub, or on every second, third… where a light would come back
+    sooner than `gap` (the flash limit). It is always lit somewhere."""
+    on: list[float] = []
+    for t in at:
+        if not on or t - on[-1] >= gap / 2 - 1e-6:
+            on.append(t)
+    return list(zip(on, [*on[1:], end]))
+
+
+def cast(segments: list[dict], heads: list[tuple[str, float, dict, bool]], gap: float) -> None:
+    """Who plays each variation how, written into it. `heads`: per motor its name, its x, its motion and whether its
+    light can't jump. "how": {name: [way, azimuth, group or height 0..1]}; "lit": the jumps, [from, to, names]."""
+    last: set[str] = set()  # (lit as the variation before ended)
+    for s in segments:
+        by: dict[str, list] = {"snap": [], "jump": [], "turns": []}
+        for h in heads:
+            by[way(s["at"], h[2], h[3])].append(h)
+        for slow in ("jump", "turns"):  # (nobody to take turns with)
+            if len(by[slow]) == 1:
+                by["snap"] += by.pop(slow)
+                by[slow] = []
+        s["how"], s["lit"] = {}, []
+        for how in ("snap", "jump", "turns"):
+            mine = by[how]
+            if not mine:
+                continue
+            everyone = places([h[1] for h in heads])
+            spots = everyone if how == "snap" else places([h[1] for h in mine])
+            rings = 1 + max(p[2] for p in spots)
+            if how == "snap":
+                mine = [h for h in heads if h in mine]
+                spots = [p for h, p in zip(heads, everyone) if h in mine]
+                level = [part(s["move"], *p, rings)[1] for p in spots]
+            elif how == "turns":
+                level = two(s["move"], spots)
+            else:
+                height, order = steps(s["move"], spots)
+                level = [round(k / max(height), 3) for k in height]
+                who = [[h[0] for h, k in zip(mine, height) if k == o] for o in order]
+                # (first the ones that were dark: they are the ones that could move there)
+                first = min(range(len(who)), key=lambda k: len(last & set(who[k])))
+                lit = [[a, b, who[(first + k) % len(who)]] for k, (a, b) in enumerate(jumps(s["at"], s["end"], gap))]
+                s["lit"] = lit
+            for h, p, lv in zip(mine, spots, level):
+                s["how"][h[0]] = [how, part(s["move"], *p, rings)[0], lv]
+        last = set(s["lit"][-1][2]) if s["lit"] else set()
+
+
+def in_turn(at: list[float], group: int) -> list[float]:
+    """The wubs a head tilts on where two groups take turns: in place for the first, then every second one."""
+    return [at[0], *at[1 + group :: 2]]
