@@ -29,6 +29,17 @@ FULL_ROLES = ("drop", "groove")  # the beat is on: a blackout or a solo here pla
 GAP_BARS = 2.5  # a longer block of a drop is never a gap, however loud what surrounds it
 HIT_NEAR, HIT_DB = 4, 5.5  # a written drop's hit is looked for this many beats away; this far under the drop is quiet
 PICKUP_DB = 4.0  # …and what sounds before the written beat is the drop itself only when it is at most this far under it
+BEAT_BED, BEAT_BEAMS = (0.75, BED), (1.0, 0.45)  # …and where nothing else in it marks the kick, that glow (or the beams
+# it holds) does: this bright on every kick, down to this before the next
+BEAT_FALL = 0.7  # over this much of a beat
+BEAT_SHARE = 0.75  # only a kick on this many of the beats: anything else has a rhythm of its own
+KICK_NEAR_S = 0.06
+KICK_SHARE = 0.9  # a hard style's distorted kick hides from the detector: with fewer than this found, the grid plays it
+OPEN_S, OPEN_KICKS = 16.0, 0.3  # a song that opens this long, a kick on fewer beats than this: calm, a film score
+OPEN_FADE_S, OPEN_CLEAR_S = 2.4, 1.2  # its light changes this slowly; a new colour comes after this long going dark
+OPEN_LEVELS = {"glow": 0.35, "beams": 0.65, "solo": 0.45}
+OPEN_SWAY = (9.0, 4.0, 40.0)  # its heads: degrees across and up, and the beats one round of that takes
+OPEN_RISE, OPEN_SINK = 2.0, -22.0  # …and how high and low they drift, a block long
 CLEAR_S = 0.12  # a block's last cues are gone this long before the next one when its colour changes: in the dark
 SAME_S = 0.001  # a block starts on its bar line, written in four decimals: times this close are the same moment
 SNAP_S = 0.28  # the heads snap into a picture over this
@@ -129,12 +140,24 @@ def align(r: dict, beats: np.ndarray, downbeats: np.ndarray, duration: float, pa
             "shots": [s for s in shots if s["end"] - s["t"] > 0.05]}  # fmt: skip
 
 
+def held_back(r: dict, t: float) -> bool:
+    """Is t in a drop the score plays without any strobes?"""
+    blocks = r["blocks"]
+    i = j = next((k for k in range(len(blocks) - 1, -1, -1) if blocks[k]["t"] <= t + SAME_S), 0)
+    while i and blocks[i - 1]["role"] == "drop":
+        i -= 1
+    while j + 1 < len(blocks) and blocks[j + 1]["role"] == "drop":
+        j += 1
+    return blocks[i]["role"] == "drop" and all(x["strobes"] == "off" for x in blocks[i : j + 1])
+
+
 class Writer:
     def __init__(self, r: dict, roles, families: list[dict], strobes: list[str], lanes: dict, beats, downbeats,
-                 duration: float, gap: float, steps: steplib.Steps | None = None, quiet=None):  # fmt: skip
-        """`quiet(a, b)`: does the music drop out between two times? (None: not measured, every shot plays.)"""
+                 duration: float, gap: float, steps: steplib.Steps | None = None, quiet=None, grid=False):  # fmt: skip
+        """`quiet(a, b)`: does the music drop out between two times? (None: not measured, every shot plays.) `grid`: a
+        style with a kick on every beat of its drops (hardstyle, hardcore)."""
         self.r, self.duration, self.gap = r, duration, gap
-        self.quiet = quiet
+        self.quiet, self.grid = quiet, grid
         self.groups = [list(g) for g in roles.groups]
         self.star = list(roles.featured) or (self.groups[-1] if self.groups else [])  # who plays a solo
         self.washes = [[i for u in families[f]["units"] for i in u] for f in roles.wash]
@@ -153,6 +176,9 @@ class Writer:
         self.strobes: list[dict] = []
         self.darks: list[tuple[float, float]] = []
         self.holds: list[tuple[list[str], float, float, float, tuple]] = []  # lights, from, to, level, colour
+        self.open_fades: list[dict] = []
+        self.open_n = 0  # the first blocks, when the song opens without a beat
+        self.beds: list[tuple] = []  # held, on the kick: lights, from, to, (on it, before the next), colour, kicks
         self.pumps: list[tuple[list[str], float, float, tuple]] = []
 
     # ------------------------------------------------------------ small parts
@@ -176,7 +202,15 @@ class Writer:
     def kicks(self, a, b) -> list[float]:
         lane = self.lanes.get("kick")
         got = self.inside(lane.t, a, b) if lane is not None else []
-        return got if len(got) >= 0.4 * (b - a) / self.beat else self.inside(self.beats, a, b)
+        beats = self.inside(self.beats, a, b)
+        if self.grid and beats and self._role(a) in FULL_ROLES:
+            found = sum(any(abs(t - x) < KICK_NEAR_S for x in got) for t in beats)
+            if found < KICK_SHARE * len(beats):
+                return [t for t in beats if self.quiet is None or not self.quiet(t, t + self.beat)]
+        return got if len(got) >= 0.4 * (b - a) / self.beat else beats
+
+    def _role(self, t: float) -> str:
+        return next((b["role"] for b in reversed(self.r["blocks"]) if b["t"] <= t + 0.05), "")
 
     def snares(self, a, b) -> list[float]:
         lane = self.lanes.get("snare")
@@ -230,6 +264,8 @@ class Writer:
         every, walk = self.all_heads, list(range(n)) + list(range(n - 2, 0, -1))
         if play in ("glow", "beams", "solo"):
             ids = self.star if play == "solo" else every
+            if play == "beams" and self.on_the_kick(b, ids, a, end, BEAT_BEAMS, c):
+                return
             self.holds.append((ids, a, end, GLOW if play == "glow" else 1.0, c))
         elif play == "bar":
             for x, y in self.bars(a, end):
@@ -325,7 +361,21 @@ class Writer:
             edges = [a, *(t for t in self.inside(self.beats, a, end) if t > a + 0.1), end]
             spans = [(x, y) for x, y in zip(edges, edges[1:]) if y - x > 0.1 and not self.quiet(x, y)]
         for x, y in spans:
-            self.holds.append((ids, x, y, BED, c))
+            if not self.on_the_kick(b, ids, x, y, BEAT_BED, c):
+                self.holds.append((ids, x, y, BED, c))
+
+    def on_the_kick(self, b: dict, ids: list[str], a: float, end: float, levels: tuple[float, float], c) -> bool:
+        """What is held in a drop falls and comes back with every kick, where the block has nothing else that does (its
+        heads play the melody) and the score holds the strobes back all through that drop: a drop you can't see the
+        beat of looks like it was missed."""
+        if b["role"] != "drop" or b["heads"] not in ("hook", "run", "beams", "glow") or not held_back(self.r, b["t"]):
+            return False
+        kicks, lane = self.kicks(a, end), self.lanes.get("kick")
+        heard = kicks if self.grid else self.inside(lane.t, a, end) if lane is not None else []  # (no kick: no pulse)
+        if len(heard) < BEAT_SHARE * (end - a) / self.beat:
+            return False
+        self.beds.append((ids, a, end, levels, c, kicks))
+        return True
 
     def drowned(self, shot: dict) -> bool:
         """A blackout or a solo while the drop pounds on: it would look like the lights failed."""
@@ -349,8 +399,15 @@ class Writer:
             climbs = [any(x[p] == "ladder" for p in ("heads", "washes", "strobes")) for x in blocks[k : k + 2]]
             if all(climbs):
                 self.tops[k] = self.tops[k + 1]
+        self.open_n = self.opening()
+        opened = blocks[self.open_n - 1]["end"] if self.open_n else 0.0
+        self.r["opening"] = round(opened, 4)
+        if self.open_n:
+            self.open_calm(blocks[: self.open_n])
         every = [*self.all_heads, *self.wash]
         for k, (b, nxt) in enumerate(zip(blocks, [*blocks[1:], None])):
+            if k < self.open_n:
+                continue
             self.top = self.tops[k]
             a = b["t"]
             end, wash_end = (b["end"] - (CLEAR_S if nxt and nxt[c] != b[c] else 0.0) for c in ("accent", "colour"))
@@ -377,6 +434,8 @@ class Writer:
         solos = []
         for s in self.r["shots"]:
             a, end = s["t"], s["end"]
+            if a < opened - self.beat:
+                continue  # (nothing blinks in a calm opening)
             if s["do"] in ("blackout", "solo") and any(x - 0.05 <= a < y - 0.05 for x, y in self.riff):
                 continue  # (either would swallow the riff's notes, and between them it is dark already)
             elif self.drowned(s):
@@ -392,10 +451,52 @@ class Writer:
                 self.strobe([*every, *self.lamps], a, end, 8 if end - a <= 2 * self.beat else 4, WHITE)
             elif s["do"] == "solo" and self.groups:
                 solos.append((a, end, self.star))
-        lanes = {"cues": self._spaced(), "fades": self._fades(), "strobes": self.strobes, "solos": [
+        fades = [*self.open_fades, *self._fades()]
+        lanes = {"cues": self._spaced(), "fades": fades, "strobes": self.strobes, "solos": [
             {"t": a, "end": b, "ids": ids, "c": list(self._accent(a))} for a, b, ids in solos]}  # fmt: skip
         return {**lanes, "darks": [[a, b] for a, b in self.darks], "motion": self.motion(), "looks": [],
                 "table": [], "moods": [[0.0, 0]]}  # fmt: skip
+
+    def opening(self) -> int:
+        """How many blocks the song opens with before its beat: a film score's choir and strings, not a club intro."""
+        lane, n = self.lanes.get("kick"), 0
+        for b in self.r["blocks"]:
+            if b["role"] not in ("intro", "break"):
+                break
+            n += 1
+        end = self.r["blocks"][n - 1]["end"] if n else 0.0
+        if lane is None or n == len(self.r["blocks"]) or end < OPEN_S:
+            return 0
+        return n if len(self.inside(lane.t, 0.0, end)) < OPEN_KICKS * end / self.beat else 0
+
+    def open_calm(self, blocks: list[dict]):
+        """The opening's light: every change a slow fade, a new colour out of the dark, nothing that blinks."""
+        rest = [i for i in self.all_heads if i not in set(self.star)]
+        parts = (self.star, "heads", "accent"), (rest, "heads", "accent"), (self.wash, "washes", "colour")
+        for ids, part, colour in parts:
+            keys: list[list[float]] = []
+            was, tint = 0.0, None
+            for b in blocks if ids else []:
+                play, c, a = b[part], CLUB_COLOURS[b[colour]], b["t"]
+                lv = 0.0 if play == "dark" or (play == "solo" and ids is rest) else OPEN_LEVELS.get(play, GLOW)
+                fade = min(OPEN_FADE_S, 0.6 * (b["end"] - a))
+                if tint is not None and tuple(tint) != tuple(c) and was > 0:
+                    out = min(OPEN_CLEAR_S, fade / 2)
+                    keys += [
+                        [a, was, *tint],
+                        [a + out, 0.0, *tint],
+                        [a + out + 0.02, 0.0, *c],
+                        [a + out + fade, lv, *c],
+                    ]
+                else:
+                    keys += [[a, was, *c], [a + fade, lv, *c]]
+                was, tint = lv, c
+            if keys:
+                end = blocks[-1]["end"]
+                keys = [k for k in keys if k[0] < end - 1.0]
+                keys += [[end - 0.9, was, *tint], [end, 0.0, *tint]]
+                rows = [[round(float(x), 4) for x in k] for k in keys]
+                self.open_fades.append({"ids": list(ids), "keys": rows})
 
     def find_riff(self):
         """The bars whose drop is a riff of steps and stutters: whatever pattern the score chose there, its lights
@@ -460,13 +561,21 @@ class Writer:
     def _fades(self) -> list[dict]:
         """What is held, and the washes that breathe against the kick, per set of lights."""
         by: dict[tuple, list[list[float]]] = {}
-        for ids, a, b, lv, c in sorted(self.holds, key=lambda h: h[1]):
+        held = [(ids, a, b, (lv, lv), c, ()) for ids, a, b, lv, c in self.holds]
+        for ids, a, b, (top, low), c, kicks in sorted([*held, *self.beds], key=lambda h: h[1]):
             keys = by.setdefault(tuple(ids), [])
             if keys and abs(keys[-1][0] - a) < 0.02 and tuple(keys[-1][2:]) == tuple(c):
                 keys.pop()  # (the same colour goes on in the next block: from level to level, not through dark)
             else:
                 keys.append([a, 0.0, *c])
-            keys += [[a + 0.02, lv, *c], [b - 0.05, lv, *c], [b, 0.0, *c]]
+            if not kicks or kicks[0] - a > 0.05:
+                keys.append([a + 0.02, low, *c])
+            for t, nxt in zip(kicks, [*kicks[1:], b]):
+                t = max(t, a + 0.015)
+                fall = min(t + BEAT_FALL * self.beat, nxt - 0.06)
+                if fall > t + 0.05:
+                    keys += [[t, low, *c], [t + 0.01, top, *c], [t + 0.05, top, *c], [fall, low, *c]]
+            keys += [[b - 0.05, low, *c], [b, 0.0, *c]]
         for ids, a, b, c in self.pumps:
             keys = by.setdefault(tuple(ids), [])
             keys.append([a, 0.0, *c])
@@ -497,9 +606,16 @@ class Writer:
         sway, speed = np.full(len(ts), 3.0), np.full(len(ts), 0.05)
         lift = np.full(len(ts), 2.0)
         slides: list[tuple[float, float, float, float]] = []
+        height = -16.0
         for k, b in enumerate(self.r["blocks"]):
             a, end, move = b["t"], b["end"], b["move"]
             on = (ts >= a) & (ts < end)
+            if k < self.open_n:  # (one picture that breathes, and drifts up and down with the music)
+                to = {"rise": OPEN_RISE, "sink": OPEN_SINK}.get(move, height)
+                slides.append((a, end, height, to))
+                height = to
+                sway[on], lift[on], speed[on] = *OPEN_SWAY[:2], 1 / (OPEN_SWAY[2] * self.beat)
+                continue
             fan, el = PICTURES[k % len(PICTURES)]
             if move == "snap":
                 for q, (x, _) in enumerate(self.bars(a, end)):
