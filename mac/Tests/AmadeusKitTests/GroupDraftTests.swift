@@ -19,6 +19,19 @@ import Testing
     }
 }
 
+@Test func anAutomaticGroupGoesByItsName() {
+    let groups = [LightGroup(name: "back", heads: true, ids: ["fx7", "fx8"]),
+                  LightGroup(name: "front", heads: true, ids: ["mac3"]),
+                  LightGroup(name: "front 2", heads: true, ids: ["mac3"]),  // (cells in two rows)
+                  LightGroup(name: "55", heads: true, ids: ["bar1"], auto: false)]
+    #expect(LightGroup.automatic(["fx7"], in: groups) == "back")
+    #expect(LightGroup.automatic(["fx7", "fx8"], in: groups) == "back")
+    #expect(LightGroup.automatic(["fx7", "mac3"], in: groups) == nil)  // different ones
+    #expect(LightGroup.automatic(["mac3"], in: groups) == "front, front 2")
+    #expect(LightGroup.automatic(["bar1"], in: groups) == nil)  // by hand
+    #expect(LightGroup.automatic([], in: groups) == nil && LightGroup.automatic(["fx7"], in: []) == nil)
+}
+
 @Test func aTypedNameGoesToTheFixturesItWasTypedFor() throws {
     var d = GroupDraft()
     d.load(["a"], group: "5")

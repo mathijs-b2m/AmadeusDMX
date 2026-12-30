@@ -392,4 +392,15 @@ public class RigModelTests
         Assert.True((t.CarreCorners[0] - new Vec2(-1, 2)).Length < 1e-9);
         Assert.Equal(90, t.DirectionDeg(0));
     }
+
+    [Fact]
+    public void AnAutomaticGroupGoesByItsName()
+    {
+        LightGroup[] groups = [new("back", true, ["fx7", "fx8"]), new("front", true, ["mac3"]), new("front 2", true, ["mac3"]), new("55", true, ["bar1"], Auto: false)];
+        Assert.Equal("back", LightGroup.Automatic(["fx7", "fx8"], groups));
+        Assert.Null(LightGroup.Automatic(["fx7", "mac3"], groups));  // different ones
+        Assert.Equal("front, front 2", LightGroup.Automatic(["mac3"], groups));  // cells in two rows
+        Assert.Null(LightGroup.Automatic(["bar1"], groups));  // by hand
+        Assert.Null(LightGroup.Automatic([], groups));
+    }
 }

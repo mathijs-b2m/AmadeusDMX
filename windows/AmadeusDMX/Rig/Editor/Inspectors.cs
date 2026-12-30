@@ -302,7 +302,7 @@ public sealed class MultiFixtureInspector(RigEditorModel editor, IRigEditorHost 
         var lights = fixtures.Where(f => !f.Waiting && DjSpotSection.Can(editor.Definition(f.Key))).Select(f => f.Id).ToList();
         if (lights.Count > 0) s.Children.Add(DjSpotSection.Build(editor, lights));
         var heads = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.IsMoving == true && !editor.Doc.DjSpot(f.Id)).Select(f => f.Id).ToList();
-        if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, heads));
+        if (heads.Count > 0) s.Children.Add(HeadGroupSection.Build(editor, host, heads));
         var bars = fixtures.Where(f => !f.Waiting && editor.Definition(f.Key)?.Kind == "moving_bar").Select(f => f.Id).ToList();
         if (bars.Count > 0) s.Children.Add(BarRowSection.Build(editor, bars));
         s.Children.Add(EditorUI.Section(null,
@@ -319,8 +319,10 @@ public static class HeadGroupSection
 {
     static string Automatic => L("Automatic");
 
-    public static FrameworkElement Build(RigEditorModel editor, IReadOnlyCollection<string> ids)
+    public static FrameworkElement Build(RigEditorModel editor, IRigEditorHost host, IReadOnlyCollection<string> ids)
     {
+        var auto = Automatic;  // what the box calls Automatic now: with the name of the automatic group they play in
+        bool IsAuto(string s) => s == Automatic || s == auto;
         string? Current()  // the group they share (blank: automatic); null when they differ
         {
             var names = ids.Select(i => editor.Doc.Group(i) ?? "").Distinct().ToList();
@@ -334,17 +336,18 @@ public static class HeadGroupSection
             following = true;
             try
             {
-                box.Items.Clear();
-                box.Items.Add(Automatic);
-                foreach (var g in editor.Doc.GroupNames) box.Items.Add(g);
                 var now = Current();
-                box.PlaceholderText = now is null ? L("Mixed") : Automatic;
-                box.SelectedItem = now is { Length: > 0 } ? now : now is null ? null : Automatic;
-                box.Text = now is { Length: > 0 } ? now : now is null ? "" : Automatic;
+                auto = now is "" && LightGroup.Automatic(ids, editor.LightGroups) is { } name ? L("Automatic ({0})", name) : Automatic;
+                box.Items.Clear();
+                box.Items.Add(auto);
+                foreach (var g in editor.Doc.GroupNames) box.Items.Add(g);
+                box.PlaceholderText = now is null ? L("Mixed") : auto;
+                box.SelectedItem = now is { Length: > 0 } ? now : now is null ? null : auto;
+                box.Text = now is { Length: > 0 } ? now : now is null ? "" : auto;
             }
             finally { following = false; }
         }
-        void Set(string? name) => editor.SetGroup(ids, name is null || name.Trim() == Automatic ? null : name);
+        void Set(string? name) => editor.SetGroup(ids, name is null || IsAuto(name.Trim()) ? null : name);
         box.SelectionChanged += (_, _) => { if (!following && box.SelectedItem is string s) Set(s); };
         box.TextSubmitted += (_, e) => { e.Handled = true; if (!following) Set(e.Text); };
         // a name typed without Enter is kept too, when the box is left (picking another fixture leaves it)
@@ -353,8 +356,7 @@ public static class HeadGroupSection
             if (following) return;
             var typed = (box.Text ?? "").Trim();
             var now = Current();
-            var shown = now is { Length: > 0 } ? now : Automatic;
-            if (typed == shown || (now is null && typed.Length == 0)) return;
+            if (typed == now || (now is "" && IsAuto(typed)) || (now is null && typed.Length == 0)) return;
             Set(typed.Length == 0 ? null : typed);
         }
         Action keep = Keep;
@@ -365,7 +367,7 @@ public static class HeadGroupSection
             if (editor.KeepTyped == keep) editor.KeepTyped = null;
         };
         var count = UI.Text("", Font.Caption).Secondary();
-        var rows = UI.VStack(10, UI.Row(L("Group"), box), count).Bind(editor, [nameof(RigEditorModel.Version)], _ =>
+        var rows = UI.VStack(10, UI.Row(L("Group"), box), count).Bind(editor, [nameof(RigEditorModel.Version), nameof(RigEditorModel.LightGroups)], _ =>
         {
             if (box.FocusState == FocusState.Unfocused) Follow();
             var now = Current();
@@ -374,6 +376,20 @@ public static class HeadGroupSection
             count.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
         Follow();
+        // the automatic groups' names, again after every change of the layout (a moment after the last one)
+        RigDocument? asked = null;
+        CancellationTokenSource? wait = null;
+        async void Names()
+        {
+            if (asked is { } a && RigEditorModel.Same(editor.Doc, a)) return;
+            wait?.Cancel();
+            var mine = wait = new CancellationTokenSource();
+            try { await Task.Delay(200, mine.Token); }
+            catch (OperationCanceledException) { return; }
+            asked = editor.Doc.Clone();
+            await editor.LoadGroups(host);
+        }
+        rows.Bind(editor, [nameof(RigEditorModel.Version), nameof(RigEditorModel.Doc)], _ => Names());
         return EditorUI.Section(L("Head Group"), [rows],
             L("The show plays a group as one line: fans, waves and chases run through it, and the groups answer each other. Automatic groups heads by where they stand: a row at one depth and height, a tower, a ring. Type a name to group heads that don't stand in a line, such as a scattered floor."));
     }
@@ -739,7 +755,7 @@ public sealed class FixtureInspector(AppModel model, RigEditorModel editor, IRig
         }
         s.Children.Add(EditorUI.Section(L("Orientation"), orientation));
         if (!fixture.Waiting && DjSpotSection.Can(def)) s.Children.Add(DjSpotSection.Build(editor, [id]));
-        if (def?.IsMoving == true && !fixture.Waiting && !editor.Doc.DjSpot(id)) s.Children.Add(HeadGroupSection.Build(editor, [id]));
+        if (def?.IsMoving == true && !fixture.Waiting && !editor.Doc.DjSpot(id)) s.Children.Add(HeadGroupSection.Build(editor, host, [id]));
         if (def?.Kind == "moving_bar" && !fixture.Waiting) s.Children.Add(BarRowSection.Build(editor, [id]));
 
         s.Children.Add(EditorUI.Section(null, [
