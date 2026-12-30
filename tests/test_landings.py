@@ -108,6 +108,21 @@ def test_regular_shows_land_the_same_ways(name, monkeypatch):
             assert lit(drop - 0.6 * beat).max() > 0.3
 
 
+def test_a_strobe_drop_opens_with_one_white_flash(tmp_path, monkeypatch):
+    e, _ = show(SETS[0], "club", tmp_path, monkeypatch)
+    e.landings = [(t, "strobe") for t, _ in e.landings]
+    drop, beat = e.landings[0][0], e._beat_s()
+    slow = set(e.wheel_heads) | set(e.mix_heads)  # (no wheel or filter moves in the light: these keep their colour)
+    for x in np.arange(0.05, landings.FLASH_BEATS, 0.1):
+        now = e._look(drop + x * beat)[1]
+        for eid in e.land_ring:
+            s = now[eid]
+            assert s.dimmer > 0.9 and s.gate == 1 and s.strobe_hz == 0
+            assert eid in slow or min(s.r, s.g, s.b) == 1.0
+    assert any(e._look(drop + 0.75 * beat)[1][eid].strobe_hz > 0 for eid in e.land_ring)
+    assert all(e._look(drop + 1.6 * beat)[1][eid].strobe_hz == 0 for eid in e.land_ring)
+
+
 BEATS = np.arange(0, 60, 0.5)
 
 
