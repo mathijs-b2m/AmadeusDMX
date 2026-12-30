@@ -7,8 +7,9 @@ A blinder lit often stops meaning anything, and it blinds the audience. So:
   phrase around it (the whole song; in a long live set NEIGHBOUR_S either way, about the track it is in), and
   one of the HEAVY_PHRASES heaviest there. Usually the last drop or the last chorus.
 - **what**: a heavy phrase's downbeat slams them in and lets them go over a bar (a build into a heavy drop
-  swells them over its last two beats first); inside it they punch on a few of its biggest hits (the track's
-  top accents, at most PUNCHES_PER_PHRASE, PUNCH_GAP_BARS apart), each a note: on at once, held, let go gently.
+  swells them over its last two beats first; a drop that lands another way leaves both out, landings.py); inside it
+  they punch on a few of its biggest hits (the track's top accents, at most PUNCHES_PER_PHRASE, PUNCH_GAP_BARS
+  apart), each a note: on at once, held, let go gently.
 - everywhere else: dark. They never play the booms with the floor lights.
 """
 
@@ -102,7 +103,7 @@ class BlindersMixin:
         _, _, period = self.beat_info(t)
         level = 0.0
         size = 1.0 if self.drop_strength is None else self.drop_strength  # the show arc's "drops" knob
-        if i in self.blinder_heavy and t - d.start < 4 * period:
+        if i in self.blinder_heavy and t - d.start < 4 * period and self.lands_with_blinders(d.start):
             level = (1.0 - (t - d.start) / (4 * period)) * size  # the slam: full → dark over the first bar
         k = bisect.bisect_right(self.blinder_punches, t)
         if k:
@@ -110,7 +111,7 @@ class BlindersMixin:
         nxt = i + 1
         if nxt in self.blinder_heavy and nxt in self.drop_idx and nxt < len(self.plan):
             left = self.plan[nxt].start - t
-            if left < SWELL_BEATS * period:
+            if left < SWELL_BEATS * period and self.lands_with_blinders(self.plan[nxt].start):
                 level = max(level, (1.0 - left / (SWELL_BEATS * period)) ** 2 * SWELL_LEVEL * size)
         return level
 

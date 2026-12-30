@@ -1377,8 +1377,12 @@ class LooksMixin:
         if not self.drops:
             return False
         _, _, period = self.beat_info(t)
-        k = bisect.bisect_right(self.drops, t + PREDROP_BEATS * period)
-        return k > 0 and -PREDROP_BEATS * period <= t - self.drops[k - 1] < 4 * period
+        k = bisect.bisect_right(self.drops, t)
+        if k < len(self.drops):
+            drop = self.drops[k]
+            if drop - t <= self.land_lead_beats(drop, PREDROP_BEATS) * period:
+                return True
+        return k > 0 and t - self.drops[k - 1] < 4 * period
 
     def _drop_moment(self, t: float, states: dict[str, State]) -> None:
         """What an operator does at a drop: a breath of darkness just before it, then everything hits.
@@ -1386,12 +1390,17 @@ class LooksMixin:
         - last half beat before the drop (or the music's own pause before it, when longer): all lights dark
         - the first beat: a white flash on everything
         - the first bar: everything at full, settling into the drop's own look
+
+        Each drop has its own way to land over that (engine/landings.py).
         """
         size = 1.0 if self.drop_strength is None else self.drop_strength  # the show arc's "drops" knob
         if not self.drops or size <= 0.01:
             return
         k = bisect.bisect_right(self.drops, t)
         _, _, period = self.beat_info(t)
+        big = k < len(self.drops) and size >= DROP_DARK_FROM
+        if big and self._land_before(self.drops[k], t, period, states, size):
+            return
         if k < len(self.drops) and self._pause_dark(self.drops[k], t, period):
             if size >= DROP_DARK_FROM:  # smaller drops: no breath of darkness, a lift
                 keep = 1.0 - min(1.0, (size - DROP_DARK_FROM) / (1.0 - DROP_DARK_FROM))
@@ -1405,9 +1414,12 @@ class LooksMixin:
         if since < bar:
             boost = (1.0 - since / bar) * size  # full → the drop's own level over one bar
             flash = math.exp(-since / 0.18) * size  # one white hit on the downbeat
+            if self.landing(self.drops[k - 1]) == "whiteout":
+                flash = 0.0  # (out of the white, into the colour)
             blinders = set(self.blinder_ids)
             for eid, s in states.items():
                 if eid in blinders:
                     continue  # blinders slam in at the heaviest drops only (blinder_level)
                 s.dimmer = max(s.dimmer, boost)
                 s.white = max(s.white, flash)
+            self._land_after(self.drops[k - 1], t, period, states, level=size)

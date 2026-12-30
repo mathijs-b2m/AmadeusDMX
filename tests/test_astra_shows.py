@@ -116,6 +116,7 @@ def test_the_blackout_runs_into_the_drop_and_the_build_climbs_once(tmp_path, mon
     drop = next(b for b in e.tc_tape["read"]["blocks"] if b["role"] == "drop")
     a, b = next((a, b) for a, b in e.tc_tape["darks"] if b <= drop["t"] + 0.01)
     assert abs(b - drop["t"]) < 0.01
+    e.landings = []  # (the show as written: how a drop lands goes over it, test_landings.py)
     dark = e.render((a + b) / 2)[1]
     assert max(max(s.dimmer, s.white) for s in dark.values()) == 0
     heads = set(e.tc_tape["heads"])
@@ -244,7 +245,7 @@ def test_the_heads_play_the_crowd_and_climb_only_where_it_builds(tmp_path, monke
     """Low over the crowd (they hung at the ceiling half the show); up in a build and as a drop hits."""
     e, _ = show(SETS[0], "club", tmp_path, monkeypatch)
     m = e.tc_motion
-    blocks = hard.align(e.tc_reading, e.a.beats, e.a.beats[e.a.downbeats], e.a.duration)["blocks"]
+    blocks = e.tc_tape["read"]["blocks"]
     at = np.arange(len(m["el"])) * m["step"]
     tops = {}
     for k, b in enumerate(blocks):

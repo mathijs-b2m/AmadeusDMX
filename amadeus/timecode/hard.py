@@ -23,7 +23,13 @@ from amadeus.timecode.scored import MOTION_S, smooth, steps
 
 WHITE = (1.0, 1.0, 1.0)
 GLOW, WASH_GLOW, PUMP = 0.35, 0.45, (0.12, 0.8)
-CLEAR_S = 0.12  # a block's last cues are gone this long before the next one: its colour changes in the dark
+BED = 0.3  # in a drop every head glows this much under whatever plays: a few lights on the hook's notes, dark between
+# them, looked like the show had missed the drop (filmed, 29 December 2026)
+FULL_ROLES = ("drop", "groove")  # the beat is on: a blackout or a solo here plays only where the music leaves a gap
+GAP_BARS = 2.5  # a longer block of a drop is never a gap, however loud what surrounds it
+HIT_NEAR, HIT_DB = 4, 5.5  # a written drop's hit is looked for this many beats away; this far under the drop is quiet
+PICKUP_DB = 4.0  # …and what sounds before the written beat is the drop itself only when it is at most this far under it
+CLEAR_S = 0.12  # a block's last cues are gone this long before the next one when its colour changes: in the dark
 SAME_S = 0.001  # a block starts on its bar line, written in four decimals: times this close are the same moment
 SNAP_S = 0.28  # the heads snap into a picture over this
 LADDER = ((1.0, 8), (2.0, 4), (4.0, 2), (1e9, 1))  # bars left in the build → notes per beat
@@ -48,9 +54,46 @@ DROP_UP = (36.0, 30.0)  # (fan, height) of a drop's first bar, before the beams 
 RISE, SINK = (-26.0, 4.0), (16.0, -24.0)  # rising and sinking outside a build
 
 
-def align(r: dict, beats: np.ndarray, downbeats: np.ndarray, duration: float, pauses=()) -> dict:
+def struck(t: float, beats: np.ndarray, low: np.ndarray, fps: float) -> float:
+    """Where the drop written at t really hits: the beat near it where the low end comes in and stays, when that is
+    another one (the score names a bar, not a beat, and our bars can be a beat off). `low`: the low end in dB."""
+    edges = (np.asarray(beats, float) * fps).astype(int)
+    m = int(np.argmin(np.abs(beats - t))) if len(beats) else 0
+    if m < HIT_NEAR + 2 or m + 3 * HIT_NEAR >= len(edges) or edges[m + 3 * HIT_NEAR] > len(low):
+        return t
+    of = {i: float(np.mean(low[edges[i] : max(edges[i + 1], edges[i] + 1)]))
+          for i in range(m - HIT_NEAR - 2, m + 3 * HIT_NEAR)}  # fmt: skip
+    drop = np.percentile([of[i] for i in range(m + HIT_NEAR, m + 3 * HIT_NEAR)], 75)
+    there = drop - HIT_DB  # the drop is on
+    comes = lambda i: of[i] >= there and max(of[i - 1], of[i - 2]) < there  # noqa: E731
+    if of[m] < there:  # still quiet here: the first beat it stands
+        late = next((i for i in range(m + 1, m + HIT_NEAR + 1) if comes(i) and of[i + 1] >= there), m)
+        return float(beats[late]) if late != m else t
+    if of[m] - of[m - 1] >= HIT_DB:  # this is the hit (what sounds before it is its pickup)
+        return t
+    early = m
+    while early > m - HIT_NEAR and of[early - 1] >= drop - PICKUP_DB:
+        early -= 1
+    return float(beats[early]) if early < m and comes(early) else t
+
+
+def _on_the_hit(blocks: list[dict], duration: float, beats: np.ndarray, low: np.ndarray, fps: float) -> None:
+    """Every drop's first block to where the drop hits; a block that is over before it began goes."""
+    for b in [b for a, b in zip(blocks, blocks[1:]) if b["role"] == "drop" and a["role"] != "drop"]:
+        k = next(k for k, x in enumerate(blocks) if x is b)
+        t = struck(b["t"], beats, low, fps)
+        if t == b["t"] or t > (blocks[k + 1]["t"] if k + 1 < len(blocks) else duration) - 0.5:
+            continue
+        while k > 1 and blocks[k - 1]["t"] > t - 0.5 and blocks[k - 1]["role"] != "drop":
+            blocks.pop(k - 1)
+            k -= 1
+        if blocks[k - 1]["t"] < t - 0.5:
+            b["t"] = round(t, 4)
+
+
+def align(r: dict, beats: np.ndarray, downbeats: np.ndarray, duration: float, pauses=(), low=None, fps=0.0) -> dict:
     """The blocks on our bar lines and the shots on our half beats, in order; a blackout beside a measured silence
-    is that silence."""
+    is that silence. A drop starts where the low end comes in (`low`, in dB at `fps`; None: on its bar line)."""
     blocks: list[dict] = []
     for b in sorted(r["blocks"], key=lambda b: b["start_s"]):
         t = float(downbeats[int(np.argmin(np.abs(downbeats - b["start_s"])))]) if len(downbeats) else b["start_s"]
@@ -59,6 +102,8 @@ def align(r: dict, beats: np.ndarray, downbeats: np.ndarray, duration: float, pa
             t = blocks.pop()["t"]
         if t < duration - 0.5:
             blocks.append({**{k: v for k, v in b.items() if k != "start_s"}, "t": round(t, 4)})
+    if low is not None and len(low):
+        _on_the_hit(blocks, duration, np.asarray(beats, float), np.asarray(low, float), fps)
     for b, nxt in zip(blocks, [*blocks[1:], {"t": duration}]):
         b["end"] = nxt["t"]
     half = np.sort(np.concatenate([beats, (beats[:-1] + beats[1:]) / 2])) if len(beats) > 1 else beats
@@ -86,8 +131,10 @@ def align(r: dict, beats: np.ndarray, downbeats: np.ndarray, duration: float, pa
 
 class Writer:
     def __init__(self, r: dict, roles, families: list[dict], strobes: list[str], lanes: dict, beats, downbeats,
-                 duration: float, gap: float, steps: steplib.Steps | None = None):  # fmt: skip
+                 duration: float, gap: float, steps: steplib.Steps | None = None, quiet=None):  # fmt: skip
+        """`quiet(a, b)`: does the music drop out between two times? (None: not measured, every shot plays.)"""
         self.r, self.duration, self.gap = r, duration, gap
+        self.quiet = quiet
         self.groups = [list(g) for g in roles.groups]
         self.star = list(roles.featured) or (self.groups[-1] if self.groups else [])  # who plays a solo
         self.washes = [[i for u in families[f]["units"] for i in u] for f in roles.wash]
@@ -266,6 +313,29 @@ class Writer:
         elif play == "ladder":
             self.ladder(self.lamps, a, end, WHITE)
 
+    def bed(self, b: dict, a: float, end: float):
+        """A drop stays a drop: under its pattern the whole rig glows, so between two notes it dims, never goes out."""
+        ids = self.all_heads or self.wash
+        if b["role"] != "drop" or not ids or b["heads"] in ("beams", "glow") and self.all_heads:
+            return
+        c = CLUB_COLOURS[b["accent" if self.all_heads else "colour"]]
+        spans = [(a, end)]
+        if self.quiet is not None and end - a < GAP_BARS * 4 * self.beat and self.quiet(a, end):
+            # the drums and the bass drop out here: dark with them, and back on every beat they are there (dubstep)
+            edges = [a, *(t for t in self.inside(self.beats, a, end) if t > a + 0.1), end]
+            spans = [(x, y) for x, y in zip(edges, edges[1:]) if y - x > 0.1 and not self.quiet(x, y)]
+        for x, y in spans:
+            self.holds.append((ids, x, y, BED, c))
+
+    def drowned(self, shot: dict) -> bool:
+        """A blackout or a solo while the drop pounds on: it would look like the lights failed."""
+        if self.quiet is None or shot["do"] not in ("blackout", "solo"):
+            return False
+        b = next((b for b in self.r["blocks"] if b["t"] - SAME_S <= shot["t"] < b["end"] - SAME_S), None)
+        nxt = next((x for x in self.r["blocks"] if b and abs(x["t"] - b["end"]) < SAME_S), None)
+        lands = nxt and nxt["role"] == "drop" and b["role"] != "drop" and shot["end"] > b["end"] - self.beat / 2
+        return bool(b and b["role"] in FULL_ROLES and not lands and not self.quiet(shot["t"], shot["end"]))
+
     # ------------------------------------------------------------ the whole show
 
     def write(self) -> dict:
@@ -282,22 +352,24 @@ class Writer:
         every = [*self.all_heads, *self.wash]
         for k, (b, nxt) in enumerate(zip(blocks, [*blocks[1:], None])):
             self.top = self.tops[k]
-            a, end = b["t"], b["end"] - (CLEAR_S if nxt else 0.0)
+            a = b["t"]
+            end, wash_end = (b["end"] - (CLEAR_S if nxt and nxt[c] != b[c] else 0.0) for c in ("accent", "colour"))
             if b["role"] == "drop" and (k == 0 or blocks[k - 1]["role"] != "drop"):
                 # the landing: everything at once, white and with the strobes only where the block has them (what the
                 # score holds back for a later drop isn't given away here)
                 white = "white" in (b["colour"], b["accent"])
-                for ids, name in ((self.all_heads, "accent"), (self.wash, "colour")):
+                for ids, name, until in ((self.all_heads, "accent", end), (self.wash, "colour", wash_end)):
                     if ids:
                         c = WHITE if white else CLUB_COLOURS[b[name]]
-                        self.hit(ids, a, 0.35 * self.beat, 0.5 * self.beat, c, end, "impact")
+                        self.hit(ids, a, 0.35 * self.beat, 0.5 * self.beat, c, until, "impact")
                 if white or b["strobes"] != "off":
                     self.strobe(self.lamps, a, a + DROP_BURST_BEATS * self.beat, 8, WHITE)
             at = a
             for x, y in [*self._riffs(a, end), (end, end)] if b["heads"] not in ("dark", "solo") else [(end, end)]:
                 if x - at > 0.1:
+                    self.bed(b, at, x)
                     self.heads(b, at, x)
-                    self.pars(b, at, x)
+                    self.pars(b, at, wash_end if x == end else x)
                     self.flashes(b, at, x)
                 if y > x:
                     self.note_for_note(b, x, y)
@@ -307,6 +379,8 @@ class Writer:
             a, end = s["t"], s["end"]
             if s["do"] in ("blackout", "solo") and any(x - 0.05 <= a < y - 0.05 for x, y in self.riff):
                 continue  # (either would swallow the riff's notes, and between them it is dark already)
+            elif self.drowned(s):
+                continue
             elif s["do"] == "blackout":
                 self.darks.append((a, end))
             elif s["do"] == "white_hit":
@@ -386,10 +460,13 @@ class Writer:
     def _fades(self) -> list[dict]:
         """What is held, and the washes that breathe against the kick, per set of lights."""
         by: dict[tuple, list[list[float]]] = {}
-        for ids, a, b, lv, c in self.holds:
-            by.setdefault(tuple(ids), []).extend(
-                [[a, 0.0, *c], [a + 0.02, lv, *c], [b - 0.05, lv, *c], [b, 0.0, *c]]
-            )  # fmt: skip
+        for ids, a, b, lv, c in sorted(self.holds, key=lambda h: h[1]):
+            keys = by.setdefault(tuple(ids), [])
+            if keys and abs(keys[-1][0] - a) < 0.02 and tuple(keys[-1][2:]) == tuple(c):
+                keys.pop()  # (the same colour goes on in the next block: from level to level, not through dark)
+            else:
+                keys.append([a, 0.0, *c])
+            keys += [[a + 0.02, lv, *c], [b - 0.05, lv, *c], [b, 0.0, *c]]
         for ids, a, b, c in self.pumps:
             keys = by.setdefault(tuple(ids), [])
             keys.append([a, 0.0, *c])
