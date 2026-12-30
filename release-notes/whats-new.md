@@ -16,12 +16,18 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Timecode shows** send one **wave through the whole rig** a few times a song: every light joins in by where it hangs, as if the rig were one long strip, with the colours running along the wave and the moving heads lifting their beams as it passes. It goes left to right, from the middle out, right to left or from the floor up. Saved timecode shows are written again once.
 - **Eye safety** on a rig is for lasers only now: moving heads no longer go dark or change their aim when a beam crosses the audience.
 - **Timecode shows:** the dubstep **wobble** now works on moving heads that are too slow to tilt with it. The heads stand high and low and the light jumps between them on every "wub", or climbs from height to height, while they slowly rise. Lamp heads (like a MAC 700) stay lit and tilt in two groups that take turns, with much bigger moves. Heads that are fast enough still tilt on every "wub". Saved timecode shows with a wobble are written again once.
+- In a **narrow room** the moving heads shine **straight ahead** much more often. Before, the side walls stopped them from swinging outwards only, so they mostly leaned across the room to the left and right.
+- Moving heads on the floor no longer turn round and light the **wall behind the stage** in the build-ups of timecode shows. Saved timecode shows are written again once.
+- The rig editor's *Beams towards a camera* setting is gone, and beams follow the show again on rigs that used it. **Show Cam** stays as it is.
 
 ### Español
 
 - Los **shows timecode** envían una **ola por todo el rig** algunas veces por canción: cada luz participa según el lugar donde cuelga, como si el rig fuera una sola tira larga, con los colores a lo largo de la ola y las cabezas móviles levantando sus beams cuando pasa. Va de izquierda a derecha, del centro hacia afuera, de derecha a izquierda o del piso hacia arriba. Los shows timecode guardados se escriben de nuevo una vez.
 - La **seguridad ocular** de un rig ahora es solo para láseres: las cabezas móviles ya no se apagan ni cambian su dirección cuando un beam cruza al público.
 - **Shows con timecode:** el **wobble** del dubstep ahora también funciona con cabezas móviles demasiado lentas para inclinarse a su ritmo. Las cabezas se quedan arriba y abajo y la luz salta de unas a otras en cada "wub", o sube de altura en altura, mientras ellas se elevan despacio. Las cabezas de lámpara (como una MAC 700) siguen encendidas y se inclinan en dos grupos que se turnan, con movimientos mucho más amplios. Las cabezas lo bastante rápidas se siguen inclinando en cada "wub". Los shows con timecode guardados que tienen un wobble se escriben de nuevo una vez.
+- En un **lugar angosto**, las cabezas móviles apuntan **derecho al frente** mucho más seguido. Antes, las paredes laterales solo les impedían girar hacia afuera, así que casi siempre cruzaban el lugar hacia la izquierda y la derecha.
+- Las cabezas móviles en el piso ya no se dan vuelta para iluminar la **pared detrás del escenario** en las subidas de los shows timecode. Los shows timecode guardados se escriben de nuevo una vez.
+- El ajuste *Beams hacia una cámara* del editor de rigs ya no existe, y los beams vuelven a seguir el show en los rigs que lo usaban. **Show Cam** sigue igual.
 
 ## 1.13.0
 

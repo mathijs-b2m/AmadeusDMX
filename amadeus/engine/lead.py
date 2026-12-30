@@ -5,8 +5,7 @@ rig/group_settings.py; class "lead" in rig/groups.py). Whatever the director pla
 - a drop or a chorus keeps the whole rig going, and whenever one group leads, it is them;
 - the rest of the rig plays at its own brightness, always: the main character never dims anyone. How bright a group
   looks next to another is set by eye, per group, with its ceiling (rig/group_settings.py `max`, the Groups panel),
-  a setting of its own;
-- they always play towards the camera.
+  a setting of its own.
 
 It shapes the plan as the engine starts, so it works for every director and for plans made before (and changing the
 lead needs no new plan). A rig whose heads are all the lead has no one to support it in the heads: only its other
@@ -91,5 +90,3 @@ class LeadMixin:
         if not self.lead_ids:
             return
         self.plan = shape_plan(self.plan, self.groups)
-        if self.camera is not None:  # the lead always plays to the camera
-            self.camera_heads = set(self.camera_heads) | self.lead_heads
