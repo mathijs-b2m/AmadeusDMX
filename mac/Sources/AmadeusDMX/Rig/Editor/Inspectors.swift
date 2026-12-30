@@ -291,37 +291,25 @@ private struct MultiFixtureInspector: View {
 struct HeadGroupSection: View {
     let editor: RigEditorModel
     let ids: Set<String>
-    @State private var draft = GroupDraft()
     @FocusState private var typing: Bool
-
-    /// The group these heads share ("" automatic), nil when they differ.
-    private func shared(_ ids: Set<String>) -> String? {
-        let names = Set(ids.map { editor.doc.group($0) ?? "" })
-        return names.count == 1 ? names.first! : nil
-    }
-
-    /// What was typed, into the heads it was typed for: on Return, and also when the field is left or another
-    /// fixture is picked (a name typed without Return was lost before).
-    private func commit() {
-        if let typed = draft.commit() { editor.setGroup(typed.ids, typed.name) }
-    }
 
     /// A group picked from the menu, over whatever was being typed.
     private func pick(_ name: String?) {
         editor.setGroup(ids, name)
-        draft.load(ids, group: name)
+        editor.groupDraft.load(ids, group: name)
     }
 
     var body: some View {
-        let current = shared(ids)
+        @Bindable var editor = editor
+        let current = editor.sharedGroup(ids)
         SwiftUI.Section {
             LabeledContent("Group") {
                 HStack(spacing: 4) {
-                    TextField("Group", text: $draft.text, prompt: Text(current == nil ? "Mixed" : "Automatic"))
+                    TextField("Group", text: $editor.groupDraft.text, prompt: Text(current == nil ? "Mixed" : "Automatic"))
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .focused($typing)
-                        .onSubmit { commit() }
+                        .onSubmit { editor.keepTypedGroup() }
                     Menu {
                         Button("Automatic") { pick(nil) }
                         let groups = editor.doc.groupNames
@@ -336,11 +324,12 @@ struct HeadGroupSection: View {
                     .help("Put them in a group already on this rig, or back to Automatic")
                 }
             }
-            .onAppear { draft.load(ids, group: current) }
-            .onDisappear { commit() }
-            .onChange(of: typing) { was, now in if was && !now { commit() } }
-            .onChange(of: current) { _, v in draft.follow(ids, group: v) }
-            .onChange(of: ids) { commit(); draft.load(ids, group: shared(ids)) }
+            // a name typed without Return is kept when the field is left, another fixture is picked or the rig is saved
+            .onAppear { editor.fillGroup(ids) }
+            .onDisappear { editor.keepTypedGroup() }
+            .onChange(of: typing) { was, now in if was && !now { editor.keepTypedGroup() } }
+            .onChange(of: current) { _, v in editor.groupDraft.follow(ids, group: v) }
+            .onChange(of: ids) { editor.fillGroup(ids) }
             if let current, !current.isEmpty {
                 let count = editor.doc.fixtures.filter { !$0.waiting && editor.doc.group($0.id) == current }.count
                 LabeledContent("Heads in it", value: "\(count)")

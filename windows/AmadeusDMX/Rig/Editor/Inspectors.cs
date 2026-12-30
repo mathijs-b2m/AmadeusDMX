@@ -348,7 +348,7 @@ public static class HeadGroupSection
         box.SelectionChanged += (_, _) => { if (!following && box.SelectedItem is string s) Set(s); };
         box.TextSubmitted += (_, e) => { e.Handled = true; if (!following) Set(e.Text); };
         // a name typed without Enter is kept too, when the box is left (picking another fixture leaves it)
-        box.LostFocus += (_, _) =>
+        void Keep()
         {
             if (following) return;
             var typed = (box.Text ?? "").Trim();
@@ -356,6 +356,13 @@ public static class HeadGroupSection
             var shown = now is { Length: > 0 } ? now : Automatic;
             if (typed == shown || (now is null && typed.Length == 0)) return;
             Set(typed.Length == 0 ? null : typed);
+        }
+        Action keep = Keep;
+        box.GotFocus += (_, _) => editor.KeepTyped = keep;  // (Ctrl+S saves without leaving the box)
+        box.LostFocus += (_, _) =>
+        {
+            Keep();
+            if (editor.KeepTyped == keep) editor.KeepTyped = null;
         };
         var count = UI.Text("", Font.Caption).Secondary();
         var rows = UI.VStack(10, UI.Row(L("Group"), box), count).Bind(editor, [nameof(RigEditorModel.Version)], _ =>

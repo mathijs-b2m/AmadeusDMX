@@ -1691,9 +1691,13 @@ public sealed class RigEditorModel : Observable, IStageEditing
 
     // MARK: - save / revert
 
+    /// Keeps a name still being typed in a field (the Group box): Ctrl+S saves without leaving the field.
+    public Action? KeepTyped { get; set; }
+
     /// Saved through the engine's setup API: it splits the layout into the rig file and the set file.
     public async Task Save(IRigEditorHost host)
     {
+        KeepTyped?.Invoke();
         if (!await host.EnsureSetupService()) throw SetupAPIException.NotRunningError();
         var layout = Doc.JsonObject();
         var saving = Doc.Clone();

@@ -257,8 +257,18 @@ enum EditorSelfTest {
               && fx("sharpy4").side == "front", "truss \(fx("sharpy4").truss ?? "-") z \(fx("sharpy4").zM) side \(fx("sharpy4").side ?? "-")")
         // 14. save (through the engine: the rig and the set files) and read back; a waiting fixture stays unmounted
         e.unmount(["sharpy4"])
+        // a group name typed in the field, no Return, and straight to Save; one typed for the heads before it too
+        e.fillGroup(["sharpy1"])
+        e.groupDraft.text = "typed one"
+        e.fillGroup(["sharpy2"])
+        check("a typed group goes to its own head", e.doc.group("sharpy1") == "typed one" && e.doc.group("sharpy2") != "typed one")
+        e.groupDraft.text = "typed two"
+        check("a typed group can be saved", e.isDirty)
         do {
             try await e.save(model)
+            let typed = ws.document(rig: name, set: name)
+            check("save keeps a typed group", typed?.group("sharpy1") == "typed one" && typed?.group("sharpy2") == "typed two" && !e.isDirty,
+                  "\(typed?.group("sharpy1") ?? "-"), \(typed?.group("sharpy2") ?? "-")")
             let back = ws.document(rig: name, set: name)!
             check("save + reload", back.trusses.count == e.doc.trusses.count && back.fixtures.count == e.doc.fixtures.count
                   && back.zones == e.doc.zones && back.fixtures.first { $0.id == "sharpy1" }?.truss == "back")

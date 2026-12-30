@@ -116,7 +116,28 @@ final class RigEditorModel: StageEditing {
 
     isolated deinit { undoManager?.removeAllActions(withTarget: self) }
 
-    var isDirty: Bool { doc != saved }
+    var isDirty: Bool { doc != saved || groupDraft.edited }
+
+    /// The Group field of the selected heads. Here, not in the inspector: a name typed without Return is a change too,
+    /// so Save lights up for it and saves it.
+    var groupDraft = GroupDraft()
+
+    /// The group these heads share ("" automatic), nil when they differ.
+    func sharedGroup(_ ids: Set<String>) -> String? {
+        let names = Set(ids.map { doc.group($0) ?? "" })
+        return names.count == 1 ? names.first : nil
+    }
+
+    /// The group name typed, into the heads it was typed for.
+    func keepTypedGroup() {
+        if let typed = groupDraft.commit() { setGroup(typed.ids, typed.name) }
+    }
+
+    /// The Group field for these heads; what was typed for the ones before is kept first.
+    func fillGroup(_ ids: Set<String>) {
+        keepTypedGroup()
+        groupDraft.load(ids, group: sharedGroup(ids))
+    }
     var rigName: String { doc.rig }
     var setName: String { doc.set }
 
@@ -1314,14 +1335,16 @@ final class RigEditorModel: StageEditing {
 
     /// Saved through the engine's setup API: it splits the layout into the rig file and the set file.
     func save(_ model: AppModel) async throws {
+        keepTypedGroup()
         guard await model.ensureSetupService() else { throw SetupAPIError.notRunning }
-        guard let layout = try JSONSerialization.jsonObject(with: try doc.json()) as? [String: Any] else { return }
+        let saving = doc  // (what is changed while this is being saved stays unsaved)
+        guard let layout = try JSONSerialization.jsonObject(with: try saving.json()) as? [String: Any] else { return }
         if doc.set.isEmpty {  // the rig alone
             try await model.api.saveRigStructure(layout, rig: doc.rig)
         } else {
             try await model.api.saveRig(layout, rigName: doc.rig, setName: doc.set)
         }
-        saved = doc
+        saved = saving
         changedOnDisk = nil
         message = "Saved \(doc.rig)"
         model.reloadSets()
@@ -1372,6 +1395,7 @@ final class RigEditorModel: StageEditing {
     func revert() {
         let before = doc
         doc = saved
+        groupDraft.load(groupDraft.ids, group: sharedGroup(groupDraft.ids))  // (a name being typed goes too)
         refresh()
         registerUndo("Revert", before)
     }
