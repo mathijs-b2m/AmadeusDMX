@@ -10,7 +10,7 @@ downbeat, and the whole rig is in it within half a beat.
   drop's place; a soft crest runs along the lights that don't move. Not over a snare roll: that wants to climb;
 - **whiteout**: no dark at all: the washes swell to white, and the drop cuts them to its deep colours;
 - **burst**: the hit starts in the middle and shoots out to the sides within half a beat;
-- **strobe**: the drop's first beat strobes, then the look stands there.
+- **strobe**: one full white flash with everything in it, then a beat of strobe, then the look stands there.
 
 Which one a drop gets is drawn from the track itself: the same song lands the same way every time, its drops differ
 from each other, and the next song starts somewhere else. The last drop takes a big one."""
@@ -34,8 +34,9 @@ SWEEP_DEG = 38.0  # from this far beside the drop's place, into it
 SWEEP_CREST = 0.35  # how wide the crest along the still lights is (of the stage's width)
 BREATH_BEATS = 0.25  # dark between them and the hit (a wheel turns, the eye opens); not for a whiteout
 BURST_BEATS = 0.5  # the hit has reached the sides
-STROBE_BEATS, STROBE_DIV = 1.0, 8
-FULL_BEATS, FULL_LEFT = 0.5, 0.5  # a written show's hit: everything this long, down to this by the end of the beat
+FLASH_BEATS = 0.5  # the strobe opens with everything on, white, this long…
+STROBE_BEATS, STROBE_DIV = 1.5, 8  # …and strobes on from there to here
+FULL_BEATS, FULL_END, FULL_LEFT = 0.5, 1.0, 0.5  # a written show's hit: everything this long, down to this by then
 NEAR = 0.02  # places this close (of the stage's width) are one ring
 NOT_BEAMS = ("laser", "smoke", "inert", "blinder", "strobe")
 SAME_DROP_S = 1.0  # a drop of the plan and of a written show this close are one
@@ -207,21 +208,26 @@ class LandingsMixin:
 
     def _land_after(self, drop: float, t: float, period: float, states: dict[str, State], white: bool = True,
                     level: float = 1.0) -> None:  # fmt: skip
-        """The drop's first beat, over its look at full. `white`: the strobe is white (else in the look's colours)."""
+        """The drop's first beats, over its look at full. `white`: the strobe is white (else in the look's colours);
+        the flash before it always is. But a colour wheel or colour filters can't get there and back in the light:
+        those heads play both in the drop's own colour."""
         name, since = self.landing(drop), (t - drop) / period
         if name == "burst" and since < BURST_BEATS:
             for eid, ring in self.land_ring.items():
                 if since < ring * BURST_BEATS and (s := states.get(eid)) is not None:
                     s.dimmer = s.white = s.strobe_hz = 0.0
         elif name == "strobe" and since < STROBE_BEATS:
-            gate, hz = self.grid_flash(t, STROBE_DIV)
-            if hz <= 0:
+            flash = since < FLASH_BEATS
+            gate, hz = (1.0, 0.0) if flash else self.grid_flash(t, STROBE_DIV)
+            if hz <= 0 and not flash:
                 return
             dim = STRIKE * level * float(self.rig["safety"]["master"])
             for eid in self.land_ring:
                 if (s := states.get(eid)) is not None:
                     s.dimmer, s.gate, s.strobe_hz = max(s.dimmer, dim), gate, hz
-                    if white:
+                    if eid in self.wheel_heads or eid in self.mix_heads:
+                        s.r, s.g, s.b = self._land_colour_of(eid, drop, s)
+                    elif white or flash:
                         s.r = s.g = s.b = 1.0
                         s.white = s.dimmer
 
@@ -237,9 +243,9 @@ class LandingsMixin:
                     for eid in self.land_ring:
                         if (s := states.get(eid)) is not None:
                             s.dimmer = s.white = s.strobe_hz = 0.0
-            elif 0 <= since < STROBE_BEATS:
-                fall = max(since - FULL_BEATS, 0.0) / (STROBE_BEATS - FULL_BEATS)
-                floor = dim * (1 - (1 - FULL_LEFT) * fall)
+            elif 0 <= since < max(FULL_END, STROBE_BEATS):
+                fall = max(since - FULL_BEATS, 0.0) / (FULL_END - FULL_BEATS)
+                floor = dim * (1 - (1 - FULL_LEFT) * fall) if since < FULL_END else 0.0
                 for eid in self.land_ring:
                     s = states.get(eid)
                     if s is not None and s.dimmer < floor and s.strobe_hz <= 0:
