@@ -277,6 +277,12 @@ enum EditorSelfTest {
         } catch {
             check("save", false, error.localizedDescription)
         }
+        // the Group field names the automatic group a head plays in, as the engine calls it
+        await e.loadGroups(model)
+        let autos = e.lightGroups.filter { $0.auto && $0.heads }
+        check("automatic groups have names", !autos.isEmpty && autos.allSatisfy { g in
+            LightGroup.automatic(Set(g.ids), in: e.lightGroups)?.components(separatedBy: ", ").contains(g.name) == true },
+              autos.map(\.name).joined(separator: ", "))
         // 15. an editor that's gone (another rig picked, the page left) takes its undo steps with it: undo doesn't crash
         let undo2 = UndoManager()
         undo2.groupsByEvent = false

@@ -93,6 +93,15 @@ public sealed record LightGroup(string Name, bool Heads, IReadOnlyList<string> I
     public static LightGroup From(JsonElement c) =>
         new(J.Req(c, "name", J.String), J.Req(c, "heads", J.Bool), J.Req(c, "ids", J.ArrayOf(J.String)),
             J.Val(c, "lead", J.Bool) ?? false, J.Val(c, "max", J.Double) ?? 1, J.Val(c, "auto", J.Bool) ?? true, J.Ref(c, "how", J.String) ?? "");
+
+    /// The automatic group these fixtures all play in; null when they are in different ones, or in one made by hand.
+    /// A fixture with cells in two rows plays in both: "overhead 1, overhead 2".
+    public static string? Automatic(IReadOnlyCollection<string> ids, IEnumerable<LightGroup> groups)
+    {
+        if (ids.Count == 0) return null;
+        var names = string.Join(", ", groups.Where(g => g.Auto && ids.All(g.Ids.Contains)).Select(g => g.Name));
+        return names.Length > 0 ? names : null;
+    }
 }
 
 /// Something the show can be built around: the heads of one model, or a hand-made group.

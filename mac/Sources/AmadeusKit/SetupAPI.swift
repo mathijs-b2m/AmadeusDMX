@@ -1038,6 +1038,14 @@ public struct LightGroup: Decodable, Sendable, Identifiable, Hashable {
         self.auto = auto; self.how = how
     }
 
+    /// The automatic group these fixtures all play in; nil when they are in different ones, or in one made by hand.
+    /// A fixture with cells in two rows plays in both: "overhead 1, overhead 2".
+    public static func automatic(_ ids: Set<String>, in groups: [LightGroup]) -> String? {
+        guard !ids.isEmpty else { return nil }
+        let names = groups.filter { $0.auto && ids.isSubset(of: $0.ids) }.map(\.name)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
     enum CodingKeys: String, CodingKey { case name, heads, ids, lead, max, auto, how }
 
     public init(from decoder: Decoder) throws {

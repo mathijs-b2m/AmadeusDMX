@@ -291,7 +291,14 @@ private struct MultiFixtureInspector: View {
 struct HeadGroupSection: View {
     let editor: RigEditorModel
     let ids: Set<String>
+    @Environment(AppModel.self) private var model
     @FocusState private var typing: Bool
+
+    /// What the empty field says: the automatic group the heads play in goes by its name in the brightness panel.
+    private func prompt(_ current: String?) -> String {
+        guard current != nil else { return "Mixed" }
+        return LightGroup.automatic(ids, in: editor.lightGroups).map { "Automatic (\($0))" } ?? "Automatic"
+    }
 
     /// A group picked from the menu, over whatever was being typed.
     private func pick(_ name: String?) {
@@ -305,7 +312,7 @@ struct HeadGroupSection: View {
         SwiftUI.Section {
             LabeledContent("Group") {
                 HStack(spacing: 4) {
-                    TextField("Group", text: $editor.groupDraft.text, prompt: Text(current == nil ? "Mixed" : "Automatic"))
+                    TextField("Group", text: $editor.groupDraft.text, prompt: Text(prompt(current)))
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .focused($typing)
@@ -330,6 +337,11 @@ struct HeadGroupSection: View {
             .onChange(of: typing) { was, now in if was && !now { editor.keepTypedGroup() } }
             .onChange(of: current) { _, v in editor.groupDraft.follow(ids, group: v) }
             .onChange(of: ids) { editor.fillGroup(ids) }
+            .task(id: editor.doc) {  // the automatic groups' names, again after every change (a moment after the last one)
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+                await editor.loadGroups(model)
+            }
             if let current, !current.isEmpty {
                 let count = editor.doc.fixtures.filter { !$0.waiting && editor.doc.group($0.id) == current }.count
                 LabeledContent("Heads in it", value: "\(count)")
