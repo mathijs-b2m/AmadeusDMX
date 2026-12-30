@@ -142,3 +142,53 @@ def low_end(hit: float, pickup: float = 0.0, under: float = 6.0) -> np.ndarray:
 ])  # fmt: skip
 def test_a_written_drop_starts_where_the_low_end_comes_in(hit, pickup, lands):
     assert hard.struck(20.0, BEATS, low_end(hit, pickup), 10.0) == pytest.approx(lands)
+
+
+def written(kicks, strobes="off", grid=False, opens="intro"):
+    """A song with 20 s before its drop (at 24 s), whose heads play the melody."""
+    beats = np.arange(0.0, 40.0, 0.5)
+    b = lambda t, end, role, heads, **k: {"t": t, "end": end, "role": role, "colour": "red", "accent": "gold",  # noqa: E731
+        "heads": heads, "washes": "glow", "strobes": "off", "move": "sweep", **k}  # fmt: skip
+    r = {"hook": {"plays": "none"}, "shots": [{"t": 9.0, "end": 9.5, "do": "burst"}], "blocks": [
+        b(0.0, 10.0, opens, "glow"), b(10.0, 20.0, "break", "beams", accent="cyan"), b(20.0, 24.0, "build", "ladder"),
+        b(24.0, 32.0, "drop", "hook"), b(32.0, 40.0, "drop", "hook", strobes=strobes)]}  # fmt: skip
+    roles = SimpleNamespace(groups=[["h1"], ["h2"]], wash=[], featured=[])
+    lanes = {"kick": SimpleNamespace(t=np.asarray(kicks, float), s=np.ones(len(kicks)))}
+    w = hard.Writer(r, roles, [], [], lanes, beats, beats[::4], 40.0, 0.0, quiet=lambda a, b: False, grid=grid)
+    return w.write()
+
+
+def glow(got: dict, t: float) -> float:
+    rows = [np.array(f["keys"]) for f in got["fades"] if "h1" in f["ids"]]
+    return max(float(np.interp(t, k[:, 0], k[:, 1], left=0.0, right=0.0)) for k in rows)
+
+
+FOUR = np.arange(24.0, 40.0, 0.5)
+
+
+@pytest.mark.parametrize(("kicks", "strobes", "grid", "pulses"), [
+    (FOUR, "off", False, True),
+    (FOUR, "bar", False, False),  # the strobes mark the beat there
+    (FOUR[::4], "off", False, False),  # no kick there: no pulse
+    (FOUR[::3], "off", True, True),  # hardstyle: the grid plays what the detector lost
+])  # fmt: skip
+def test_you_see_the_kick_of_a_drop_without_strobes(kicks, strobes, grid, pulses):
+    got = written(kicks, strobes, grid)
+    lifts = [glow(got, t + 0.04) - glow(got, t - 0.04) for t in np.arange(25.0, 31.0, 0.5)]
+    assert min(lifts) > 0.4 if pulses else max(np.abs(lifts)) < 0.01
+    assert min(glow(got, t) for t in np.arange(24.1, 31.9, 0.02)) >= hard.BED - 0.01
+
+
+def test_a_song_that_opens_without_a_beat_opens_calm():
+    got = written(FOUR)
+    ts = np.arange(0.0, 19.0, 0.05)
+    assert not [c for c in got["cues"] if c["t"] < 19.9] and not [q for q in got["strobes"] if q["t"] < 19.9]
+    assert np.abs(np.diff([glow(got, t) for t in ts])).max() / 0.05 < 0.6  # (nothing blinks)
+    el = np.array(got["motion"]["el"])[: int(19 / got["motion"]["step"])]
+    assert np.abs(np.diff(el)).max() / got["motion"]["step"] < 6.0  # degrees a second
+    assert got["motion"]["sway"][int(5 / got["motion"]["step"])] == hard.OPEN_SWAY[0]
+
+
+def test_a_song_with_a_beat_in_its_intro_keeps_it():
+    got = written(np.arange(0.0, 40.0, 0.5))
+    assert [q for q in got["strobes"] if q["t"] < 19.9]

@@ -53,7 +53,7 @@ from amadeus.audio import stems as stemlib
 from amadeus.audio import wobble as wobblelib
 from amadeus.audio.genre import BEATLESS, CINEMATIC_GROOVE
 from amadeus.director.lightshow import ranks
-from amadeus.director.style import NAMED
+from amadeus.director.style import NAMED, style_for
 from amadeus.dmx import flashlimit
 from amadeus.engine.cinematic import GRID_HZ, VERSION, WHITE
 from amadeus.engine.lightshow import NOTE_HZ, LightshowMixin
@@ -76,7 +76,7 @@ STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
 QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
-PROGRAM_VERSION = 24  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 25  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -655,7 +655,7 @@ class TimecodeMixin(LightshowMixin):
         else:
             gap = self.tc_gap if self.tc_hz <= 0 or flashlimit.limit(self.rig["safety"]) else 0.0
             show = hard.Writer(read, roles, fams, self.cine_strobes, sc.lanes, self.beats, self.downbeat_times,
-                               end, gap, self._tc_steps(), self._tc_quiet).write()  # fmt: skip
+                               end, gap, self._tc_steps(), self._tc_quiet, self._tc_grid()).write()  # fmt: skip
         parts = read["movements"] if self.tc_calm else read["blocks"]
         return {
             "version": tape.VERSION,
@@ -855,11 +855,14 @@ class TimecodeMixin(LightshowMixin):
         taken += [(c["t"], c["t"] + c["hold"] + c["rel"]) for c in show["cues"] if c["lane"] == "steps"]
         sections = [(s["start"], s["end"], ASTRA_KINDS.get(s["name"], s["kind"])) for s in show["sections"]]
         waves = rigwave.plan(sections, edges, taken, float(show.get("feel", 1.0)), rigwave.high(spots))
+        opened = float((show.get("read") or {}).get("opening") or 0.0)
+        waves = [w for w in waves if w["t"] >= opened - 0.05]  # (a song that opens without a beat opens calm)
         blocks = (show.get("read") or {}).get("blocks") or []
         wheels = wheel_fixtures(self.rig)
         for w in waves:
             block = next((b for b in reversed(blocks) if b["t"] <= w["t"] + 0.05), None)
             w["lamps"] = block is None or block["strobes"] != "off"  # (what Astra holds back isn't given away)
+            w["over"] = bool(block and block["role"] == "drop" and hard.held_back(show["read"], w["t"] + 0.05))
             if block is not None:  # (Astra's colours there)
                 a, b = (reading.CLUB_COLOURS[block[k]] for k in ("colour", "accent"))
                 cols = [a, tuple((x + y) / 2 for x, y in zip(a, b)), b]
@@ -901,6 +904,7 @@ class TimecodeMixin(LightshowMixin):
             if (t - w["t"]) / (first - w["t"]) < at - rigwave.FRONT:  # (not there yet: the show plays on)
                 continue
             d = float(rigwave.behind(w, t, at))
+            own = s.dimmer * s.gate
             s.gate, s.strobe_hz, s.white = 1.0, 0.0, 0.0
             if eid in strobes:  # one flash as it passes
                 ends = [*w["at"][1:], w["end"]]
@@ -909,6 +913,8 @@ class TimecodeMixin(LightshowMixin):
                 s.r, s.g, s.b = WHITE
                 continue
             v = rigwave.level(w, t, at)
+            if w.get("over") and eid in heads:  # (a drop with nothing but its kick: the wave runs over it)
+                v = max(v, own)
             s.dimmer = v if eid in heads else max(v, rigwave.FLOOR)
             s.r, s.g, s.b = w["wheel"] if eid in wheels else rigwave.colour(max(d, 0.0), w["colours"])
 
@@ -1144,6 +1150,11 @@ class TimecodeMixin(LightshowMixin):
     def tc_read(self) -> dict | None:
         """The reading the show that plays was written from (timecode/reading.py); None: Amadeus' own, or no show."""
         return (getattr(self, "tc_tape", None) or {}).get("read") if self.program == NAME else None
+
+    def _tc_grid(self) -> bool:
+        """Is this a style with a kick on every beat of its drops? (By the song's genre: a show piece has no style.)"""
+        style = style_for(self.a.genre, getattr(self.a, "genre_facts", None))
+        return bool(style and style.kick_grid)
 
     def _tc_quiet(self, a: float, b: float) -> bool:
         """Does the music drop out between two times (against the bars around them)?"""
