@@ -253,6 +253,36 @@ def test_an_unexpected_error_stops_no_show(linked, monkeypatch, capsys):
     assert capsys.readouterr().out.count("a reading failed") == 1  # said once, not 30 times a second
 
 
+@pytest.mark.parametrize("error", [IndexError, RuntimeError])
+def test_an_unexpected_error_in_the_beats_connects_again(linked, monkeypatch, error):
+    _, src, _ = linked
+    assert until(lambda: 1 in src.decks and src.alive())
+    real, before, failed = sl.PlayerDeck.beat, next(iter(src.devices.values())), []
+
+    def beat(self, *a):
+        if not failed:
+            failed.append(1)
+            raise error("unexpected")
+        return real(self, *a)
+
+    monkeypatch.setattr(sl.PlayerDeck, "beat", beat)
+    assert until(lambda: failed and not before.up, 2.0)
+    assert until(lambda: next(iter(src.devices.values())) is not before and src.alive() and src.decks[1].play)
+
+
+def test_another_track_leaves_the_old_decks_readings_alone(linked):
+    """The beats' thread may be reading them at that moment."""
+    _, src, _ = linked
+    assert until(lambda: 1 in src.decks and src.decks[1].rate)
+    device = next(iter(src.devices.values()))
+    old = device.decks[1]
+    device.state("/Engine/Deck1/Track/TrackNetworkPath", NET.replace("A Track", "Another"))
+    new = device.decks[1]
+    assert new is not old and old.points and old.rates and old.path == NET
+    assert new.path.endswith("Another.wav") and new.states["Track/SampleRate"] == 48000
+    assert until(lambda: src.decks[1].track_id == new.path and src.decks[1].play and src.decks[1].rate)
+
+
 def test_messages_and_paths():
     a = sl.parse_announcement(sl.announcement(port=1234))
     assert (a["name"], a["port"], a["token"]) == ("nowplaying", 1234, sl.TOKEN)

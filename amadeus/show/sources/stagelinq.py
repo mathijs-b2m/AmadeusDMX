@@ -281,9 +281,9 @@ class Device:
                         break
                 except TimeoutError:
                     pass
-        except (OSError, struct.error, ValueError) as e:
+        except Exception as e:  # (the same)
             if self.source.running:
-                print(f"  {self.name}: {e}", flush=True)
+                print(f"  {self.name}: {e!r}", flush=True)
         self.close()
 
     def _read_services(self, main: socket.socket):
@@ -314,9 +314,9 @@ class Device:
     def _guard(self, reader):
         try:
             reader()
-        except (OSError, struct.error, ValueError) as e:
+        except Exception as e:  # whatever it is: closed below, so the player is connected to again
             if self.up and self.source.running:
-                print(f"  {self.name}: connection lost ({e}), trying again", flush=True)
+                print(f"  {self.name}: connection lost ({e!r}), trying again", flush=True)
         self.close()
 
     def _states(self):
@@ -334,12 +334,12 @@ class Device:
         self.first_state = self.first_state or self.last_state
         m = DECK.fullmatch(name)
         if m:
-            d = self.decks.setdefault(int(m.group(1)), PlayerDeck())
+            n = int(m.group(1))
+            d = self.decks.setdefault(n, PlayerDeck())
             if m.group(2) == "Track/TrackNetworkPath" and value != d.states.get(m.group(2)):
-                d.at = None  # another track: its speed and position start over
-                d.points.clear()
-                d.rate = 0.0
-                d.rates.clear()
+                # another track: its speed and position start over, on a new deck: the beats' thread may be busy
+                # with the old one
+                self.decks[n] = d = PlayerDeck({**d.states, m.group(2): value}, bpm=d.bpm)
             d.states[m.group(2)] = value
         elif name.startswith("/Mixer/CH"):
             self.mixer[int(name[9])] = _number(value)
@@ -557,7 +557,7 @@ class StageLinq(Source):
                 continue
             try:
                 self.files[path] = self._find(device, p, path, name)
-            except (OSError, struct.error, ValueError, KeyError) as e:
+            except Exception as e:  # one track fails, the next ones are still looked up
                 print(f"  {name}: couldn't copy it from {device.name} ({e})", flush=True)
                 threading.Timer(10, self.files.pop, (path, None)).start()  # asked for again while it is on a deck
 
