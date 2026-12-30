@@ -291,8 +291,7 @@ private struct MultiFixtureInspector: View {
 struct HeadGroupSection: View {
     let editor: RigEditorModel
     let ids: Set<String>
-    @State private var draft = ""
-    @State private var draftFor: Set<String> = []  // the heads the name being typed is for
+    @State private var draft = GroupDraft()
     @FocusState private var typing: Bool
 
     /// The group these heads share ("" automatic), nil when they differ.
@@ -302,17 +301,15 @@ struct HeadGroupSection: View {
     }
 
     /// What was typed, into the heads it was typed for: on Return, and also when the field is left or another
-    /// fixture is picked (a name typed without Return was lost before). A blank over mixed groups changes nothing.
+    /// fixture is picked (a name typed without Return was lost before).
     private func commit() {
-        let typed = draft.trimmingCharacters(in: .whitespaces)
-        let now = shared(draftFor)
-        guard !draftFor.isEmpty, typed != (now ?? ""), !(now == nil && typed.isEmpty) else { return }
-        editor.setGroup(draftFor, typed)
+        if let typed = draft.commit() { editor.setGroup(typed.ids, typed.name) }
     }
 
-    private func load() {
-        draftFor = ids
-        draft = shared(ids) ?? ""
+    /// A group picked from the menu, over whatever was being typed.
+    private func pick(_ name: String?) {
+        editor.setGroup(ids, name)
+        draft.load(ids, group: name)
     }
 
     var body: some View {
@@ -320,16 +317,16 @@ struct HeadGroupSection: View {
         SwiftUI.Section {
             LabeledContent("Group") {
                 HStack(spacing: 4) {
-                    TextField("Group", text: $draft, prompt: Text(current == nil ? "Mixed" : "Automatic"))
+                    TextField("Group", text: $draft.text, prompt: Text(current == nil ? "Mixed" : "Automatic"))
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .focused($typing)
                         .onSubmit { commit() }
                     Menu {
-                        Button("Automatic") { editor.setGroup(ids, nil) }
+                        Button("Automatic") { pick(nil) }
                         let groups = editor.doc.groupNames
                         if !groups.isEmpty { Divider() }
-                        ForEach(groups, id: \.self) { g in Button(g) { editor.setGroup(ids, g) } }
+                        ForEach(groups, id: \.self) { g in Button(g) { pick(g) } }
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
                     }
@@ -339,11 +336,11 @@ struct HeadGroupSection: View {
                     .help("Put them in a group already on this rig, or back to Automatic")
                 }
             }
-            .onAppear { load() }
+            .onAppear { draft.load(ids, group: current) }
             .onDisappear { commit() }
             .onChange(of: typing) { was, now in if was && !now { commit() } }
-            .onChange(of: current) { _, v in if !typing { draft = v ?? "" } }
-            .onChange(of: ids) { commit(); load() }
+            .onChange(of: current) { _, v in draft.follow(ids, group: v) }
+            .onChange(of: ids) { commit(); draft.load(ids, group: shared(ids)) }
             if let current, !current.isEmpty {
                 let count = editor.doc.fixtures.filter { !$0.waiting && editor.doc.group($0.id) == current }.count
                 LabeledContent("Heads in it", value: "\(count)")
