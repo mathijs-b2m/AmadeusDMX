@@ -75,7 +75,8 @@ NAME = "timecode"
 STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
-PROGRAM_VERSION = 22  # bump when the written shows change: shows saved by an older version are written again
+QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
+PROGRAM_VERSION = 23  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -573,6 +574,7 @@ class TimecodeMixin(LightshowMixin):
             s.fx, s.gobo, s.fx_speed = "gobo_rotate", gobos.calm_pick(group, favs) - 1, CALM_GOBO_SPEED
             s.fx_reverse = float(self.heads[j].get("x", 0.5)) > 0.5  # (mirror images turn opposite ways)
         self._tc_effects(t, out)
+        self._land_written(t, out)
         self._tc_wave(t, out, set(out) - set(self.uplight_ids or ()))
         self._tc_project(t, out)
         return out
@@ -635,7 +637,9 @@ class TimecodeMixin(LightshowMixin):
         else:
             pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
             down = np.asarray(self.downbeat_times, float)
-            read = hard.align(said, np.asarray(self.beats, float), down, end, pauses)
+            low = np.logaddexp(*(np.asarray(self.a.bands_db[n], float) * np.log(10) / 10 for n in ("sub", "bass")))
+            read = hard.align(said, np.asarray(self.beats, float), down, end, pauses, low * 10 / np.log(10),
+                              float(self.a.fps))  # fmt: skip
         self._tc_say(4, "writing the cues")
         if self.tc_calm:
             dial = getattr(self, "tc_feel_dial", None)
@@ -651,7 +655,7 @@ class TimecodeMixin(LightshowMixin):
         else:
             gap = self.tc_gap if self.tc_hz <= 0 or flashlimit.limit(self.rig["safety"]) else 0.0
             show = hard.Writer(read, roles, fams, self.cine_strobes, sc.lanes, self.beats, self.downbeat_times,
-                               end, gap, self._tc_steps()).write()  # fmt: skip
+                               end, gap, self._tc_steps(), self._tc_quiet).write()  # fmt: skip
         parts = read["movements"] if self.tc_calm else read["blocks"]
         return {
             "version": tape.VERSION,
@@ -1140,6 +1144,16 @@ class TimecodeMixin(LightshowMixin):
     def tc_read(self) -> dict | None:
         """The reading the show that plays was written from (timecode/reading.py); None: Amadeus' own, or no show."""
         return (getattr(self, "tc_tape", None) or {}).get("read") if self.program == NAME else None
+
+    def _tc_quiet(self, a: float, b: float) -> bool:
+        """Does the music drop out between two times (against the bars around them)?"""
+        db, fps = np.asarray(self.a.rms_db, float), float(self.a.fps)
+        if not len(db):
+            return False
+        at = lambda x, y: db[max(int(x * fps), 0) : max(int(y * fps), int(x * fps) + 1, 1)]  # noqa: E731
+        edge = min(0.03, (b - a) / 4)  # (the last kick still rings, the next one is coming)
+        inside, around = at(a + edge, b - edge), at(a - QUIET_NEAR_S, b + QUIET_NEAR_S)
+        return bool(len(inside) and len(around) and np.median(inside) < np.percentile(around, 70) - QUIET_DB)
 
     def _tc_steps(self):
         """Every step of the synths, as measured on the whole recording (timecode/steps.py)."""
@@ -1991,6 +2005,9 @@ class TimecodeMixin(LightshowMixin):
         out = self._tc_safe(self._direction_v(az, el), j)
         if self.tc_wob:
             out = self._tc_wobble_dirs(ts, j, out)
+        if any(name == "sweep" for _, name in self.landings):  # (into the picture the drop snaps to)
+            there = lambda t: self._tc_safe(self._direction_v(*self._tc_pose(np.array([t + SNAP_S]), j)), j)  # noqa: E731
+            out = self._land_dirs(ts, out, j, there)
         return out
 
     def _tc_lift_ways(self, k: int) -> dict[int, float]:

@@ -694,7 +694,8 @@ class MotionMixin:
         """Index of the drop phrase if one starts within the next beat (for moving in black)."""
         if i + 1 in self.drop_idx:
             _, _, period = self.beat_info(t)
-            if 0 < self.plan[i + 1].start - t <= period * PREDROP_BEATS:
+            drop = self.plan[i + 1].start
+            if 0 < drop - t <= period * self.land_lead_beats(drop, PREDROP_BEATS):
                 return i + 1
         return None
 
@@ -760,6 +761,7 @@ class MotionMixin:
                     self.dj_head.tolist(),  # (it also follows the LED wall)
                     self.program,  # a program's head pictures depend on its hits
                     self._program_key(),
+                    self.landings,  # (a sweep into a drop moves the heads)
                     [(p.pickup_kind, round(p.pickup_start, 3)) for p in self.a.phrases if p.pickup_beats],
                     IK_VERSION,
                     [(g["g"], g["k"], g["m"], g["kind"], round(g["gside"], 3)) for g in self.hgroup],  # the sections
@@ -1146,7 +1148,8 @@ class MotionMixin:
                 if ahead.any():
                     res[ahead] = self._head_dir_v(self.plan[i + 1], t_i[ahead], j)
             out[sel] = res
-        return out
+        starts = {self.plan[i].start: self.plan[i] for i in self.drop_idx}
+        return self._land_dirs(ts, out, j, lambda t: self._head_dir_v(starts[t], np.array([t]), j))
 
     def _trajectories_fast(self) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         dt = 1 / MOTION_FPS

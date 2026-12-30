@@ -32,6 +32,7 @@ from amadeus.engine.djspot import DjSpots, without
 from amadeus.engine.fog import FogMixin
 from amadeus.engine.growl import GrowlMixin
 from amadeus.engine.interleave import InterleaveMixin
+from amadeus.engine.landings import LandingsMixin
 from amadeus.engine.lasers import LasersMixin
 from amadeus.engine.lead import LeadMixin
 from amadeus.engine.looks import DROP_DARK_FROM, XFADE, LooksMixin
@@ -80,6 +81,7 @@ class Engine(
     MotionMixin,
     RingsMixin,
     InterleaveMixin,
+    LandingsMixin,
     LasersMixin,
     PartyLasersMixin,
     TimecodeMixin,
@@ -283,6 +285,7 @@ class Engine(
             self._init_ambience(rig)
         elif self.program:
             self._init_cinematic(rig)
+        self._init_landings()  # how each drop lands (landings.py); a written show knows its own drops
         self.traj = self._cached_trajectories()
         self._share_motors()
         if self.program == AMBIENCE:
