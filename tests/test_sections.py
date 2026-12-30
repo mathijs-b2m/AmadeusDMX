@@ -23,7 +23,7 @@ def light(fid, model, x, y=-1.5, z=2.6, mount="hang", address=1):
     return {"id": fid, "fixture": model, "x": x, "y_m": y, "z_m": z, "mount": mount, "universe": 1, "address": address}
 
 
-def mixed_rig(camera=False):
+def mixed_rig():
     """Beams and spots side by side on a truss, the same beams on the floor, pars down both walls."""
     spots = [
         ("beamL", BEAM, 0.1), ("spotL", SPOT, 0.25), ("spotL2", SPOT, 0.4),
@@ -36,8 +36,6 @@ def mixed_rig(camera=False):
     for k, f in enumerate(fixtures):
         f["address"] = 1 + 20 * k
     stage = {"width_m": WIDTH, "ceiling_m": 4.0, "eye_safety": False}
-    if camera:
-        stage |= {"camera_x_m": 3.0, "camera_y_m": 8.0, "camera_z_m": 1.6}
     return load_rig_dict({"fixtures": fixtures, "stage": stage, "safety": {"master": 1, "max_flash_hz": 3}})
 
 
@@ -119,15 +117,6 @@ def test_parts_go_by_sections_else_by_pairs():
     assert len(parts(secs, 3)) == 4
     assert len(parts(secs, 5)) == len(MIRRORS)
     assert sorted(len(s) for s in share_out(parts(secs, 3), 3)) == [4, 4, 8]
-
-
-def test_the_camera_never_splits_a_pair():
-    heads = Engine(*_show(mixed_rig(camera=True)))
-    ids = [e["id"] for e in heads.heads]
-    pulled = {ids[j] for j in heads.camera_heads}
-    assert 0 < len(pulled) < len(ids)
-    for a, b in MIRRORS[:4]:
-        assert (a in pulled) == (b in pulled)
 
 
 def _show(rig):

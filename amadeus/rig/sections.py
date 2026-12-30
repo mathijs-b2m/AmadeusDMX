@@ -5,9 +5,9 @@ minis on the truss a third. The same model somewhere else (the minis on the floo
 belong together when they look alike and stand together, or stand mirrored across the middle of the stage. Inside a
 section every fixture is paired with its mirror image: a pair always plays the same.
 
-The show hands out its parts (who plays the accents, who holds the glow, who takes which kick, who plays to the
-camera) by whole sections, or by pairs when the rig has too few sections for the part, so left and right stay mirrored
-and a model plays as one. Waves, chases and the like run through the rig on their own and overrule this.
+The show hands out its parts (who plays the accents, who holds the glow, who takes which kick) by whole sections, or
+by pairs when the rig has too few sections for the part, so left and right stay mirrored and a model plays as one.
+Waves, chases and the like run through the rig on their own and overrule this.
 """
 
 from __future__ import annotations

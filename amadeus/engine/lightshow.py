@@ -673,6 +673,8 @@ class LightshowMixin(CinematicMixin):
         """Whether head j can play this direction as it is: the room's guards don't bend it much, and it doesn't
         light the ceiling close by (a low head's beam up over the crowd may reach the ceiling far off)."""
         want = self._direction_v(np.array([az]), np.array([el]))
+        if want[0][1] < -geometry.BACK_Y and el > geometry.BACK_DOWN_DEG and not self._plays_back(j):
+            return False  # (it would shine on the wall behind the stage, back guard or not)
         got = self._room_safe_v(want, j)
         if self.zones.heads:
             got = self.zones.filter(self.head_pos[j], got)

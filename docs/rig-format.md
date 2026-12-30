@@ -215,7 +215,7 @@ name the panel shows: a head group's (a hand-made `group`, else where they stand
 lights' hand-made group or their kind (pars, blinders, strobes, uplighters, lasers). `max` (0.05..1) is a ceiling on
 the group's light: it limits, it doesn't scale, and a running show follows a change within a second. `lead` makes a
 head group the main character: the calm parts are theirs alone, build-ups and grooves are led by them, drops keep the
-whole rig going with them in front, they always play towards the camera, and the rest keeps its own brightness (only
+whole rig going with them in front, and the rest keeps its own brightness (only
 a fixture brighter than them, by the library's lumens, comes down to their light; `amadeus/engine/lead.py`); it
 takes effect from the next track. It is kept in the rig, not the set: the same gear in another venue can play
 differently. Saving a rig from an editor leaves it as it is (`/api/groups` changes it).
