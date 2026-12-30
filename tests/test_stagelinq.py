@@ -31,6 +31,7 @@ class FakePlayer:
         self.port, self.audio, self.chunk, self.ahead = port, audio, chunk, clock_ahead
         self.t0, self.start, self.speed, self.playing = time.monotonic(), 30.0, 1.05, True
         self.running, self.asked, self.subscribed = True, [], set()
+        self.mute = False  # sends no beat info, the connection stays open
         names = ("main", "StateMap", "BeatInfo", "FileTransfer")
         self.servers = {n: socket.create_server(("127.0.0.1", 0)) for n in names}
         for n, s in self.servers.items():
@@ -104,6 +105,9 @@ class FakePlayer:
         self._hello(c, "BeatInfo")
         assert sl.recv_message(c) == bytes(4)
         while self.running:
+            if self.mute:
+                time.sleep(0.02)
+                continue
             t = time.monotonic()
             pos = self.pos(t)
             decks = [(pos * 2, 400.0, 120.0 * self.speed), (0.0, 0.0, 0.0)]
@@ -204,7 +208,49 @@ def test_a_lost_player_goes_dark_and_comes_back(linked):
     for d in src.devices.values():
         d.close()
     assert until(lambda: not src.alive(), 3.0)
-    assert until(lambda: src.alive() and 1 in src.decks, 8.0)
+    kept = []  # live mode plays the last decks on: they mustn't vanish while the player lists its own again
+    assert until(lambda: kept.append(1 in src.decks and src.decks[1].play) or src.alive(), 8.0)
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        kept.append(1 in src.decks and src.decks[1].play and src.decks[1].vol == 0.75)
+        time.sleep(0.002)
+    assert all(kept)
+
+
+def test_a_short_network_drop_stops_no_deck(linked):
+    """No beat info, the connection still open: the source goes silent, so live mode's grace period takes over."""
+    player, src, _ = linked
+    assert until(lambda: 1 in src.decks and src.decks[1].play and src.decks[1].rate)
+    time.sleep(0.3)
+    player.mute, end, stopped = True, time.monotonic() + 3.0, False
+    while time.monotonic() < end:
+        stopped = stopped or not src.decks[1].play
+        time.sleep(0.01)
+    assert not stopped and not src.alive()
+    now = time.monotonic()
+    assert abs(src.decks[1].now(now) - player.pos(now)) < 0.1  # (what live mode plays meanwhile)
+    player.mute = False
+    assert until(src.alive, 1.0)
+    now = time.monotonic()
+    assert src.decks[1].play and abs(src.decks[1].now(now) - player.pos(now)) < 0.03
+
+
+def test_an_unexpected_error_stops_no_show(linked, monkeypatch, capsys):
+    player, src, _ = linked
+    assert until(lambda: 1 in src.decks)
+    real, failed = src.readings, []
+
+    def readings(now):
+        if len(failed) < 5:
+            failed.append(now)
+            raise KeyError("unexpected")
+        return real(now)
+
+    monkeypatch.setattr(src, "readings", readings)
+    assert until(lambda: len(failed) == 5)
+    n = src.packets
+    assert until(lambda: src.packets > n + 5) and src.alive()
+    assert capsys.readouterr().out.count("a reading failed") == 1  # said once, not 30 times a second
 
 
 def test_messages_and_paths():
@@ -221,6 +267,10 @@ def test_the_devices_clock_takes_the_network_out():
     late = [0.02, 0.001, 0.03, 0.015]
     got = [c.local(int((5000 + i * 0.02) * 1e9), 10 + i * 0.02 + x) for i, x in enumerate(late)]
     assert abs(got[-1] - (10 + 3 * 0.02 + 0.001)) < 1e-6
+    # held up by the network for 3 s, then all at once: each still counts for when it was sent
+    held = [c.local(int((5000 + s) * 1e9), 13.1) for s in (0.1, 1.0, 3.0)]
+    assert held == pytest.approx([10.101, 11.001, 13.001])
+    assert c.local(int(7e9), 20.0) == pytest.approx(20.0)  # its clock was set back: starts over
 
 
 def test_starting_and_stopping_is_no_change_of_tempo():

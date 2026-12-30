@@ -25,6 +25,7 @@ import socket
 import struct
 import threading
 import time
+import traceback
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,11 +37,14 @@ from amadeus.show.sources.resolve import Resolver
 PORT = 51337
 TOKEN = bytes.fromhex("52fdfc072182654f163f5f0f9a621d72")  # the client id the community's libraries use
 ANNOUNCE_S = 1.0
-CLOCK_KEEP_S = 5.0
+CLOCK_KEEP_S = 10.0  # longer than a network drop the show plays through
 MOVED_S = 0.15  # the playhead stood still for this long: the deck doesn't play
 RATE_S = 0.12  # the playback speed is measured over at least this long
 JUMP_S = 0.1  # the playhead this far from where it should be: the DJ jumped
-QUIET_S = 1.5  # no beat info for this long: where the deck is isn't known any more
+BEATS_S = 0.5  # no beat info from any player for this long: nothing to report, live mode's grace period takes over
+QUIET_S = 5.0  # one player silent this long while another one plays: its decks stop (about live mode's grace period)
+SETTLED_S = 0.25  # a player just (re)connected lists its decks one state at a time: complete once it pauses this long
+SETTLED_MAX_S = 1.5  # ...or after this long (a fader that moves meanwhile sends all the time)
 PUBLISH_S = 0.015
 CHUNK = 4096
 FILE_TIMEOUT_S = 15.0  # nothing of a file for this long: given up
@@ -122,11 +126,13 @@ class ClockOffset:
 
     def __init__(self):
         self.seen: deque[tuple[float, float]] = deque()
+        self.stamp = 0
 
     def local(self, clock_ns: int, arrived: float) -> float:
         diff = arrived - clock_ns / 1e9
-        if self.seen and abs(diff - self.seen[-1][1]) > 1.0:
-            self.seen.clear()  # the device restarted, or its clock was set
+        if clock_ns < self.stamp:
+            self.seen.clear()  # its clock was set back. (Late messages, held up by the network, still count up)
+        self.stamp = clock_ns
         self.seen.append((arrived, diff))
         while arrived - self.seen[0][0] > CLOCK_KEEP_S:
             self.seen.popleft()
@@ -136,7 +142,8 @@ class ClockOffset:
 @dataclass
 class PlayerDeck:
     states: dict = field(default_factory=dict)
-    points: deque = field(default_factory=lambda: deque(maxlen=64))  # (time, playhead in samples)
+    points: deque = field(default_factory=lambda: deque(maxlen=64))  # (time, playhead in samples): for its speed
+    at: tuple[float, float] | None = None  # the last of them (its own field: another thread reads it)
     bpm: float = 0.0
     moved: float = -1e9
     heard: float = -1e9
@@ -158,7 +165,8 @@ class PlayerDeck:
             if abs((samples - was) / self.sample_rate - (t - t0) * self.rate) > JUMP_S + (t - t0):
                 self.points.clear()  # a jump is no speed: measured again from here
         self.bpm, self.heard = bpm, t
-        self.points.append((t, samples))
+        self.at = (t, samples)
+        self.points.append(self.at)
         old = next((p for p in reversed(self.points) if t - p[0] >= RATE_S), None)
         if old is not None:
             rate = (samples - old[1]) / self.sample_rate / (t - old[0])
@@ -169,7 +177,8 @@ class PlayerDeck:
     @property
     def steady_rate(self) -> float:
         """Its speed without the odd reading (the moment it stops): what the track's own tempo is worked out with."""
-        return sorted(self.rates)[len(self.rates) // 2] if self.rates else 1.0
+        rates = sorted(self.rates)  # (one copy: the beats' thread adds to it meanwhile)
+        return rates[len(rates) // 2] if rates else 1.0
 
     @property
     def sample_rate(self) -> float:
@@ -229,6 +238,9 @@ class Device:
         self.player = 0  # the player number set on the device
         self.ports: dict[str, int] = {}
         self.offset = ClockOffset()
+        self.beats_at = -1e9  # when its last beat info came in
+        self.first_state = self.last_state = 0.0
+        self.settled = False
         self.seen = time.monotonic()
         self.up = True
         self.socks: list[socket.socket] = []
@@ -239,6 +251,12 @@ class Device:
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.socks.append(s)
         return s
+
+    def reports(self, now: float) -> bool:
+        """It says where its decks are, and all of them are known."""
+        if not self.settled and self.first_state:
+            self.settled = now - self.last_state > SETTLED_S or now - self.first_state > SETTLED_MAX_S
+        return self.up and self.settled and now - self.beats_at < BEATS_S
 
     def service(self, name: str) -> socket.socket:
         s = self._connect(self.ports[name])
@@ -312,11 +330,14 @@ class Device:
                 self.state(*got)
 
     def state(self, name: str, value):
+        self.last_state = time.monotonic()
+        self.first_state = self.first_state or self.last_state
         m = DECK.fullmatch(name)
         if m:
             d = self.decks.setdefault(int(m.group(1)), PlayerDeck())
             if m.group(2) == "Track/TrackNetworkPath" and value != d.states.get(m.group(2)):
-                d.points.clear()  # another track: its speed and position start over
+                d.at = None  # another track: its speed and position start over
+                d.points.clear()
                 d.rate = 0.0
                 d.rates.clear()
             d.states[m.group(2)] = value
@@ -334,9 +355,11 @@ class Device:
             msg = parse_beats(recv_message(s))
             if msg is None:
                 continue
-            t = self.offset.local(msg[0], time.monotonic())
+            now = time.monotonic()
+            t = self.offset.local(msg[0], now)
             for i, (_, _, bpm, samples) in enumerate(msg[1], start=1):
                 self.decks.setdefault(i, PlayerDeck()).beat(t, bpm, samples)
+            self.beats_at = now
             self.source.wake.set()
 
     def fetch(self, path: str) -> bytes:
@@ -469,7 +492,7 @@ class StageLinq(Source):
             s = p.states
             if s.get("Track/SongLoaded") is False or not (p.path or s.get("Track/SongName")):
                 continue
-            t, samples = p.points[-1] if p.points else (now, 0.0)
+            t, samples = p.at or (now, 0.0)
             play = p.playing and now - p.heard < QUIET_S
             bpm = p.bpm or _number(s.get("CurrentBPM"))
             volume = s.get("ExternalMixerVolume", device.mixer.get(n, 1.0))
@@ -501,9 +524,13 @@ class StageLinq(Source):
                 time.sleep(PUBLISH_S)
                 now = time.monotonic()
             shown = now
-            decks, master = self.readings(now)
-            if any(d.up and d.decks for d in self.devices.values()):
-                self.received(decks, master, now)
+            try:
+                # no beat info from any player (a short network drop): no reading, so live mode plays on for its
+                # grace period instead of being told that the decks stopped
+                if any(d.reports(now) for d in self.devices.values()):
+                    self.received(*self.readings(now), now)
+            except Exception as e:  # whatever it is, the show goes on with the next reading
+                self.say(("publish", repr(e)), f"StageLinQ: a reading failed, going on\n{traceback.format_exc()}")
 
     # --- the audio ---
 
@@ -541,7 +568,7 @@ class StageLinq(Source):
         if found:
             return found
         if not there:
-            self.say(path, f"{name}: a streamed track, there is no file to light it from")
+            self.say(path, f"{name}: a streamed track without a file: it plays a groove on its tempo")
             return ""
         if not self.may_fetch:
             self.say(path, f"{name} isn't in the music folders of this computer")

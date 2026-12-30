@@ -22,7 +22,8 @@ Prime Go, SC Live. It follows the player itself, not the Engine DJ program on a 
 - The music's file is needed to write a track's show. It is looked for in this computer's music folder first, else
   copied from the player's USB stick, once. Load a track a minute before you mix it in; until its own show is ready a
   groove on its tempo plays.
-- Streamed tracks (TIDAL, Beatport, …) have no file: they stay dark.
+- Streamed tracks (TIDAL, Beatport, …) have no file, so they get no show of their own: a groove on their tempo plays.
+- When the network drops for a moment, the lights play on for a few seconds and pick the decks up again.
 - **Crossfader:** whether the player counts it in a deck's volume isn't known. If you use it, check that the lights
   leave a deck you fade out with it.
 - Lights a little early or late? `--opt latency=20` (milliseconds; negative is possible).

@@ -259,7 +259,10 @@ packages needed. [Install guide](dj-setup/denon-players.md).
 - **Measured** on a Prime 4 (Engine DJ OS 5.4.0; 90 s, up to 4 decks playing): some 30 readings a second, median
   gap 34 ms, longest 114 ms. The four tracks' own tempos came out at 154.00, 157.00, 165.00 and 157.01 BPM.
 - **Audio:** looked up in the music folders by name and size, else copied from the player's stick into
-  `.cache/players/`. Nothing is written to the player. Streamed tracks have no file: they stay dark.
+  `.cache/players/`. Nothing is written to the player. Streamed tracks have no file:
+  a groove on their tempo plays.
+- **Network drops:** without beat info from any player nothing is reported, so live mode plays on for its grace
+  period (`SILENT_GRACE_S`).
 - **Still to check:** hot cues, moving the pitch fader, whether `ExternalMixerVolume` counts the crossfader, other
   models, several players at once, a whole night.
 
