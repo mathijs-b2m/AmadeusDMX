@@ -20,7 +20,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Timecode shows:** the dubstep **wobble** now works on moving heads that are too slow to tilt with it. The heads stand high and low and the light jumps between them on every "wub", or climbs from height to height, while they slowly rise. Lamp heads (like a MAC 700) stay lit and tilt in two groups that take turns, with much bigger moves. Heads that are fast enough still tilt on every "wub". Saved timecode shows with a wobble are written again once.
 - In a **narrow room** the moving heads shine **straight ahead** much more often. Before, the side walls stopped them from swinging outwards only, so they mostly leaned across the room to the left and right.
 - Moving heads on the floor no longer turn round and light the **wall behind the stage** in the build-ups of timecode shows. Saved timecode shows are written again once.
-- **Mac:** selecting one light after another in the rig editor no longer changes their **groups**. Before, a light could lose its group, or get the group of the light you selected next. If lights that belong together don't play together, check their *Group* once.
+- **Mac:** selecting one light after another in the rig editor no longer changes their **groups**. Before, a light could lose its group, or get the group of the light you selected next. If lights that belong together don't play together, check their *Group* once. A group name you type is now also saved when you press *Save* right after it.
 - The rig editor's *Beams towards a camera* setting is gone, and beams follow the show again on rigs that used it. **Show Cam** stays as it is.
 
 ### Español
@@ -32,7 +32,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Shows con timecode:** el **wobble** del dubstep ahora también funciona con cabezas móviles demasiado lentas para inclinarse a su ritmo. Las cabezas se quedan arriba y abajo y la luz salta de unas a otras en cada "wub", o sube de altura en altura, mientras ellas se elevan despacio. Las cabezas de lámpara (como una MAC 700) siguen encendidas y se inclinan en dos grupos que se turnan, con movimientos mucho más amplios. Las cabezas lo bastante rápidas se siguen inclinando en cada "wub". Los shows con timecode guardados que tienen un wobble se escriben de nuevo una vez.
 - En un **lugar angosto**, las cabezas móviles apuntan **derecho al frente** mucho más seguido. Antes, las paredes laterales solo les impedían girar hacia afuera, así que casi siempre cruzaban el lugar hacia la izquierda y la derecha.
 - Las cabezas móviles en el piso ya no se dan vuelta para iluminar la **pared detrás del escenario** en las subidas de los shows timecode. Los shows timecode guardados se escriben de nuevo una vez.
-- **Mac:** seleccionar una luz tras otra en el editor de rigs ya no cambia sus **grupos**. Antes, una luz podía perder su grupo o recibir el de la luz que seleccionabas después. Si unas luces que van juntas no actúan juntas, revisa su *Grupo* una vez.
+- **Mac:** seleccionar una luz tras otra en el editor de rigs ya no cambia sus **grupos**. Antes, una luz podía perder su grupo o recibir el de la luz que seleccionabas después. Si unas luces que van juntas no actúan juntas, revisa su *Grupo* una vez. El nombre de grupo que escribes ahora también se guarda si presionas *Guardar* justo después.
 - El ajuste *Beams hacia una cámara* del editor de rigs ya no existe, y los beams vuelven a seguir el show en los rigs que lo usaban. **Show Cam** sigue igual.
 
 ## 1.13.0
