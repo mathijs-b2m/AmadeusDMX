@@ -627,7 +627,8 @@ class CinematicMixin:
             )
         pics.append(focus)
         pics.append([(s_ * 50, -32.0) for s_ in side])  # wide, down onto the floor
-        pics.append([(180.0 - s_ * 20, 25.0) for s_ in side])  # back, over the stage
+        # back, over the stage; a head that would only light the wall behind it plays up over the crowd instead
+        pics.append([(180.0 - s_ * 20, 25.0) if self._plays_back(j) else (s_ * 20, 25.0) for j, s_ in enumerate(side)])
         self.cine_pictures = pics
 
     def _cinematic_head_dirs(self, ts: np.ndarray, j: int) -> np.ndarray:

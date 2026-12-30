@@ -32,8 +32,6 @@ DEFAULT_STAGE = {
     # "room_back_m": how far the room's back wall stands behind the stage's front edge; when it isn't there, 1.5 m
     # behind the rig (drawing only: the apps and the visualiser)
     "dj_floor": False,  # the DJ stands on the floor at a lower console, no riser under them (drawing only)
-    # "camera_x_m", "camera_y_m", "camera_z_m": a camera filming the show (x across the stage in metres, y towards the
-    # audience, z its height): most of the heads play towards it. "camera_share": how many of them (0..1, default 0.7)
     # "dj_y_m": where the front of the DJ's booth stands (0 the stage's front edge, back is negative); when it isn't
     # there, it follows the stage and the rig
     "eye_safety": False,  # on: a party laser, which can't be kept out of the audience's eyes, stays dark (lasers only)
@@ -334,7 +332,7 @@ def throw_v(d: np.ndarray, head_pos, st: dict, floor: bool = True) -> np.ndarray
     the back guard turned (steeply down by the head, or back) are left alone. The walls count only where the rig
     gives the hall's width (`room_width_m`). `floor` False: only the walls (a low head aiming up)."""
     d = np.asarray(d, dtype=float)
-    px, py, pz = (float(v) for v in head_pos)
+    pz = float(head_pos[2])
     el = np.degrees(np.arcsin(np.clip(d[:, 2], -1, 1)))
     az = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
     # forwards and sideways, up to the back guard's own sideways limit (one rule for both: a sweep past straight
@@ -344,11 +342,8 @@ def throw_v(d: np.ndarray, head_pos, st: dict, floor: bool = True) -> np.ndarray
     if not fwd.any():
         return d
     new_az = az
-    if st.get("room_width_m") and not st.get("outdoor"):  # (walls only where the rig gives the hall: not a guess)
-        W, side = float(st["width_m"]), room_side(st)
-        wall = max(throw_m(st, wall=True) - py, 0.5)
-        lim_r = math.degrees(math.atan2(max(W + side - px, 0.05), wall))
-        lim_l = math.degrees(math.atan2(max(px + side, 0.05), wall))
+    if (limits := wall_limits_deg(head_pos, st)) is not None:
+        lim_l, lim_r = limits
         k = min(THROW_KNEE_DEG[0], 0.5 * min(lim_r, lim_l))
         new_az = -_soft_above(-_soft_above(az, -lim_l, k, -back), -lim_r, k, -back)
     new_el = el
@@ -360,6 +355,39 @@ def throw_v(d: np.ndarray, head_pos, st: dict, floor: bool = True) -> np.ndarray
     a, e = np.radians(new_az), np.radians(new_el)
     fixed = np.stack([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)], axis=-1)
     return np.where(changed[:, None], fixed, d)
+
+
+LEAN_CURVE = 3.5  # how strongly a head by a side wall holds its beam straight ahead (1: not at all)
+
+
+def wall_limits_deg(head_pos, st: dict) -> tuple[float, float] | None:
+    """How far a beam may turn left and right before it meets a side wall too near the stage (None: walls not known)."""
+    if not st.get("room_width_m") or st.get("outdoor"):
+        return None  # (walls only where the rig gives the hall: not a guess)
+    W, side = float(st["width_m"]), room_side(st)
+    reach = max(throw_m(st, wall=True) - float(head_pos[1]), 0.5)
+    left, right = float(head_pos[0]) + side, W + side - float(head_pos[0])
+    return math.degrees(math.atan2(max(left, 0.05), reach)), math.degrees(math.atan2(max(right, 0.05), reach))
+
+
+def straight_v(d: np.ndarray, head_pos, st: dict) -> np.ndarray:
+    """Beams kept from leaning across a narrow hall (rows of unit directions). The wall beside a head stops its swing
+    outwards (throw_v) and not its swing inwards: left alone, every head near a wall leans across the room, the left
+    ones right and the right ones left, and the rig hardly ever shines straight ahead. So the swing inwards stays near
+    straight ahead and reaches across only at its top, more so the nearer the wall. Its furthest reach is the same."""
+    d = np.asarray(d, dtype=float)
+    limits = wall_limits_deg(head_pos, st)
+    if limits is None or abs(limits[0] - limits[1]) < 0.5:
+        return d
+    inwards, top = (1.0 if limits[0] < limits[1] else -1.0), max(limits)
+    power = 1.0 + (LEAN_CURVE - 1.0) * (1.0 - min(limits) / top)
+    a = inwards * np.degrees(np.arctan2(d[:, 0], d[:, 1]))
+    lean = (a > 0) & (a < top)
+    if not lean.any():
+        return d
+    az = np.radians(inwards * top * (np.clip(a, 0.0, top) / top) ** power)
+    flat = np.hypot(d[:, 0], d[:, 1])
+    return np.where(lean[:, None], np.stack([flat * np.sin(az), flat * np.cos(az), d[:, 2]], axis=-1), d)
 
 
 def _truss_rear(t: dict) -> float:

@@ -199,25 +199,6 @@ def test_the_heads_of_a_twister_are_a_step_apart_and_mirror_turns_the_other_way(
     assert np.allclose(x[0], -x[1], atol=0.25)  # (the two hang at different heights)
 
 
-def test_a_head_on_camera_duty_turns_round_the_lens_at_full_size():
-    rig = load_rig(next(p for p in SETS if p.stem == "fuze24"))
-    rig["stage"].update(camera_x_m=6.0, camera_y_m=8.0, camera_z_m=1.7)
-    a = synthetic_analysis(bpm=150.0)
-    plan = direct(a, RuleDirector(head_groups(rig), laser_list(rig), False), verbose=False)
-    plan = [replace(d, movement="twister", formation="sync", aim="crowd", intensity=1, grouping="unison",
-                    dynamics="steady") for d in plan]  # fmt: skip
-    e = Engine(a, plan, rig)
-    assert e.camera_heads
-    d = plan[len(plan) // 2]
-    ts = np.linspace(d.start + 1.0, d.end - 0.2, 120)
-    for j in e.camera_heads:
-        dirs = e._head_dir_v(d, ts, j)
-        mean = dirs.mean(axis=0) / np.linalg.norm(dirs.mean(axis=0))
-        assert np.degrees(np.arccos(np.clip(dirs @ mean, -1, 1))).max() > 15
-        to_lens = (e.camera - e.head_pos[j]) / np.linalg.norm(e.camera - e.head_pos[j])
-        assert mean @ to_lens > 0.9  # …and it does play towards the camera
-
-
 def test_a_turn_never_outruns_the_slowest_head():
     e, _ = _twister(SETS[0])
     slow = {"pan_speed_dps": 40, "tilt_speed_dps": 40, "accel_dps2": 50}

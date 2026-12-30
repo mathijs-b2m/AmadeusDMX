@@ -95,26 +95,6 @@ def clear_of_dj(head_pos: np.ndarray, d: np.ndarray, dj: np.ndarray) -> np.ndarr
     return np.where(hits[:, None], turned, d)
 
 
-def camera_heads(stage: dict, heads: int, parts: list[list[int]] | None = None) -> tuple[np.ndarray | None, set[int]]:
-    """The camera the rig is filmed by (stage.camera_*) and which heads play towards it: `camera_share` of them, spread
-    evenly over the rig, so the others keep the look around it. `parts`: heads that go together (a section, a mirrored
-    pair), so left and right stay alike; without them head by head. None: no camera."""
-    if stage.get("camera_x_m") is None or stage.get("camera_y_m") is None:
-        return None, set()
-    camera = np.array([stage["camera_x_m"], stage["camera_y_m"], stage.get("camera_z_m", CAMERA_HEIGHT_M)], dtype=float)
-    share = min(max(float(stage.get("camera_share", CAMERA_SHARE)), 0.0), 1.0)
-    units = parts if parts is not None else [[j] for j in range(heads)]
-    return camera, {j for k, u in enumerate(units) if int((k + 1) * share) > int(k * share) for j in u}
-
-
-def towards_camera(head_pos: np.ndarray, d: np.ndarray, camera: np.ndarray) -> np.ndarray:
-    """A head's beams (a direction, or rows of them) pulled towards the camera: the look's movement stays, smaller."""
-    to = camera - head_pos
-    to = to / (np.linalg.norm(to) + 1e-9)
-    out = d * (1 - CAMERA_PULL) + to * CAMERA_PULL
-    return out / (np.linalg.norm(out, axis=-1, keepdims=True) + 1e-9)
-
-
 def focus_spread(point: np.ndarray, d: np.ndarray, side: float, dz: float) -> np.ndarray:
     """Each head's own spot around a shared point (rows of `point`/`d`): across the beam by where the head
     is in the rig (left to the left), up or down a little by its height, so the beams never meet in one spot."""
@@ -128,9 +108,6 @@ def focus_spread(point: np.ndarray, d: np.ndarray, side: float, dz: float) -> np
     return point + across * side * r + up * float(np.clip(dz, -1, 1)) * r / 2
 
 
-CAMERA_SHARE = 0.7  # the heads that play towards the camera, unless the rig says otherwise
-CAMERA_PULL = 0.75  # how far their beams are pulled there: what is left of the look still moves them
-CAMERA_HEIGHT_M = 1.6
 DRIFT_U, DRIFT_V = 0.35, 0.4  # "still": a slow drift (share of the aim's swing, ~±20° / ±7°): never frozen
 DRIFT_BEATS_U, DRIFT_BEATS_V = 16.0, 12.0  # …sideways and back in 16 beats, up and down in 12 (not in step)
 
@@ -272,7 +249,6 @@ LOW_CEILING_SWING_DEG = 12.0  # an upward aim under a low ceiling: this much swi
 
 LOW_AIMS = {
     "crowd": {"el": 14, "el_amp": 15, "plane": (3.0, 1.5, 1.9)},  # focus points float above the crowd
-    "stage": {"el": 30, "el_amp": 15, "plane": (-2.5, 1.0, 2.5)},  # up the back wall
 }
 
 
@@ -368,8 +344,8 @@ class MotionMixin:
         ]
 
     def _aim_name(self, name: str, j: int) -> str:
-        """The director's aim for head j, turned by its truss's aim. A head on the floor can't play up the back wall
-        while beams may not point back (the back guard would bend them down into the floor next to it): it plays up.
+        """The director's aim for head j, turned by its truss's aim. A head on the floor never plays up the back
+        wall, with or without the back guard (there it lights nothing but the wall): it plays up.
         Nor does a head standing beside or behind the DJ (totems flanking the booth): aimed back it lights only the
         wall behind the booth, which nobody watches; its beams go up behind the DJ, framing them. A head hung over
         the stage still aims back: from up there it lights the stage floor round the DJ."""
@@ -378,7 +354,7 @@ class MotionMixin:
         if name != "stage":
             return name
         low = geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M
-        if low and self.stage.get("back_guard", True):
+        if low:
             return "sky"
         dj = getattr(self, "dj_head", None)
         if dj is None:
@@ -387,6 +363,11 @@ class MotionMixin:
         if not hung and float(self.head_pos[j][1]) < float(dj[1]) + STAGE_FRONT_M:
             return "sky"
         return name
+
+    def _plays_back(self, j: int) -> bool:
+        """Whether head j may play back at the stage at all (_aim_name): from the floor, or from beside or behind the
+        DJ, it lights only the wall behind them, also on a rig without the back guard."""
+        return self._aim_name("stage", j) == "stage"
 
     def _fit_aim(self, name: str, head_pos) -> dict:
         """An aim for this head: floor heads aim up over the crowd; outdoors the sky aim reaches higher; an aim up
@@ -430,8 +411,7 @@ class MotionMixin:
         """Head j's beam in the twister, at `pos` (beats). Every head aims at its own place on a circle round the
         shared point, the places spread once round the circle over the row (on a ring: over the ring, past straight
         across), the whole circle turning: seen together a twisted hourglass. Mirror: the right half is the left
-        half's mirror image, two twisters turning against each other. A head that plays towards the camera turns
-        round the lens, at full size (pulled there, it would keep a quarter of its circle)."""
+        half's mirror image, two twisters turning against each other."""
         head_pos = self.head_pos[j]
         f, side = role["formation"], role["side"]
         aim = self._fit_aim(self._aim_name(d.aim, j), head_pos)
@@ -439,10 +419,6 @@ class MotionMixin:
         centre = np.mean(self.head_pos, axis=0) if role["centre"] is None else role["centre"]
         reach = max(TWIST_REACH_M, 0.5 * role["width"])
         middle = centre + axis * reach
-        if j in self.camera_heads:
-            middle = self.camera
-            reach = float(np.linalg.norm(middle - head_pos))
-            axis = (middle - head_pos) / max(reach, 1e-6)
         radius = reach * math.tan(math.radians(TWIST_DEG)) * TWIST_SIZE.get(f, 1.0)
         e1 = np.cross(axis, (0.0, 0.0, 1.0))
         e1 = e1 / n if (n := np.linalg.norm(e1)) > 1e-6 else np.array([1.0, 0.0, 0.0])
@@ -582,11 +558,8 @@ class MotionMixin:
                 az += side * 30
                 if (cp := self._cell_place(j)) is not None:
                     el += CURVE_DEG * (2 * cp * cp - 1)
-            out = geometry.direction(az, el)
+            out = self._straight_v(geometry.direction(az, el)[None], j)[0]
 
-        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
-        if j in self.camera_heads and d.movement not in ("twister", "bed"):
-            out = towards_camera(head_pos, out, self.camera)
         if d.dynamics == "rise":  # swing up towards the drop
             progress = min(max((t - d.start) / max(d.end - d.start, 1e-6), 0), 1)
             up = geometry.direction(0, 75)
@@ -1062,12 +1035,7 @@ class MotionMixin:
                     el = el + CURVE_DEG * (2 * cp * cp - 1)
             elif f == "wave" and role["vside"]:
                 el = el + role["vside"] * 6
-            out = self._direction_v(az, el)
-        # (the twister turns round the lens by itself; the bed is one sheet: pulled to the lens it would be a cone)
-        if row is not None:  # (a row of bars plays as one: no bar leaves its figure for the camera)
-            pass
-        elif j in self.camera_heads and movement not in ("twister", "bed", "interleave"):
-            out = towards_camera(head_pos, out, self.camera)
+            out = self._straight_v(self._direction_v(az, el), j)
         if d.dynamics == "rise":
             progress = np.clip((ts - d.start) / max(d.end - d.start, 1e-6), 0, 1)[:, None]
             up = geometry.direction(0, 75)
@@ -1103,6 +1071,13 @@ class MotionMixin:
         head_pos = self.head_pos[j]
         low = geometry.over_ground(head_pos, self.stage) < LOW_HEAD_M
         return geometry.throw_v(out, head_pos, self.stage, floor=not low)
+
+    def _straight_v(self, out: np.ndarray, j: int) -> np.ndarray:
+        """Head j's beams mostly straight ahead in a narrow hall, not leaning across it (geometry.straight_v). Not for
+        the figures that cross on purpose (focus, cross, the twister), nor a truss that plays down onto the crowd."""
+        if getattr(self, "truss_aim", None) and self.truss_aim[j] == "down":
+            return out
+        return geometry.straight_v(out, self.head_pos[j], self.stage)
 
     def _into_rig(self, dirs: np.ndarray, j: int) -> int:
         """How many of head j's beams (rows of `dirs`) pass close by another head."""

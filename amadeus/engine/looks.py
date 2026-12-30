@@ -78,7 +78,6 @@ KIT_HOLD = 0.6  # no drum around (a drumless verse, a break): both voices hold t
 ACCENT_SHARE = 3  # one light in this many plays the accents (the synth's stabs); the others keep the rhythm
 ACCENT_SECTIONS = ("groove", "drop", "buildup", "verse", "chorus")
 BLOCK_BARS = 4  # in energetic parts the group's kick pattern and the accent roles change this often
-CAMERA_UNITS = 4  # the heads playing the camera go by sections if the rig has this many, else by mirrored pairs
 MIN_STABS = 3  # a phrase needs this many stabs before lights are given to them
 
 # The heads' strobe (head light "strobe"): white flashes on the beat, on the dimmer exactly on the grid, and a short
@@ -938,8 +937,6 @@ class LooksMixin:
             for e in rig["elements"]
             if e["id"] in lights
         }
-        at = {eid: j for j, eid in enumerate(heads)}
-        self.camera_parts = [[at[eid] for eid in u] for u in sections.parts(self.sections, CAMERA_UNITS, heads)]
 
     def _turn(self, pattern: str, eid: str, k: int, n: int) -> tuple[int, int]:
         """A light's place in a kick pattern: its section's or pair's slot, so a pattern splits the rig by sections

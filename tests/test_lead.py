@@ -80,7 +80,6 @@ def test_the_main_character_never_dims_the_rest():
     """The user: the MACs are already far brighter; nothing else should come down for them. Dimming is set by
     hand per group (the ceiling), never by the main character."""
     eng = _engine(_showcase("claypaky/sharpy"))
-    assert eng.lead_heads <= eng.camera_heads or eng.camera is None
     calm = [d for d in eng.plan if d.section in lead.CALM]
     assert calm and all((d.grouping, d.featured) == ("solo", "lead") for d in calm)
     assert not hasattr(eng, "support_ids")
