@@ -48,6 +48,9 @@ TAME_LEVEL = (0.0, 0.5), (0.4, 1.0)  # how bright a light that stays on is, agai
 TAME_QUIET = 0.5  # under this nothing strobes, and no head snaps
 TAME_SPEED = 0.35  # the heads' sway at Tranquil, against as written
 TAME_MOVES = {"snap": "wave", "cross": "sweep", "split": "wave", "circle": "sweep"}
+# A rattle: a bar of the riff with this many notes (triplet pairs always). In a drop, the last two of every four such
+# bars the main row of heads plays it against itself: its odd and its even heads in turn, every other light the kick
+RATTLE_NOTES, RATTLE_ON, RATTLE_BARS = 10, (2, 3), 3  # (and only where it rattles for at least so many bars)
 OPEN_S, OPEN_KICKS = 16.0, 0.3  # a song that opens this long, a kick on fewer beats than this: calm, a film score
 LONG_S = 60.0  # drums that come in this late: a long intro, that starts with a glow and grows until they do
 LONG_LEVEL, LONG_GROUPS = (0.6, 1.0), 0.3  # its light at first and at the end (of what the opening has); from this
@@ -172,7 +175,7 @@ class Writer:
     def __init__(self, r: dict, roles, families: list[dict], strobes: list[str], lanes: dict, beats, downbeats,
                  duration: float, gap: float, steps: steplib.Steps | None = None, quiet=None, grid=False,
                  drums: groovelib.Groove | None = None, melody: steplib.Steps | None = None,
-                 leads=(), synth=None, drums_in=0.0, feel=1.0):  # fmt: skip
+                 leads=(), synth=None, drums_in=0.0, feel=1.0, row=()):  # fmt: skip
         """`quiet(a, b)`: does the music drop out between two times? (None: not measured, every shot plays.) `grid`: a
         style with a kick on every beat of its drops (hardstyle, hardcore). `drums`: the drums of a song that is about
         them (timecode/groove.py): wherever they play, the lights play them. `melody`, `leads`: the notes of the melody
@@ -199,6 +202,8 @@ class Writer:
         self.riff: list[tuple[float, float]] = []  # …and the bars where the lights play it note for note
         self.drums, self.melody, self.synth = drums, melody, synth
         self.triplets: list[tuple[float, float, steplib.Steps]] = []  # a riff in triplets: from, to, its notes
+        self.row = list(row)  # the main heads (else pars) in one row, from one side of the stage to the other
+        self.duels: list[tuple[float, float]] = []  # where its odd and even ones play against each other
         self.drums_in = drums_in  # when the drums start to play (0: from the start, or not measured)
         self.turns = None  # two voices that take turns (timecode/turns.py), and the bars that play them
         self.turn_bars: list[tuple[float, float]] = []
@@ -450,6 +455,7 @@ class Writer:
             self.find_melody()
         if self.synth is not None and self.drums is None:
             self.find_turns()
+        self.find_duels()
         if self.drums is not None:
             self.riff = self.drum_runs()
             self.r["drums"] = [[round(x, 3), round(y, 3)] for x, y in self.riff]
@@ -495,7 +501,8 @@ class Writer:
                     self.play_drums(k, b, x, y)
                 elif y > x:
                     for p, q, plays in self._parts(x, y):
-                        plays(b, p, q)
+                        for u, v, duel in self._cut(p, q) if plays != self.play_turns else [(p, q, False)]:
+                            (self.play_duel if duel else plays)(b, u, v)
                 at = y
         solos = []
         for s in self.r["shots"]:
@@ -765,6 +772,57 @@ class Writer:
         self.leads = [q for q in self.leads if not any(q[0] < y - 0.1 and q[1] > x + 0.1 for x, y in self.turn_bars)]
         self.leads = sorted([*self.leads, *self.turn_bars])
         self.r["turns"] = [[round(x, 3), round(y, 3)] for x, y in self.turn_bars]
+
+    def _notes(self, a: float, end: float) -> list:
+        """The riff's notes there: its triplets, the melody where that leads, else the steps."""
+        for x, y, own in self.triplets:
+            if x < end - 0.1 and y > a + 0.1:
+                return own.within(a, end)
+        leads = self.melody is not None and any(x < end - 0.1 and y > a + 0.1 for x, y in self.leads)
+        notes = self.melody if leads else self.steps
+        return notes.within(a, end) if notes is not None else []
+
+    def find_duels(self):
+        """The bars where the row of heads plays a rattle against itself: a change from the groups playing it."""
+        if len(self.row) < 4 or self.drums is not None or self.feel < TAME_QUIET:
+            return
+        run: list[tuple[float, float]] = []
+        spans = [*self.riff, *(q for q in self.leads if q not in self.turn_bars)]
+        for x, y in [*self.bars(0.0, self.duration), (self.duration, self.duration)]:
+            mine = any(a - 0.05 <= x and y <= end + 0.05 for a, end in spans) and self._role(x) == "drop"
+            three = any(a < y - 0.1 and end > x + 0.1 for a, end, _ in self.triplets)
+            if y > x and mine and (three or len(self._notes(x, y)) >= RATTLE_NOTES):
+                run.append((x, y))
+                continue
+            if len(run) >= RATTLE_BARS:
+                self.duels += [q for k, q in enumerate(run) if k % 4 in RATTLE_ON]
+            run = []
+        self.r["duels"] = [[round(x, 3), round(y, 3)] for x, y in self.duels]
+
+    def _cut(self, a: float, end: float) -> list[tuple[float, float, bool]]:
+        """A stretch of the riff, cut where the row plays it against itself: (from, to, whether it does)."""
+        out, at = [], a
+        for x, y in self.duels:
+            x, y = max(x, a), min(y, end)
+            if y - x > 0.1:
+                out += [(at, x, False)] if x - at > 0.1 else []
+                out, at = [*out, (x, y, True)], y
+        return [*out, (at, end, False)] if end - at > 0.1 else out
+
+    def play_duel(self, b: dict, a: float, end: float):
+        """1, 3, 5, 7 against 2, 4, 6, 8: each note on the other half of the row, dark in between; the rest of the
+        rig is the kick."""
+        heads, washes = (CLUB_COLOURS[b[c]] for c in ("accent", "colour"))
+        halves, got = (self.row[::2], self.row[1::2]), self._notes(a, end)
+        for k, (t, *_) in enumerate(got):
+            room = (got[k + 1][0] if k + 1 < len(got) else end) - t
+            hold = min(0.55 * room, 0.2 * self.beat)
+            self.hit(halves[k % 2], t, hold, min(0.35 * room, 0.12 * self.beat), heads, end, "steps")
+        mine = set(self.row)
+        rest = [i for i in dict.fromkeys([*self.all_heads, *self.wash]) if i not in mine]
+        for t in self.kicks(a, end) if rest else ():
+            self.hit(rest, t, 0.22 * self.beat, 0.35 * self.beat, washes, end)
+        self.flashes({**b, "strobes": "snare" if b["strobes"] == "hook" else b["strobes"]}, a, end)
 
     def sides(self) -> tuple[list[list[str]], list[list[str]], list[str]]:
         """The groups that play a figure, the same lights as two sides, and the others, that carry the kick."""

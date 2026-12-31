@@ -186,7 +186,7 @@ def test_a_bar_comes_back_with_a_note_one_place_off():
     assert melody.again(one, full) <= 0.5  # (a full bar has a note near everything: that says nothing)
 
 
-def written(feel=1.0, drums_in=0.0, roles_=("intro", "groove", "build", "drop"), washes="kicks"):
+def written(feel=1.0, drums_in=0.0, roles_=("intro", "groove", "build", "drop"), washes="kicks", row=()):
     """Forty bars, a quarter of them to each part, a riff all the way through."""
     lines = [(b * BAR, (b + 1) * BAR) for b in range(80)]
     t = np.array([(b + p / 32) * BAR for b in range(80) for p in RIFF])
@@ -200,7 +200,7 @@ def written(feel=1.0, drums_in=0.0, roles_=("intro", "groove", "build", "drop"),
     beats = np.arange(0, 321) * BEAT
     lanes = {"kick": SimpleNamespace(t=beats[beats > drums_in])}
     w = hard.Writer(r, roles, [{"units": [["w"]]}], ["w"], lanes, beats, beats[::4], 80 * BAR, 0.0, melody=s,
-                    leads=[(0, lines[-1][1])], drums_in=drums_in, feel=feel)  # fmt: skip
+                    leads=[(0, lines[-1][1])], drums_in=drums_in, feel=feel, row=row)  # fmt: skip
     return w.write(), blocks
 
 
@@ -237,3 +237,28 @@ def test_a_build_that_holds_back_does_so_though_there_is_a_melody():
         for heads in ("beams", "alternate"):
             assert len(on(show(heads, role), "abcd", a, a + BAR)) < len(riff_)
         assert np.allclose(on(show("hook", role), "abcd", a, a + BAR), riff_, atol=0.002)
+
+
+def test_a_rattle_is_played_by_the_row_against_itself():
+    """1, 3 against 2, 4 in the last two of every four bars that rattle, and the rest of the rig is the kick."""
+    rattle = np.arange(16) * 2 + 0.0
+    global RIFF
+    was, RIFF = RIFF, rattle
+    try:
+        roles_ = ("intro", "groove", "build", "drop")
+        out, _ = written(roles_=roles_, row=["a", "b", "c", "d"])
+        plain, _ = written(roles_=roles_)
+        few, _ = written(roles_=roles_, row=["a", "b", "c"])
+        calm, _ = written(roles_=roles_, row=["a", "b", "c", "d"], feel=0.2)
+    finally:
+        RIFF = was
+    first = 60 * BAR
+    x = first + 6 * BAR
+    odd, even = on(out["cues"], "a", x, x + BAR), on(out["cues"], "b", x, x + BAR)
+    assert np.allclose(odd, on(out["cues"], "c", x, x + BAR)) and np.allclose(even, on(out["cues"], "d", x, x + BAR))
+    assert np.allclose(sorted([*odd, *even]), x + rattle / 32 * BAR, atol=0.002) and not set(odd) & set(even)
+    assert len(on(out["cues"], "w", x, x + BAR)) == 4  # (the kick, on the others)
+    y = first + 4 * BAR  # (the first two of the four are the groups', as before)
+    assert np.allclose(on(out["cues"], "abc", y, y + BAR), on(plain["cues"], "abc", y, y + BAR))
+    assert few["cues"] == plain["cues"]
+    assert not any(k["lane"] == "steps" and set(k["ids"]) == {"a", "c"} for k in calm["cues"])

@@ -78,7 +78,14 @@ STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
 QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
-PROGRAM_VERSION = 29  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 30  # bump when the written shows change: shows saved by an older version are written again
+ROW_M = 0.8  # heads of one model this close in depth and height hang in one row
+# A rattle played by that row against itself: its odd and even heads' fan (degrees at the ends of the row; below 0 they
+# cross), their height, and a slow steady drift over so many beats. They come and go in DUEL_IN_S, and stay for a gap
+# up to DUEL_STAY_S
+DUEL_FAN, DUEL_EL = (44.0, -32.0), (-9.0, -20.0)
+DUEL_DRIFT, DUEL_BEATS = (8.0, 3.0), 16
+DUEL_IN_S, DUEL_STAY_S = 1.0, 8.0
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -465,6 +472,7 @@ class TimecodeMixin(LightshowMixin):
         self.tc_table = [(None, None, look[2]) for look in saved.get("table") or []] or CALM_MOODS
         m = saved.get("motion")
         self.tc_motion = {k: v if k == "step" else np.array(v, float) for k, v in m.items()} if m else None
+        self.tc_duel = self._tc_duel(saved)
         self.tc_pauses = [(float(a), float(b)) for a, b in (self.a.pauses if self.a.pauses is not None else [])]
         self.tc_look_of = {}  # calm: per head, its mood over the song (its gobo), as (times, moods)
         head_j = {e["id"]: j for j, e in enumerate(self.heads)}
@@ -474,6 +482,41 @@ class TimecodeMixin(LightshowMixin):
                 if eid in head_j and len(k):
                     self.tc_look_of[eid] = (head_j[eid], k[:, 0], k[:, 1].astype(int))
         self._tc_projection(saved, head_j)
+
+    def _tc_row(self) -> list[str]:
+        """The rig's main row, from one side of the stage to the other: the most moving heads of one model that hang
+        together (no lamps: too slow for a rattle), else of one model anywhere, else the pars. Empty: fewer than four
+        of any."""
+        lamps, rows, models = self._tc_lamps(), {}, {}
+        cells = [e["fixture"] for e in self.heads]
+        for j, e in enumerate(self.heads):
+            if e["id"] in lamps or cells.count(e["fixture"]) > 1:
+                continue  # (a bar's cells are no heads of their own)
+            _, y, z = self.head_pos[j]
+            mine = [k for k in rows if k[0] == self.head_fx[j][0]["fixture"]]
+            near = next((k for k in mine if abs(k[1] - y) < ROW_M and abs(k[2] - z) < ROW_M), None)
+            rows.setdefault(near or (self.head_fx[j][0]["fixture"], y, z), []).append(e["id"])
+            models.setdefault(self.head_fx[j][0]["fixture"], []).append(e["id"])
+        row = max(rows.values(), key=len, default=[])
+        if len(row) < 4:
+            row = max(models.values(), key=len, default=[])
+        if len(row) < 4:
+            heads = {e["id"] for e in self.heads}
+            row = [i for f in self.cine_sections for u in f["units"] for i in u if i not in heads and i not in lamps]
+            row = [i for i in dict.fromkeys(row) if i not in set(self.cine_strobes)]
+        x = {e["id"]: float(e.get("x", 0.0)) for e in self.rig["elements"]}
+        return sorted(row, key=x.get) if len(row) >= 4 else []
+
+    def _tc_duel(self, saved: dict) -> dict | None:
+        """Where the row plays a rattle against itself its beams each go their own way: when, and each head's place."""
+        spans: list[list[float]] = []
+        for a, b in (saved.get("read") or {}).get("duels") or []:
+            if spans and a - spans[-1][1] < DUEL_STAY_S:  # (back again in a moment: they stay)
+                spans[-1][1] = float(b)
+            else:
+                spans.append([float(a), float(b)])
+        row = self._tc_row() if spans else []
+        return {"spans": spans, "at": {i: (k, 2 * k / (len(row) - 1) - 1) for k, i in enumerate(row)}} if row else None
 
     def _tc_lamps(self) -> set[str]:
         """The lights whose light is a lamp's: a mechanical dimmer or a filament, too slow for quick notes."""
@@ -675,7 +718,8 @@ class TimecodeMixin(LightshowMixin):
             melody = (None, [], None) if drums is not None else melodies.load(self.a.path, self.beats, bars, steps_)
             show = hard.Writer(read, roles, fams, self.cine_strobes, sc.lanes, self.beats, self.downbeat_times,
                                end, gap, steps_, self._tc_quiet, self._tc_grid(),
-                               drums, *melody, drums_in=self._tc_drums_in(), feel=self.tc_dial).write()  # fmt: skip
+                               drums, *melody, drums_in=self._tc_drums_in(), feel=self.tc_dial,
+                               row=self._tc_row()).write()  # fmt: skip
         parts = read["movements"] if self.tc_calm else read["blocks"]
         return {
             "version": tape.VERSION,
@@ -2149,6 +2193,16 @@ class TimecodeMixin(LightshowMixin):
             el = of("el") + of("lift") * np.sin(phase * (0.5 if calm else 1.0) + (0.8 * out_ if calm else np.pi / 2))
             if "split" in m:  # (pairs from the outside in, one up and the next down: mirror images together)
                 el = el + of("split") * (1.0 if int(round(out_ * 7)) % 2 else -1.0)
+            duel = getattr(self, "tc_duel", None)
+            if duel and self.heads[j]["id"] in duel["at"]:  # (odd heads fan out, even ones cross them; all drift along)
+                k, x = duel["at"][self.heads[j]["id"]]
+                w = np.zeros(len(ts))
+                for a, b in duel["spans"]:
+                    w = np.maximum(w, np.clip(np.minimum(ts - a + DUEL_IN_S, b + DUEL_IN_S - ts) / DUEL_IN_S, 0, 1))
+                w = w * w * (3 - 2 * w)
+                drift = np.sin(2 * np.pi * ts / (DUEL_BEATS * beat))
+                az = az + (DUEL_FAN[k % 2] * x + DUEL_DRIFT[0] * drift - az) * w
+                el = el + (DUEL_EL[k % 2] + DUEL_DRIFT[1] * drift * (-1) ** k - el) * w
             if geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M:  # (on the floor: up over the crowd)
                 el = np.interp(el, *LOW_EL)
         elif calm:  # a fan over the crowd, wavering slowly and wide: the room squeezes it, never stills it
