@@ -52,3 +52,52 @@ def test_the_lights_play_each_step_and_are_dark_between():
         assert hits[0]["what"] == "boom" and set(hits[0]["who"]) == set("abcd")
         stutter = [q for q in hits[: len(RIFF)] if q["what"] == "stutter"]
         assert len(stutter) == 3 and not set(stutter[0]["who"]) & set(stutter[1]["who"])
+
+
+THREES = (0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 22)  # in sixteenth triplets: three to two beats, as in Shot Me Down
+
+
+def in_threes(pattern, late=0.0):
+    """That riff in triplets, all of it `late` seconds beside the beat grid."""
+    return song(lambda b: [32 * (p / 24 + late / BAR) for p in (pattern(b) if callable(pattern) else pattern)])
+
+
+def test_a_riff_in_triplets_is_one_too_and_stays_where_it_was_heard():
+    for late in (0.0, 0.02):  # (on the grid, and as far beside it as that record is)
+        got, at, bars = in_threes(THREES, late)
+        assert not steps.riff_bars(got, bars)
+        played, spans = steps.riffs(got, bars)
+        assert len(spans) == len(bars)
+        for t in at[1:]:
+            assert np.min(np.abs(played.t - t)) < 0.012, t
+
+
+def test_the_riff_goes_on_under_a_roll():
+    roll = lambda b: (*THREES, 18.75, 19.5) if b in (2, 5) else THREES  # noqa: E731
+    got, _, bars = in_threes(roll)
+    assert len(steps.riffs(got, bars)[1]) == len(bars)
+
+
+def test_straight_drops_and_a_single_triplet_fill_are_no_triplet_riff():
+    for other in (RIFF, (0, 8, 16, 24), tuple(range(0, 32, 2)), tuple(range(32)), (0, 6, 12, 16, 22, 28)):
+        got, _, bars = song(other)
+        assert not steps.triplet_bars(got, bars)
+    got, _, bars = in_threes(lambda b: THREES if b == 3 else (0, 6, 12, 18))
+    assert not steps.triplet_bars(got, bars)
+
+
+def test_a_straight_riff_is_played_as_before():
+    got, _, bars = song(RIFF)
+    played, spans = steps.riffs(got, bars)
+    assert played is got and spans == steps.riff_bars(got, bars)
+
+
+def test_a_triplet_riff_on_one_note_uses_all_the_heads():
+    got, _, bars = in_threes(THREES)
+    played, _ = steps.riffs(got, bars)
+    for groups in ([["a"], ["b"]], [["a"], ["b"], ["c"]], [["a"], ["b"], ["c"], ["d"]], [["a"]], []):
+        hits = [q for q in steps.play(played, BAR, 5 * BAR, groups, BEAT) if q["what"] == "step"]
+        assert hits
+        if len(groups) == 4:
+            assert all(set(x["who"]) != set(y["who"]) for x, y in zip(hits, hits[1:]))
+            assert {i for q in hits for i in q["who"]} == set("abcd")

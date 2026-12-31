@@ -67,6 +67,8 @@ from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
 from amadeus.timecode import choreo, hard, lamplight, pads, projection, reading, rigwave, scored, struck, tape
+from amadeus.timecode import groove as grooves
+from amadeus.timecode import melody as melodies
 from amadeus.timecode import score as scorelib
 from amadeus.timecode import steps as steplib
 from amadeus.timecode import wobble as wobbling
@@ -76,7 +78,7 @@ STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
 QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
-PROGRAM_VERSION = 25  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 29  # bump when the written shows change: shows saved by an older version are written again
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -399,7 +401,8 @@ class TimecodeMixin(LightshowMixin):
         self.tc_reading = (
             reading.load(self.a.path, reading.kind_of(self.a)) if self.a.path and reading.chosen() else None
         )
-        self.tc_wobbles = [] if self.tc_calm else wobbling.plan(wobblelib.wobbles(self.a), self.downbeat_times)
+        quiet = self.tc_calm or self.tc_dial < hard.TAME_QUIET
+        self.tc_wobbles = [] if quiet else wobbling.plan(wobblelib.wobbles(self.a), self.downbeat_times)
         self.tc_struck = None if self.tc_calm else self._tc_find_struck()
         key = self.tc_key()
         path = tape.path_for(self.a.path, self.rig, "astra" if self.tc_reading else "")
@@ -409,7 +412,7 @@ class TimecodeMixin(LightshowMixin):
             saved = self.tc_write_read(key) if self.tc_reading else self.tc_write(key)
             self._tc_wobble(saved)
             self._tc_strike(saved)
-            saved["waves"] = self._tc_rig_waves(saved)
+            saved["waves"] = self._tc_rig_waves(saved) if self.tc_calm or self.tc_dial >= hard.TAME_QUIET else []
             if "until" in (self.tc_reading or ()):
                 print(f"  ✓ timecode show: written as far as GPT-6.3 Astra is ({self.tc_reading['until']:.0f} s)")
             elif self.a.path and Path(self.a.path).exists():  # stored: played from it the next time
@@ -666,8 +669,13 @@ class TimecodeMixin(LightshowMixin):
             show = scored.write(read, roles, fams, end, push, own, getattr(self.a, "hits", None))
         else:
             gap = self.tc_gap if self.tc_hz <= 0 or flashlimit.limit(self.rig["safety"]) else 0.0
+            steps_, drums = self._tc_steps(), self._tc_drums()
+            down_ = [float(t) for t in self.downbeat_times]
+            bars = list(zip(down_, down_[1:]))
+            melody = (None, [], None) if drums is not None else melodies.load(self.a.path, self.beats, bars, steps_)
             show = hard.Writer(read, roles, fams, self.cine_strobes, sc.lanes, self.beats, self.downbeat_times,
-                               end, gap, self._tc_steps(), self._tc_quiet, self._tc_grid()).write()  # fmt: skip
+                               end, gap, steps_, self._tc_quiet, self._tc_grid(),
+                               drums, *melody, drums_in=self._tc_drums_in(), feel=self.tc_dial).write()  # fmt: skip
         parts = read["movements"] if self.tc_calm else read["blocks"]
         return {
             "version": tape.VERSION,
@@ -978,6 +986,8 @@ class TimecodeMixin(LightshowMixin):
     def _tc_find_struck(self) -> dict | None:
         """The hits off the beat grid this track has (timecode/struck.py): a speed-up in any music with a groove, a
         chopped synth in club music only (a guitar picking triplets is no stutter)."""
+        if self.tc_dial < hard.TAME_QUIET:
+            return None  # (the dial says calm: no strobing blur)
         chops = choplib.chops(self.a) if self._tc_groove_feel() >= 1.0 else []
         return struck.found(speeduplib.speedups(self.a), chops, wobbling.stretches(self.tc_wobbles))
 
@@ -1178,6 +1188,30 @@ class TimecodeMixin(LightshowMixin):
         inside, around = at(a + edge, b - edge), at(a - QUIET_NEAR_S, b + QUIET_NEAR_S)
         return bool(len(inside) and len(around) and np.median(inside) < np.percentile(around, 70) - QUIET_DB)
 
+    def _tc_drums(self):
+        """The drums, in a song that is about them (timecode/groove.py): hip-hop, reggaeton."""
+        down = [float(t) for t in self.downbeat_times]
+        got = grooves.load(self.a.path, list(zip(down, [*down[1:], float(self.a.duration)])))
+        return got if grooves.leads(got, getattr(self.a, "genre", "")) else None
+
+    @property
+    def tc_dial(self) -> float:
+        """The song's Feel dial as the user set it; Auto: 1, the show as it is written."""
+        dial = getattr(self, "tc_feel_dial", None)
+        if dial is None and self.a.path:
+            dial = pads.feel(self.a.path)
+        return 1.0 if dial is None else float(np.clip(dial, 0.0, 1.0))
+
+    def _tc_drums_in(self) -> float:
+        """When the drums start to play, from the separated drums: 0 from the start, or where that isn't known."""
+        from amadeus.audio import stems
+
+        try:
+            y = stems.cached_part(self.a.path, "drums") if self.a.path else None
+        except (OSError, ValueError):
+            y = None
+        return grooves.starts(y, stems.STEM_SR) if y is not None else 0.0
+
     def _tc_steps(self):
         """Every step of the synths, as measured on the whole recording (timecode/steps.py)."""
         return steplib.load(self.a.path, 0.0, float(self.a.duration), self.beats)
@@ -1207,7 +1241,8 @@ class TimecodeMixin(LightshowMixin):
             early = RIFF_EARLY_BARS * self._tc_bar()  # (our section can start a bar after the riff does)
             ds = [float(d) for d in down if a - early - 0.05 <= d < b - 0.3]
             stretches: list[list[float]] = []
-            for x, y in steplib.riff_bars(steps, list(zip(ds, [*ds[1:], b]))):
+            steps, got = steplib.riffs(steps, list(zip(ds, [*ds[1:], b])))
+            for x, y in got:
                 if stretches and x - stretches[-1][1] < 0.05:
                     stretches[-1][1] = y
                 else:

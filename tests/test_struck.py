@@ -137,3 +137,11 @@ def test_the_flash_limit_holds():
                 assert c["t"] - last.get(i, -9) >= 1 / 3 - 1e-3
                 last[i] = c["t"]
     assert max(s.strobe_hz for s in e.render(float(at[-1]))[1].values()) <= 3.01
+
+
+def test_a_song_that_speeds_up_for_minutes_is_no_single_moment():
+    """Eric Prydz' Opus: its plucks come closer together all through the three minutes of its intro."""
+    times = [1.0]
+    while times[-1] < 95:
+        times.append(times[-1] + 0.45 * (0.1 / 0.45) ** (times[-1] / 95))
+    assert not speeduplib.find(struck_at(times, 97, ring=0.02), SR)
