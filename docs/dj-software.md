@@ -27,7 +27,7 @@ the Music folder Windows knows, and `;` between folders). For Windows, see [On W
 | **Mixxx** | its official controller scripting, over a virtual MIDI port | p95 10 ms from Mixxx's playhead, 51 readings/s | the "Amadeus DMX" controller mapping (copied for you), `python-rtmidi` | verified, Mixxx 2.5.6 (macOS) |
 | **djay Pro** | djay Pro 6's OSC output (UDP 10000) when it sends; else its window, read through macOS Accessibility, plus Ableton Link when run from source | OSC: djay's own playhead, 50 a second; window on SYNC: within 6 ms (sd) of Link's beat; without SYNC: sd 12–17 ms, up to ~70 ms | OSC: switched on in djay's Advanced settings (Pro); window: the Accessibility permission, `pyobjc-framework-ApplicationServices`, `aalink` (GPL: from source only, not in the app) | verified, djay Pro 5.6.8 and 6.0 (macOS); OSC on 6.0.1 (macOS) |
 | **Serato DJ Pro** | the protocol of its Serato Remote app (OSC over TCP, Bonjour) | exact, from Serato (per its protocol notes) | nothing in Serato | branch `integrations/serato`, tested against a simulated Serato only |
-| **Engine DJ / Denon** | StageLinQ (community-documented) | exact, per the protocol | a Denon player on the network | not started: needs hardware |
+| **Engine DJ / Denon players** | StageLinQ (community-documented) | exact: the player's own playhead, some 30 readings/s | a Denon player on the network | experimental: tested on a Prime 4 (Engine DJ OS 5.4.0) |
 | **rekordbox / Pioneer** | PRO DJ LINK (Beat Link, community-documented) | exact on CDJ-3000, beat-precise on older players | Pioneer players on the network | not started: needs hardware |
 | **Traktor Pro** | no API; broadcast metadata, MIDI clock, Ableton Link | beat phase only, unless its controller files are modified | — | not started |
 
@@ -250,10 +250,31 @@ itself; nothing is needed in Serato. On branch `integrations/serato`: tested aga
 built from those notes, not yet against Serato itself. It uses the two fixed secrets that Serato's Remote app
 uses (as published by serato-connect), which is a reason to look at it before it goes into `main`.
 
+## Denon players (Engine DJ OS)
+
+Code: `sources/stagelinq.py` and `sources/players.py` (finding a player's track on this computer, or copying it). No
+packages needed. [Install guide](dj-setup/denon-players.md).
+
+- **Position:** the player's playhead in samples, stamped with its own clock, so network jitter cancels out.
+- **Measured** on a Prime 4 (Engine DJ OS 5.4.0; 90 s, up to 4 decks playing): some 30 readings a second, median
+  gap 34 ms, longest 114 ms. The four tracks' own tempos came out at 154.00, 157.00, 165.00 and 157.01 BPM.
+- **Audio:** looked up in the music folders by name and size, else copied from the player's stick into
+  `.cache/players/`. Nothing is written to the player. Streamed tracks have no file:
+  a groove on their tempo plays.
+- **Network drops:** without beat info from any player nothing is reported, so live mode plays on for its grace
+  period (`SILENT_GRACE_S`).
+- **Second recording** (the same Prime 4, 194 s): every hot cue is followed at the next reading, a 4-beat loop repeats
+  at exactly 4.00 beats. Pitch fader from 144 to 170 BPM: the position stays within 3 ms of the integrated tempo;
+  `bpm0` is up to 2.4 % off while the fader moves. All decks paused for 14.5 s: readings keep coming (longest gap
+  49 ms). `ExternalMixerVolume` follows the crossfader.
+- **Cable pulled** for about 3 s and 15 s: no readings for 9.5 s and 26.9 s, then the deck is back within 1 ms of the
+  right position. Reconnecting takes longer than the grace period: even the short one goes dark for a few seconds.
+- **Still to check:** other models, several players at once, a whole night.
+
 ## Not started
 
-- **Engine DJ / Denon (StageLinQ)** and **rekordbox / Pioneer (PRO DJ LINK)** give exact positions over the
-  network by documented community protocols, but need the players on the network to build and test against.
+- **rekordbox / Pioneer (PRO DJ LINK)** gives exact positions over the network by a documented community protocol,
+  but needs the players on the network to build and test against.
 - **Traktor Pro** has no API: broadcast metadata (title only), MIDI clock and Ableton Link give tempo and
   phase, not where in the track. A position needs a modified controller mapping inside Traktor's app bundle.
 
