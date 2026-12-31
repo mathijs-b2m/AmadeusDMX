@@ -33,6 +33,7 @@ from amadeus.show import prefs
 from amadeus.show.arc import ShowArc
 from amadeus.show.clock import light_lead
 from amadeus.show.helper import Helpers
+from amadeus.show.lineup import Lineup
 from amadeus.show.looklog import LookLog
 from amadeus.show.mixer import Mixer
 from amadeus.show.padlive import PadTaps
@@ -301,6 +302,7 @@ async def run(
     feed.on_message = on_message
     locks: dict[int, PhaseLock] = {}  # per deck: its position locked to Ableton Link's beat, when it sends one
     aligned: dict[str, float] = {}  # per streamed track's copy: how much later in it the music comes (s)
+    lineup = Lineup()
     listening = astra.Listener()  # GPT-6.3 Astra beside our analysis, when switched on: only shown
     showing = None  # (deck, file, director, plan) the visualiser's hello describes
     phrase_of: dict[int, tuple] = {}  # per deck: (file, phrase) last logged
@@ -416,6 +418,8 @@ async def run(
                             if deck.file not in aligned and getattr(deck.stream_info, "grid", None):
                                 aligned[deck.file] = _copy_offset(a, deck)
                             pos += aligned.get(deck.file, 0.0)
+                        elif deck.stream:  # …djay's: by the level it sends (show/lineup.py)
+                            pos = lineup.at(deck, a, pos)
                         t = min(max(pos + lead, 0.0), a.duration - 0.05)  # the lights a little ahead (clock.py)
                         if deck.play:
                             shows.at[deck.file] = t

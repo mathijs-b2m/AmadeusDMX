@@ -678,6 +678,7 @@ class Djay(Source):
                     rate=speed if play else 0.0,
                     stream=stream.service if stream else "", copy=info.get("copy", ""),
                     section=d.section, upcoming=d.upcoming, bar_beat=d.bar_beat(now),
+                    level=d.level,
                 )
             )  # fmt: skip
         self.received(readings, now=now)

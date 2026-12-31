@@ -4,7 +4,14 @@ import numpy as np
 import soundfile as sf
 
 from amadeus.audio.analysis import analyze
-from amadeus.audio.beats import attack_offset, constant_grid, refine_beats, whole_bars
+from amadeus.audio.beats import (
+    attack_offset,
+    constant_grid,
+    grid_on_hits,
+    refine_beats,
+    tempo_of_hits,
+    whole_bars,
+)
 
 SR = 44100
 BEAT = 31 / 64  # 123.87 BPM: not a round number of analysis frames
@@ -95,3 +102,52 @@ def test_a_big_room_kick_is_heard_in_whole_bars_of_its_gaps():
     pumps = np.concatenate([beats[0:4], beats[[4, 6]], beats[8:11]]), np.ones(9, dtype=np.float32)
     t, s = whole_bars(pumps, beats, downbeats)
     assert list(t) == list(beats[0:4]) and len(s) == 4  # bar 2 (two gaps) and bar 3 (three) are a bass line
+
+
+FPS = 43.066
+
+
+def sliding(period=60 / 130, seconds=170.0):
+    """A track at 130 BPM with its kicks from 0.2 s and hats between them: (hits, kick envelope, bass envelope)."""
+    kicks = np.arange(0.2, seconds, period)
+    env, bass = np.zeros(int(seconds * FPS) + 5), np.zeros(int(seconds * FPS) + 5)
+    env[np.round(kicks * FPS).astype(int)] = 1.0
+    bass[np.round((kicks + period / 2) * FPS).astype(int)] = 1.0
+    return np.sort(np.r_[kicks[1::2], kicks + period / 2]), env, 0.6 * env + bass
+
+
+def test_the_hits_say_the_tempo_a_grid_slides_along():
+    hits, _, _ = sliding()
+    assert abs(60 / tempo_of_hits(hits, 60 / 128.8) - 130) < 0.01  # MORTEN's "London"
+    assert tempo_of_hits(hits, 60 / 130) is None  # it was right
+    assert tempo_of_hits(np.sort(np.random.default_rng(1).uniform(0, 170, 700)), 60 / 128.8) is None  # they say nothing
+    assert tempo_of_hits(hits[:50], 60 / 128.8) is None
+    assert tempo_of_hits(hits, 60 / 129.96) is None  # 50 ms over the whole track: nobody sees that
+
+
+def test_a_sliding_grid_is_put_on_the_kick_not_on_the_bass_between():
+    hits, kick, bass = sliding()
+    wrong = np.arange(0.3, 169.0, 60 / 128.8)
+    tracked = np.arange(0.2 + 30 / 130, 169.0, 60 / 130)  # the tracker sat half a beat off
+    grid = grid_on_hits(wrong, tracked, bass, FPS, hits, kick, (kick, kick))
+    off = (grid - 0.2) / (60 / 130)
+    assert abs(60 / np.mean(np.diff(grid)) - 130) < 0.01
+    assert np.abs(off - np.round(off)).max() < 0.06
+    right = np.arange(0.2, 169.0, 60 / 130)
+    assert grid_on_hits(right, right, bass, FPS, hits, kick) is right
+
+
+def test_a_saved_analysis_that_slides_is_measured_once_more(tmp_path):
+    import json
+
+    from amadeus.audio import analysis
+
+    click_track(tmp_path / "click.wav", seconds=80.0)
+    a = analyze(tmp_path / "click.wav", cache_dir=tmp_path, verbose=False)
+    file = next(tmp_path.glob("*.analysis.json"))
+    hits = np.arange(0.0, 80.0, BEAT / 2)
+    a.onsets["hat"] = (hits, np.ones(len(hits)))
+    a.beats = a.beats[0] + np.arange(len(a.beats)) * BEAT * 1.005
+    assert not analysis._off_tempo(a, file)  # measured the new way: kept as it is
+    file.write_text(json.dumps({**json.loads(file.read_text()), "grid": 1}))
+    assert analysis._off_tempo(a, file)

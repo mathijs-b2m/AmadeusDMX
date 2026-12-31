@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-VERSION = 1
+VERSION = 2
 NFFT, HOP = 512, 110  # 23 ms, 5 ms at the stems' 22 kHz
 FIRST_GAP = (0.3, 1.8)  # s: how far apart its first two hits are
 LAST_GAP = 0.07  # closer together than this nothing tells the hits apart
@@ -29,6 +29,7 @@ ALIKE = 0.45  # a hit is at least this strong against the median of the last one
 FIRST_SOFT = 2.6  # its first hit may be this much softer than the second
 STANDS_OUT = 1.6  # …and this many times the strongest sound between it and the hit before
 MIN_HITS, MIN_S = 16, 5.0
+MAX_S = 60.0  # longer than this it is the song itself that speeds up (Opus takes three minutes): no single moment
 SHRINKS = 3.0  # first gap against last
 SPREAD = 0.09  # the log gaps' spread around their curve
 BLUR_DB = 12.0  # after its last hit the blur goes on while the music stays within this of it…
@@ -102,6 +103,8 @@ def find(x: np.ndarray, sr: int) -> list[dict]:
             chain = _follow(t, s, i, j)
             if _is_one(t[chain]):
                 found.append(chain)
+    slow = [t[c] for c in found if t[c[-1]] - t[c[0]] > MAX_S]  # …nor is the last stretch of it one
+    found = [c for c in found if not any(t[c[0]] < h[-1] and t[c[-1]] > h[0] for h in slow)]
     out: list[dict] = []
     for chain in sorted(found, key=lambda c: -(t[c[-1]] - t[c[0]])):  # the longest of those that overlap
         hits = t[chain]
