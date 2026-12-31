@@ -7,7 +7,7 @@ import pytest
 from amadeus.audio import wobble as heard
 from amadeus.director import direct
 from amadeus.director.timecode import TimecodeDirector
-from amadeus.engine import Engine
+from amadeus.engine import Engine, landings
 from amadeus.engine.motion import MOTION_FPS
 from amadeus.rig import geometry
 from amadeus.rig.loader import load_rig
@@ -209,10 +209,15 @@ def one_colour(e, s):
     return True
 
 
+def drop_hit(e, t):
+    """Is this a drop's first hit? The whole rig is in it, also where the bass wobbles from its first beat on."""
+    return any(0 <= t - drop < landings.FULL_BEATS * e.beat_info(t)[2] for drop, _ in e.landings)
+
+
 def test_the_light_jumps_between_heads_that_stand_still(shows):
     e = shows
     assert [s["move"] for s in e.tc_wob] == list(W.MOVES)
-    jumped = 0
+    jumped = hits = 0
     for s in e.tc_wob:
         for j, h in enumerate(e.heads):
             how, *_ = s["how"][e._motor_owner(j)]
@@ -224,11 +229,15 @@ def test_the_light_jumps_between_heads_that_stand_still(shows):
         for t, end, who in s["lit"]:
             for at in (t + 0.02, (t + end) / 2):
                 states = e.render(float(at))[1]
+                hit = drop_hit(e, at)
+                hits += hit
                 for j, h in enumerate(e.heads):
                     if s["how"][e._motor_owner(j)][0] == "jump" and (at > t + 0.04 or e._motor_owner(j) in who):
-                        assert (states[h["id"]].dimmer > 0.95) == (e._motor_owner(j) in who), (s["move"], h["id"], at)
+                        full = 0.95 * (e.rig["safety"]["master"] if hit else 1)
+                        on = hit or e._motor_owner(j) in who
+                        assert (states[h["id"]].dimmer > full) == on, (s["move"], h["id"], at)
         assert one_colour(e, s)
-    assert jumped
+    assert jumped and hits
 
 
 def test_heads_standing_at_eye_height_stay_lit(tmp_path):

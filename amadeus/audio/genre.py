@@ -31,6 +31,7 @@ a dembow reggaeton: the model knows Karol G sings Latin music, the audio hears w
 house call on a track that unmistakably sounds like disco is disco (with no disco to choose, the model called
 Klein & M.B.O.'s Italo-Disco "Dirty Talk" house), and a club call on a track that unmistakably sounds like
 hardcore is hardcore, and one on a track that sounds like hardstyle (or dubstep) is hardstyle (or dubstep).
+And a pop call on a track that is built and sounds like a club track is that club genre (`club_not_pop`).
 
 The music facts behind the call are kept (`GenreCall.facts`) so the choice can be shown and checked.
 """
@@ -102,6 +103,13 @@ CALM = BEATLESS | {"jazz", "rnb", "chill"}  # genres whose show is calm: never f
 CLUB_GROOVE, CLUB_KICK = 0.5, 0.5  # not a song, this share of it grooves and the kick on this share of the beats
 # of its loud parts: a club track (measured on 496 cached tracks: 85% of house, techno, trance and hardstyle
 # tracks, none of 52 pop songs, 22 rock songs or 18 film scores)
+CLUB_SOUNDS = {"house", "techno", "trance", "psytrance", "hardstyle", "hardcore", "dnb", "dubstep"}
+POP_KICK = 0.7  # a pop call is a club track after all: the kick on this share of the beats of its loud parts…
+POP_CLUB_LEAD = 2.5  # …and a club genre this far ahead of the next one, or clearly ahead (styles.SURE_LEAD) with
+# drops the voice steps back for (measured on 48 tracks the model called pop: 7 club tracks, 7.4 and up or 1.6–1.8
+# with two such drops; "Sarà perché ti amo" 1.7 with none; "A Sky Full of Stars" 3.6, its kick on 0.63)
+HOUSE_BPM = 132  # faster than this what sounds like house is festival EDM, a style the sound model has no name for
+# (no cached house track that sounds like house is faster than 130)
 OVERRIDES = paths.CONFIG / "genres.json"
 CACHE = paths.CACHE / "genres"
 GROOVE_BAR_SIM = 0.5  # a bar whose rhythm shape matches the next bar this well grooves
@@ -234,6 +242,18 @@ def plausible(genre: str, f: dict) -> bool:
     if genre in BEATLESS and f.get("groove", 0.0) >= need:
         return False
     return not (genre in CALM and is_club_track(f))
+
+
+def club_not_pop(f: dict) -> str:
+    """The club genre of a track called pop that isn't: its form and its kick are a club track's, and so is its
+    sound ("" when it may well be pop). The model only sees the artist and the title, and a singer's name or a
+    title it knows as a song says pop (Armin van Buuren's "South West North East (Spijt Komt Later)")."""
+    read = reads_as(f)
+    if read not in CLUB_SOUNDS or f.get("song") is not False or not is_club_track(f) or f["kick_share"] < POP_KICK:
+        return ""
+    if f["reads_lead"] < POP_CLUB_LEAD and not f.get("instrumental_drops"):
+        return ""
+    return "edm" if read == "house" and f["bpm"] > HOUSE_BPM else read
 
 
 def is_dembow(f: dict) -> bool:
@@ -431,10 +451,16 @@ def detect(a: Analysis, ask_model: bool = True, song: dict | None = None) -> Gen
         genre, confidence = named
         sure = confidence >= (MIN_CONFIDENCE if artist else MIN_CONFIDENCE_TITLE_ONLY)
         if sure and plausible(genre, f):  # (a wrong guess would change the whole show)
-            return GenreCall(_kind_of(genre, f), "ai", {**f, "confidence": round(confidence, 2)})
+            kind, facts_ = _kind_of(genre, f), {**f, "confidence": round(confidence, 2)}
+            if kind == "pop" and (club := club_not_pop(f)):
+                return GenreCall(club, "sound", facts_)
+            return GenreCall(kind, "ai", facts_)
     tagged = from_tag(meta)
     if tagged and plausible(tagged, f):
-        return GenreCall(_kind_of(tagged, f), "tag", f)
+        kind = _kind_of(tagged, f)
+        if kind == "pop" and (club := club_not_pop(f)):
+            return GenreCall(club, "sound", f)
+        return GenreCall(kind, "tag", f)
     if heard:  # heard, not guessed from a tempo: the track keeps its own style in any set
         return GenreCall(from_audio(f), "sound", f)
     if not can_tell(f):  # no guess from a tempo: the apps say so, and offer the instrument pack

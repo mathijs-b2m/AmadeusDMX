@@ -518,9 +518,7 @@ class Writer:
             a, end = s["t"], s["end"]
             if a < opened - self.beat:
                 continue  # (nothing blinks in a calm opening)
-            if s["do"] in ("blackout", "solo") and any(
-                x - 0.05 <= a < y - 0.05 for x, y in [*self.riff, *self.leads]
-            ):
+            if s["do"] in ("blackout", "solo") and any(x - 0.05 <= a < y - 0.05 for x, y in [*self.riff, *self.leads]):
                 continue  # (either would swallow the riff's notes, and between them it is dark already)
             elif self.drowned(s):
                 continue
