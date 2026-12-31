@@ -180,6 +180,7 @@ class OscDeck:
     section: str = ""
     upcoming: str = ""
     bar_phase: tuple[float, float] | None = None  # (when, djay's barPhase then)
+    level: tuple[float, float] | None = None  # (position, dB): the deck's meter as it last came
     bar_phase_max: float = 0.0  # the largest barPhase seen: above 1, it counts beats (0..4), else bars (0..1)
     clock: Clock = field(default_factory=Clock)
 
@@ -291,6 +292,9 @@ class Osc:
         elif what == "song/bpm":
             d.song_bpm = float(v)
             d.clock.set_speed(d.speed, t)
+        elif what == "meter":  # (dB: 0 full, -300 nothing)
+            if d.play(t):
+                d.level = (d.pos(t), float(v))
         elif what == "lineFader":
             d.line = float(v)
         elif what == "externalLineFader":
