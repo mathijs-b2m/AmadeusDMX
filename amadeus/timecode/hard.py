@@ -65,6 +65,11 @@ SAME_S = 0.001  # a block starts on its bar line, written in four decimals: time
 SNAP_S = 0.28  # the heads snap into a picture over this
 LADDER = ((1.0, 8), (2.0, 4), (4.0, 2), (1e9, 1))  # bars left in the build → notes per beat
 DROP_BURST_BEATS = 1.0
+CHANT_ROLES = ("intro", "break", "groove")  # where a voice in a rhythm leads: a drop has its own sounds for that
+BUZZ_FLASH_S = 0.1  # a buzzing stab is a strobe burst: on a dimmer a flash every so long, two DMX frames on, two off
+BUZZ_HZ = 14.0  # …and this fast on a light with a strobe of its own
+BUZZ_FLASHES = (2, 4)  # …at least, however short it sounds, and at most
+BUZZING, BUZZ_STABS = 0.55, 12  # …where this share of the loose stabs in the song's drops buzz, of at least so many
 MIN_BLOCK_BARS = 1
 SHOT_BEATS = {"blackout": (0.25, 4.0), "white_hit": (0.25, 2.0), "burst": (0.5, 4.0), "solo": (0.5, 4.0)}
 STEP_WAYS = {
@@ -207,6 +212,8 @@ class Writer:
         self.drums_in = drums_in  # when the drums start to play (0: from the start, or not measured)
         self.turns = None  # two voices that take turns (timecode/turns.py), and the bars that play them
         self.turn_bars: list[tuple[float, float]] = []
+        self.buzz = False  # the hook of the drops is a stab that buzzes
+        self.chant_bars: list[tuple[float, float]] = []  # a voice in a rhythm leads there
         self.leads = [(float(x), float(y)) for x, y in leads] if melody is not None and drums is None else []
         self.cues: list[dict] = []
         self.strobes: list[dict] = []
@@ -455,6 +462,8 @@ class Writer:
             self.find_melody()
         if self.synth is not None and self.drums is None:
             self.find_turns()
+            self.find_chants()
+            self.find_buzz()
         self.find_duels()
         if self.drums is not None:
             self.riff = self.drum_runs()
@@ -501,7 +510,7 @@ class Writer:
                     self.play_drums(k, b, x, y)
                 elif y > x:
                     for p, q, plays in self._parts(x, y):
-                        for u, v, duel in self._cut(p, q) if plays != self.play_turns else [(p, q, False)]:
+                        for u, v, duel in self._cut(p, q):
                             (self.play_duel if duel else plays)(b, u, v)
                 at = y
         solos = []
@@ -635,7 +644,8 @@ class Writer:
         """Such a stretch, cut where the riff and the melody take over from each other: (from, to, who plays it)."""
         out: list[list] = []
         spans = [(x, y, 0) for x, y in self.riff]
-        spans += [(x, y, 2 if (x, y) in self.turn_bars else 1) for x, y in self.leads]
+        spans += [(x, y, 2 if (x, y) in self.turn_bars else 3 if (x, y) in self.chant_bars else 1)
+                  for x, y in self.leads]  # fmt: skip
         for x, y, how in sorted(spans):
             x, y = max(x, a), min(y, end)
             if y - x > 0.1:
@@ -643,7 +653,7 @@ class Writer:
                     out[-1][1] = y
                 else:
                     out.append([x, y, how])
-        plays = (self.note_for_note, self.play_melody, self.play_turns)
+        plays = (self.note_for_note, self.play_melody, self.play_turns, self.play_chant)
         return [(x, y, plays[how]) for x, y, how in out]
 
     def note_for_note(self, b: dict, a: float, end: float):
@@ -702,8 +712,13 @@ class Writer:
             groups = groups[:-1] if under else groups
         way = STEP_WAYS.get(b["heads"], "pitch")
         way = "pitch" if way == "all" and len(groups) > 1 else way
-        for q in steplib.play(self.melody, a, end, groups or [self.wash], self.beat, way):
-            self.hit(q["who"], q["t"], q["hold"], q["rel"], c, end, "steps")
+        got = steplib.play(self.melody, a, end, groups or [self.wash], self.beat, way)
+        buzzes = self.buzz and self._can_buzz(b)
+        for k, q in enumerate(got):
+            if buzzes and q["what"] == "boom":
+                self.burst(q, (got[k + 1]["t"] if k + 1 < len(got) else end) - q["t"], c, end)
+            else:
+                self.hit(q["who"], q["t"], q["hold"], q["rel"], c, end, "steps")
         beat = self.beaten(a, end)
         if groups:
             washes = b["washes"]
@@ -713,6 +728,58 @@ class Writer:
         for t in self.kicks(a, end) if beat and under else ():
             self.hit(under, t, 0.25 * self.beat, 0.45 * self.beat, CLUB_COLOURS[b["colour"]], end)
         self.flashes({**b, "strobes": "snare" if b["strobes"] == "hook" else b["strobes"]}, a, end)
+
+    def find_buzz(self):
+        """Is the hook of this song's drops a loose stab that buzzes? Then every one of them is a burst; one here and
+        there in another riff doesn't."""
+        stabs = []
+        for b in self.r["blocks"]:
+            for x, y in self._riffs(b["t"], b["end"], only_melody=True) if self._can_buzz(b) else ():
+                for p, q, plays in self._parts(x, y):
+                    if plays == self.play_melody:
+                        got = steplib.play(self.melody, p, q, [[]], self.beat)
+                        stabs += [s for s in got if s["what"] == "boom"]
+        if len(stabs) >= BUZZ_STABS:
+            self.buzz = float(np.mean([self.synth.buzzes(q["t"], q["hold"]) for q in stabs])) >= BUZZING
+
+    def _can_buzz(self, b: dict) -> bool:
+        """In a drop, with the dial up and no flash limit that forbids it."""
+        return b["role"] == "drop" and self.synth is not None and not self.tame and self.gap <= BUZZ_FLASH_S
+
+    def burst(self, q: dict, room: float, colour, end: float):
+        """A stab that buzzes, seen as it sounds: all its lights strobe together from its first moment for as long as
+        it sounds, and it is dark until the next one. (On a set without strobes it is one hit.)"""
+        n = int(np.clip(round(q["hold"] / BUZZ_FLASH_S), *BUZZ_FLASHES))
+        n = max(min(n, int(0.7 * room / BUZZ_FLASH_S)), 1)
+        for_s = (n - 0.5) * BUZZ_FLASH_S
+        self.hit(q["who"], q["t"], for_s, 0.0, colour, end, "steps")
+        self.strobes.append({"ids": list(q["who"]), "t": round(q["t"], 4), "end": round(min(q["t"] + for_s, end), 4),
+                             "hz": [[round(q["t"], 4), BUZZ_HZ]], "div": 4, "own": True,
+                             "c": [round(float(x), 3) for x in colour]})  # fmt: skip
+
+    def find_chants(self):
+        """The bars where a voice in a rhythm is what you would clap along to, and nothing else leads yet."""
+        for b in self.r["blocks"]:
+            goes_on = b["role"] == "build" and (b["heads"] == "hook" or self.chant_bars
+                                                and abs(self.chant_bars[-1][1] - b["t"]) < 0.05)  # fmt: skip
+            if b["heads"] in ("dark", "ladder") or not (b["role"] in CHANT_ROLES or goes_on):
+                continue
+            for x, y in self.bars(b["t"], b["end"]):
+                here = any(p - 0.05 <= x and y <= q + 0.05 for p, q in self.synth.chants)
+                if here and not any(p < y - 0.1 and q > x + 0.1 for p, q in [*self.riff, *self.leads]):
+                    self.chant_bars.append((x, y))
+        self.leads = sorted([*self.leads, *self.chant_bars])
+        self.r["chants"] = [[round(x, 3), round(y, 3)] for x, y in self.chant_bars]
+
+    def play_chant(self, b: dict, a: float, end: float):
+        """Each syllable on one side of the heads, the next on the other, dark between; the other lights the kick."""
+        heads, washes = (CLUB_COLOURS[b[c]] for c in ("accent", "colour"))
+        _, halves, under = self.sides()
+        for k, q in enumerate(steplib.play(self.synth.chant, a, end, [[]], self.beat)):
+            self.hit(halves[k % 2], q["t"], q["hold"], q["rel"], heads, end, "steps")
+        if self.groups and under:
+            for t in self.kicks(a, end) if self.beaten(a, end) else ():
+                self.hit(under, t, 0.22 * self.beat, 0.35 * self.beat, washes, end)
 
     def drum_runs(self) -> list[tuple[float, float]]:
         """The stretches where the drums play, from bar line to bar line."""
@@ -787,7 +854,7 @@ class Writer:
         if len(self.row) < 4 or self.drums is not None or self.feel < TAME_QUIET:
             return
         run: list[tuple[float, float]] = []
-        spans = [*self.riff, *(q for q in self.leads if q not in self.turn_bars)]
+        spans = [*self.riff, *(q for q in self.leads if q not in self.turn_bars and q not in self.chant_bars)]
         for x, y in [*self.bars(0.0, self.duration), (self.duration, self.duration)]:
             mine = any(a - 0.05 <= x and y <= end + 0.05 for a, end in spans) and self._role(x) == "drop"
             three = any(a < y - 0.1 and end > x + 0.1 for a, end, _ in self.triplets)

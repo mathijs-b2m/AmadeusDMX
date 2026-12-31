@@ -78,7 +78,7 @@ STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
 QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
-PROGRAM_VERSION = 31  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 34  # bump when the written shows change: shows saved by an older version are written again
 ROW_M = 0.8  # heads of one model this close in depth and height hang in one row
 # A rattle played by that row against itself: its odd and even heads' fan (degrees at the ends of the row; below 0 they
 # cross), their height, and a slow steady drift over so many beats. They come and go in DUEL_IN_S, and stay for a gap
@@ -653,7 +653,7 @@ class TimecodeMixin(LightshowMixin):
                 break
             if t >= q["end"]:
                 continue
-            gate, hz = self._tc_blur(t, q["hz"]) if "hz" in q else self.grid_flash(t, q["div"])
+            gate, hz = self._tc_blur(t, q["hz"], q.get("own")) if "hz" in q else self.grid_flash(t, q["div"])
             if hz <= 0:  # (strobe-free: the cues play on)
                 continue
             for eid in q["ids"]:
@@ -676,11 +676,12 @@ class TimecodeMixin(LightshowMixin):
             for s in out.values():
                 s.dimmer = s.white = s.strobe_hz = 0.0
 
-    def _tc_blur(self, t: float, speeds: list) -> tuple[float, float]:
-        """A strobe that gets faster (timecode/struck.py) at t: (gate, strobe_hz), as `grid_flash` gives them."""
+    def _tc_blur(self, t: float, speeds: list, own=False) -> tuple[float, float]:
+        """A strobe that gets faster (timecode/struck.py) at t: (gate, strobe_hz), as `grid_flash` gives them.
+        `own`: a burst that starts with its own hit, so no flash is ahead of it by half a frame."""
         if self.strobe_cap <= 0:
             return 1.0, 0.0
-        half = 0.5 / float(self.rig["artnet"].get("fps", 40))
+        half = 0.0 if own else 0.5 / float(self.rig["artnet"].get("fps", 40))
         since, _ = struck.flashes(speeds, t + half, min(self.strobe_cap, strobe.DIMMER_MAX_HZ))
         top = struck.MAX_HZ if self.strobe_fast else self.strobe_cap
         return (1.0 if since < FLASH_ON_S else 0.0), struck.flashes(speeds, t, top)[1]

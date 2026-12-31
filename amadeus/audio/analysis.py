@@ -22,6 +22,7 @@ from amadeus.audio.beats import (
     comb_score,
     constant_grid,
     downbeats,
+    grid_on_hits,
     kick_double,
     local_tempo,
     merge_kicks,
@@ -29,6 +30,7 @@ from amadeus.audio.beats import (
     refine_beats,
     set_bpm,
     strongest_tempo,
+    tempo_of_hits,
     track_beats,
     whole_bars,
 )
@@ -46,6 +48,7 @@ from amadeus.audio.phrases import build_phrases
 from amadeus.audio.rolls import fine_envelopes, snare_rolls
 
 ANALYSIS_VERSION = 54
+GRID = 2  # how the beat grid is measured: an older one that slides along the music is measured again
 HARD_AGREE = 0.5  # a hard track takes the one-tempo grid when this share of the tracker's beats is on it
 
 
@@ -188,6 +191,10 @@ def analyze(
     npz_path, json_path = cache_paths(path, cache_dir, tempo)
     if npz_path.exists() and json_path.exists():
         a = _load(npz_path, json_path)
+        if _off_tempo(a, json_path):  # (saved before `constant_grid` was right about it: once more)
+            print(f"  {path.name}: the beat grid slides along the music, analysing again", flush=True)
+            npz_path.unlink(missing_ok=True)
+            return analyze(path, cache_dir, verbose, tempo)
         if not tempo and halftime.heard(a):  # the separated drums play half time: the grid at half the tempo
             return analyze(path, cache_dir, verbose, tempo="half")
         return _finish(a, path)
@@ -241,6 +248,9 @@ def analyze(
         beat_times, low_rise, fps, agree=HARD_AGREE if hard else 0.7, sub=feats["sub"] if hard else None
     )
     if grid is not None:  # a track at one tempo: one grid, on the kick
+        grid = grid_on_hits(
+            grid, beat_times, low_rise, fps, _hits(onsets), feats["flux_kick"], (feats["flux_snare"], feats["flux_all"])
+        )
         beat_times = grid
         beat_frames = np.round(beat_times * fps).astype(int)
     log(f"  beat grid: {'one tempo' if grid is not None else 'following the tempo'}")
@@ -471,8 +481,22 @@ def _save(a: Analysis, npz_path: Path, json_path: Path):
             else {}
         ),
     )
-    meta = dict(path=a.path, duration=a.duration, sr=a.sr, fps=a.fps, bpm=a.bpm, phrases=[asdict(p) for p in a.phrases])
+    phrases = [asdict(p) for p in a.phrases]
+    meta = dict(path=a.path, duration=a.duration, sr=a.sr, fps=a.fps, bpm=a.bpm, phrases=phrases, grid=GRID)
     system.write_text(json_path, json.dumps(meta, indent=1))
+
+
+def _off_tempo(a: Analysis, json_path: Path) -> bool:
+    """Does an analysis from before GRID have a straight grid that slides along the music?"""
+    if len(a.beats) < 128 or np.ptp(np.diff(a.beats)) > 0.004:
+        return False
+    if json.loads(json_path.read_text(encoding="utf-8")).get("grid", 0) >= GRID:
+        return False
+    return tempo_of_hits(_hits(a.onsets), float(np.mean(np.diff(a.beats)))) is not None
+
+
+def _hits(onsets: dict) -> np.ndarray:
+    return np.concatenate([np.asarray(onsets[k][0], float) for k in ("snare", "hat", "accent")])
 
 
 def _load(npz_path: Path, json_path: Path) -> Analysis:

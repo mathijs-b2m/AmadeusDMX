@@ -45,6 +45,14 @@ def test_a_bar_that_varies_belongs_to_it_and_a_quiet_leak_does_not():
     assert np.allclose(melody.read(notes(riff), loud, LINES)[1], [(8 * BAR, 12 * BAR)])
 
 
+def test_the_last_bar_of_a_line_belongs_to_it_when_its_own_notes_go_on():
+    """MORTEN's "London", 0:52: the stabs go on, one or two of them missing."""
+    ending = lambda b: (12, 18, 24) if b == 12 else riff(b)  # noqa: E731
+    assert np.allclose(melody.read(notes(ending), level(ending), LINES)[1], [(4 * BAR, 13 * BAR)])
+    another = lambda b: (6, 14, 22) if b == 12 else riff(b)  # noqa: E731
+    assert np.allclose(melody.read(notes(another), level(another), LINES)[1], [(4 * BAR, 12 * BAR)])
+
+
 def test_a_note_the_kick_hides_comes_from_the_whole_recording():
     hidden = lambda b: tuple(p for p in riff(b) if p or b < 8)  # noqa: E731
     got, _ = melody.read(notes(hidden), level(hidden), LINES, notes(riff))
@@ -262,3 +270,58 @@ def test_a_rattle_is_played_by_the_row_against_itself():
     assert np.allclose(on(out["cues"], "abc", y, y + BAR), on(plain["cues"], "abc", y, y + BAR))
     assert few["cues"] == plain["cues"]
     assert not any(k["lane"] == "steps" and set(k["ids"]) == {"a", "c"} for k in calm["cues"])
+
+
+def test_a_voice_in_a_rhythm_leads_where_it_is_over_the_synths():
+    """MORTEN's "London", 0:18: the same syllables again and again."""
+    quiet, loud = np.full(N, -40.0), np.full(N, -20.0)
+    _, got = melody.chants(notes(riff), level(riff), quiet, LINES)
+    assert np.allclose(got, LINES[4:12])
+    assert not melody.chants(notes(riff), level(riff), loud, LINES)[1]  # as loud as the synths: not on top
+    short = lambda b: RIFF if 4 <= b < 7 else ()  # noqa: E731
+    assert not melody.chants(notes(short), level(short), quiet, LINES)[1]
+
+
+def test_a_buzzing_sound_is_told_from_a_smooth_one():
+    sr = 22050
+    t = np.arange(sr) / sr
+    tone = 0.3 * np.sin(2 * np.pi * 900 * t)
+    none = steps.Steps(*(np.zeros(0) for _ in range(4)))
+    assert melody.Synth(tone * (1 + 0.6 * np.sin(2 * np.pi * 80 * t)), sr, none).buzzes(0.2, 0.1)
+    assert not melody.Synth(tone, sr, none).buzzes(0.2, 0.1)
+    assert not melody.Synth(tone, sr, none).buzzes(5.0, 0.1)  # past the end
+
+
+def voiced(role, buzzing=True, gap=0.0, chants=(), stabs=(6, 12, 18, 30)):
+    """Sixteen bars of loose stabs, or of a voice, on heads a–d in one row and a wash w."""
+    r = {"story": "", "held_back": "", "hook": {"heard": "", "plays": "lead"}, "shots": [], "blocks": [
+        {"role": role, "heard": "", "colour": "blue", "accent": "cyan", "heads": "answer", "washes": "kicks",
+         "strobes": "off", "move": "still", "t": 0.0, "end": N * BAR}]}  # fmt: skip
+    silent = SimpleNamespace(spans=[], within=lambda a, b: [])
+    synth = SimpleNamespace(buzzes=lambda t, dur: buzzing, more=[], chant=notes(lambda b: (0, 6, 14, 22)),
+                            chants=list(chants), turns=lambda bars: silent)  # fmt: skip
+    roles = SimpleNamespace(groups=[["a"], ["b"], ["c"], ["d"]], featured=[], wash=[0])
+    beats = np.arange(0, 4 * N + 1) * BEAT
+    w = hard.Writer(r, roles, [{"units": [["w"]]}], [], {"kick": SimpleNamespace(t=beats)}, beats, beats[::4], N * BAR,
+                    gap, melody=notes(lambda b: stabs), leads=[] if chants else [(0.0, N * BAR)], synth=synth,
+                    row=["a", "b", "c", "d"])  # fmt: skip
+    return w.write()
+
+
+def test_a_stab_that_buzzes_is_a_strobe_burst_of_all_its_heads():
+    show, x = voiced("drop"), 5 * BAR + 12 / 32 * BAR
+    [q] = [q for q in show["strobes"] if x - 0.02 <= q["t"] < x + 0.3]
+    assert sorted(q["ids"]) == ["a", "b", "c", "d"] and abs(q["t"] - x) < 0.002
+    assert q["hz"] == [[q["t"], hard.BUZZ_HZ]] and 0.14 < q["end"] - q["t"] < 0.36
+    assert on(show["cues"], "abcd", x, x + 0.3) == [round(q["t"], 3)]  # one hit under it, for a set without strobes
+    for smooth in (voiced("drop", buzzing=False), voiced("drop", gap=0.25)):  # no buzz, or a flash limit
+        assert not any("hz" in q for q in smooth["strobes"])
+        assert len(on(smooth["cues"], "abcd", x, x + 0.3)) == 1
+
+
+def test_each_syllable_of_a_chant_takes_the_other_side():
+    cues, x = voiced("intro", chants=LINES[4:8])["cues"], 5 * BAR
+    first, second = on(cues, "a", x, x + BAR), sorted({*on(cues, "abcd", x, x + BAR)} - {*on(cues, "a", x, x + BAR)})
+    assert len(first) == len(second) == 2
+    assert np.allclose(sorted([*first, *second]), x + np.array([0, 6, 14, 22]) / 32 * BAR, atol=0.002)
+    assert len(on(cues, "w", x, x + BAR)) == 4  # the kick

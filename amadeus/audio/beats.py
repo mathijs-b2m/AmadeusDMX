@@ -241,6 +241,75 @@ def constant_grid(
     return grid[(grid >= 0.0) & (grid <= (len(low_rise) - 1) / fps)]
 
 
+HITS_NEAR = 0.015  # how far from the grid's tempo the hits may point to another
+HITS_AGREE, HITS_SLIDE = 0.5, 0.8  # they agree on it this much (1: all on it), and at most this share of that on ours
+HITS_SEEN_S = 0.1  # …and a grid that slides less than this from the first hit to the last is left alone: nobody sees it
+HITS_LOW_END = 0.95  # …and the low end rises there about as clearly: well below it the separated kicks disagree
+
+
+def tempo_of_hits(hits: np.ndarray, period: float) -> float | None:
+    """The beat's length the hits (snares, hats, accents: heard without the grid) stand still against, close to
+    `period`; None when they do on `period` itself, or on none.
+
+    A straight grid a tenth of a percent off is a third of a second off after five minutes, and the low end alone
+    can miss by that: a bass line off the beat, a breakdown the tracker drifts in, beats that sit half a beat off
+    (MORTEN's "London", 130 BPM, had 128.8; KI_KI's "Don't You Want Me", 145: 144.69). Over a whole track the hits
+    are far sharper: of 719 cached tracks they put the club tracks among those that slid on 145.00, 142.00, 126.00."""
+    t = np.asarray(hits, float)
+    if len(t) < 100:
+        return None
+
+    def still(beat: np.ndarray) -> np.ndarray:  # (four to the beat: hits on the sixteenths count the same)
+        return np.abs(np.exp(-2j * np.pi * 4 * np.outer(beat, t)).mean(1))
+
+    own = 1.0 / period
+    tried = own * np.linspace(1 - HITS_NEAR, 1 + HITS_NEAR, 601)
+    agree = still(tried)
+    k = int(np.argmax(agree))
+    if agree[k] < HITS_AGREE or k in (0, len(tried) - 1) or still(np.array([own]))[0] > HITS_SLIDE * agree[k]:
+        return None
+    fine = np.linspace(tried[k - 1], tried[k + 1], 41)
+    new = 1.0 / float(fine[int(np.argmax(still(fine)))])
+    return new if abs(new / period - 1) * float(np.ptp(t)) >= HITS_SEEN_S else None
+
+
+def _on_lines(env: np.ndarray, fps: float, period: float, phase: float) -> float:
+    """How much `env` rises on a grid's lines, a frame early or late too."""
+    at = np.round(np.arange(phase, (len(env) - 2) / fps, period) * fps).astype(int)
+    at = at[at > 0]
+    return float(np.maximum(np.maximum(env[at - 1], env[at]), env[at + 1]).mean()) + 1e-6
+
+
+def grid_on_hits(
+    grid: np.ndarray, beat_times: np.ndarray, low_rise: np.ndarray, fps: float, hits: np.ndarray,
+    kick: np.ndarray, others: tuple[np.ndarray, ...] = (),
+):  # fmt: skip
+    """A straight grid at the tempo of the hits when its own slides along them, else as it is. Its phase is where the
+    `kick` (the attack of the low end) strikes most, finer by the tracker's beats. Which of the two halves is the beat,
+    kick, low end, snare and the whole sound (`others`) say together: right for all 24 such tracks with a clear
+    separated kick, where the low end alone (a bass between the kicks) misses four and the kick alone one."""
+    period = float(np.mean(np.diff(grid)))
+    new = tempo_of_hits(hits, period)
+    if new is None:
+        return grid
+    env = normalize(low_rise)
+    ours, theirs = (comb(env, fps, p, spread=0.0, steps=1)[2] for p in (period, new))
+    if theirs < HITS_LOW_END * ours:
+        return grid
+    phase = comb(normalize(kick), fps, new, spread=0.0, steps=1)[1]
+    sounds = [normalize(kick), env, *map(normalize, others)]
+    if sum(np.log(_on_lines(e, fps, new, phase) / _on_lines(e, fps, new, phase + new / 2)) for e in sounds) < 0:
+        phase += new / 2
+    off = (beat_times - phase) / new
+    off = (off - np.round(2 * off) / 2) * new  # (from the nearest line, or the half beat)
+    if np.sum(near := np.abs(off) < 0.15 * new) >= 16:
+        phase += float(np.median(off[near]))
+    first = np.ceil((max(grid[0] - new / 2, 0.0) - phase) / new)
+    end = min((len(low_rise) - 1) / fps, grid[-1] + new / 2)
+    out = phase + new * np.arange(first, np.floor((end - phase) / new) + 1)
+    return out[(out >= 0.0) & (out <= end)]
+
+
 def _fit_on_gaps(sub: np.ndarray, fps: float, period: float, phase: float):
     """A hard track's straight grid (period, phase) through the gaps its kicks leave in the sub: the lowest frame
     near each line where a loud sub dips PUMP_DB under its beat, each finer than a frame (phase: on the gaps).

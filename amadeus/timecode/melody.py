@@ -31,6 +31,12 @@ UNDER_DB = 12.0  # it is heard: at most this far under the song's loud melodic b
 RUN_BARS = 2  # it leads for at least this many bars; one bar that varies between them belongs to it
 
 
+CHANT_OVER_DB, CHANT_WITH_DB = 6.0, 0.0  # a voice in a rhythm leads where it is this much over the synths, and in the
+CHANT_BARS = 4  # bars next to those while it is not under them, for this many bars at least
+
+PULSE_HZ = (20.0, 110.0)  # a buzzing synth swells this many times a second: faster than any light can be sent
+PULSE_SAME, PULSE_DEEP = 0.6, 0.12  # …each swell like the last (correlation), this deep (of its loudness)
+
 TRIPLETS = steplib.TRIPLETS
 LOUD_DB = 5.0  # a riff's own notes: this close to its loud ones…
 SOFT_DB = 11.0  # …and this close: the quicker notes between them. Softer still is the kick leaking in
@@ -46,6 +52,31 @@ class Synth:
     sr: int
     steps: steplib.Steps
     more: list = field(default_factory=list)  # the bars that lead in a drop besides `read`'s
+    chant: steplib.Steps | None = None  # a voice in a rhythm, and the bars where that is what leads
+    chants: list = field(default_factory=list)
+
+    def buzzes(self, t: float, dur: float) -> bool:
+        """Does the sound that starts at `t` stutter within itself: a loudness that swells again and again, too fast to
+        play as notes (MORTEN's "London": 80 times a second)?"""
+        from scipy.signal import butter, sosfiltfilt
+
+        a = int((t + 0.01) * self.sr)
+        part = self.y[max(a, 0) : a + int(min(max(dur, 0.08), 0.25) * self.sr)]
+        if len(part) < 0.06 * self.sr:
+            return False
+        nyquist = 0.45 * self.sr
+        part = sosfiltfilt(butter(4, [250, min(6000, nyquist)], "band", fs=self.sr, output="sos"), part)
+        step = max(int(self.sr / 1000), 1)
+        loud = sosfiltfilt(butter(3, 200, "low", fs=self.sr, output="sos"), np.abs(part))[::step][8:-8]
+        x, fps = np.arange(len(loud)), self.sr / step
+        swell = loud - np.polyval(np.polyfit(x, loud, 2), x)
+        if swell.std() < PULSE_DEEP * loud.mean():
+            return False
+        same = 0.0
+        for lag in range(int(fps / PULSE_HZ[1]), min(int(fps / PULSE_HZ[0]), len(swell) * 2 // 3)):
+            p, q = swell[lag:], swell[:-lag]
+            same = max(same, float((p * q).sum() / np.sqrt((p**2).sum() * (q**2).sum() + 1e-12)))
+        return same >= PULSE_SAME
 
     def level(self, t: float) -> float:
         a = max(int((t + 0.005) * self.sr), 0)
@@ -161,6 +192,10 @@ def read(s: steplib.Steps, level: np.ndarray, bars: list[tuple[float, float]], m
     for k in range(1, len(bars) - 1):
         if lead[k - 1] and lead[k + 1] and loud[k] and n[k] >= 2:
             lead[k] = True
+    # a riff's line ends in a bar where its own notes go on, one or two of them missing (MORTEN's "London", 0:52)
+    ends = [k for k in range(1, len(bars)) if lead[k - 1] and not lead[k] and loud[k] and n[k] == NOTES[0] - 1
+            and any(not (rows[k] & ~m).any() for m in known)]  # fmt: skip
+    lead[ends] = True
     out: list[tuple[float, float]] = []
     count: list[int] = []
     for k in np.flatnonzero(lead):
@@ -191,6 +226,24 @@ def read(s: steplib.Steps, level: np.ndarray, bars: list[tuple[float, float]], m
     return replace(got.only(got.vel >= VEL), moving=tuple(out)), out
 
 
+def chants(voice: steplib.Steps, level: np.ndarray, under: np.ndarray, bars: list[tuple[float, float]]):
+    """(a voice's syllables, the bars where it is the rhythm of the song): the same ones in the same places again, over
+    whatever synths there are. `level`, `under`: how loud the voice and the synths are per bar (dB)."""
+    notes, spans = read(voice, level, bars)
+    has = [any(a - 0.05 <= x and y <= b + 0.05 for a, b in spans) for x, y in bars]
+    over = np.asarray(level) - np.asarray(under)
+    out: list[tuple[float, float]] = []
+    k = 0
+    while k < len(bars):
+        n = k
+        while n < len(bars) and has[n] and over[n] >= CHANT_WITH_DB:
+            n += 1
+        if n - k >= CHANT_BARS and np.sum(over[k:n] >= CHANT_OVER_DB) >= CHANT_BARS:
+            out += bars[k:n]
+        k = max(n, k + 1)
+    return notes, out
+
+
 def load(path: str | Path | None, beats, bars: list[tuple[float, float]], mix: steplib.Steps | None = None):
     """A song's melody, when its parts were separated: (the notes, where they lead, the part itself)."""
     from scipy.signal import resample_poly
@@ -205,14 +258,28 @@ def load(path: str | Path | None, beats, bars: list[tuple[float, float]], mix: s
         return None, [], None
     y = np.asarray(y, np.float32)
     sr = stems.STEM_SR
-    level = np.array([20 * np.log10(np.sqrt(np.mean(y[int(a * sr) : max(int(b * sr), int(a * sr) + 1)] ** 2)) + 1e-6)
-                      if int(a * sr) < len(y) else -120.0 for a, b in bars])  # fmt: skip
+
+    def loudness(y):
+        return np.array([20 * np.log10(np.sqrt(np.mean(y[int(a * sr) : max(int(b * sr), int(a * sr) + 1)] ** 2)) + 1e-6)
+                         if int(a * sr) < len(y) else -120.0 for a, b in bars])  # fmt: skip
+
+    def heard_in(y):
+        fine = resample_poly(y, steplib.SR // g, sr // g).astype(np.float32)
+        return steplib.measure(fine, 0.0, np.asarray(beats, float))
+
     g = int(np.gcd(sr, steplib.SR))
-    fine = resample_poly(y, steplib.SR // g, sr // g).astype(np.float32)
-    own = steplib.measure(fine, 0.0, np.asarray(beats, float))
+    level, own = loudness(y), heard_in(y)
     heard = own if own.heard is None else replace(own, t=own.heard)
     rows = [places(own, a, b) for a, b in bars]
     n = np.array([r.sum() for r in rows])
     ok = (level >= np.percentile(level, 90) - UNDER_DB) & (n >= NOTES[0]) & (n <= NOTES[1])
     more = [bars[k] for k in returns(rows, ok)]
-    return *read(own, level, bars, mix), Synth(y, sr, heard, more)
+    try:
+        voice = stems.cached_part(path, "vocals")
+    except (OSError, ValueError):
+        voice = None
+    chant, where = None, []
+    if voice is not None and len(voice):
+        voice = np.asarray(voice, np.float32)
+        chant, where = chants(heard_in(voice), loudness(voice), level, bars)
+    return *read(own, level, bars, mix), Synth(y, sr, heard, more, chant, where)
