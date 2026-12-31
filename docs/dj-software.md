@@ -263,8 +263,13 @@ packages needed. [Install guide](dj-setup/denon-players.md).
   a groove on their tempo plays.
 - **Network drops:** without beat info from any player nothing is reported, so live mode plays on for its grace
   period (`SILENT_GRACE_S`).
-- **Still to check:** hot cues, moving the pitch fader, whether `ExternalMixerVolume` counts the crossfader, other
-  models, several players at once, a whole night.
+- **Second recording** (the same Prime 4, 194 s): every hot cue is followed at the next reading, a 4-beat loop repeats
+  at exactly 4.00 beats. Pitch fader from 144 to 170 BPM: the position stays within 3 ms of the integrated tempo;
+  `bpm0` is up to 2.4 % off while the fader moves. All decks paused for 14.5 s: readings keep coming (longest gap
+  49 ms). `ExternalMixerVolume` follows the crossfader.
+- **Cable pulled** for about 3 s and 15 s: no readings for 9.5 s and 26.9 s, then the deck is back within 1 ms of the
+  right position. Reconnecting takes longer than the grace period: even the short one goes dark for a few seconds.
+- **Still to check:** other models, several players at once, a whole night.
 
 ## Not started
 

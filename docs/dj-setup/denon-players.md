@@ -1,8 +1,9 @@
 # Denon DJ players (Engine DJ OS)
 
-⚠️ **Experimental.** Tested on a Prime 4 (Engine DJ OS 5.4.0) with Amadeus DMX on Windows: all
-four decks, their position, play and stop, the channel faders and copying tracks. Not tested yet: other models, hot
-cues, moving the pitch fader, the crossfader, a whole night. Try it before a gig, not for the first time at one.
+⚠️ **Experimental.** Tested on a Prime 4 (Engine DJ OS 5.4.0) with Amadeus DMX on Windows: all four decks, their
+position, play and stop, hot cues, loops, the pitch fader, the channel faders, the crossfader, copying tracks and
+pulling the network cable. Not tested yet: other models, several players at once, a whole night. Try it before a gig,
+not for the first time at one.
 
 **For:** players and all-in-ones that run Engine DJ OS and have a network connection: SC5000, SC6000, Prime 4, Prime 2,
 Prime Go, SC Live. It follows the player itself, not the Engine DJ program on a computer.
@@ -23,7 +24,8 @@ Prime Go, SC Live. It follows the player itself, not the Engine DJ program on a 
   copied from the player's USB stick, once. Load a track a minute before you mix it in; until its own show is ready a
   groove on its tempo plays.
 - Streamed tracks (TIDAL, Beatport, …) have no file, so they get no show of their own: a groove on their tempo plays.
-- When the network drops for a moment, the lights play on for a few seconds and pick the decks up again.
-- **Crossfader:** whether the player counts it in a deck's volume isn't known. If you use it, check that the lights
-  leave a deck you fade out with it.
+- **Secure the network cable.** When the network drops, the lights play on for about 5 seconds, then go dark until the
+  player is connected again. That took 6 to 12 seconds after the cable was back in. The show then goes on by itself,
+  at the right place in the track.
+- **Crossfader:** the lights follow it, like the channel faders.
 - Lights a little early or late? `--opt latency=20` (milliseconds; negative is possible).
