@@ -13,6 +13,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ## Unreleased
 
+- **Timecode shows** no longer send quick notes to fixtures with a **lamp** (a MAC 700, a 7R beam): their mechanical dimmer can't follow. They play fewer hits and each of them in full, the LED fixtures play every note.
 - **Drops** no longer all land the same way. Next to the breath of darkness and the stage blinders there are six new ones: one pair of lights alone in the dark, the light closing in to the middle, a gentle sweep of the whole rig just before the hit, a swell to white, a hit that shoots from the middle out to the sides, and one full white flash that goes on as a strobe. The drops of a song differ from each other, and a song lands the same way every time you play it. In normal shows and in timecode shows for music with a beat.
 - **Timecode shows** no longer go dark in the middle of a drop: the whole rig keeps glowing under the pattern, and blackouts play only where the music itself drops out. A drop always starts with every light, on the beat where the bass really comes in. Saved timecode shows are written again once.
 - **Timecode shows** let you see **every kick of a drop**, also in a first drop without strobes and in hardstyle, where the distorted kick used to be missed. A song that opens without a beat, with a choir or strings for example, now **opens calm**: slow fades and slowly drifting heads until the music picks up.
@@ -27,6 +28,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 
 ### Español
 
+- Los **shows timecode** ya no envían notas rápidas a los equipos con **lámpara** (un MAC 700, un beam 7R): su dimmer mecánico no puede seguirlas. Tocan menos golpes y cada uno completo; los equipos LED tocan todas las notas.
 - Los **drops** ya no caen todos igual. Además del instante de oscuridad y los blinders hay seis nuevos: un solo par de luces en la oscuridad, la luz que se cierra hacia el centro, un barrido suave de todo el rig justo antes del golpe, una subida a blanco, un golpe que sale disparado del centro hacia los lados y un destello blanco de todo el rig que sigue como strobe. Los drops de una canción son distintos entre sí, y una canción cae igual cada vez que la pones. En los shows normales y en los shows timecode para música con beat.
 - Los **shows timecode** ya no se apagan en medio de un drop: todo el rig sigue brillando debajo del patrón, y los apagones solo se dan donde la música misma se corta. Un drop siempre empieza con todas las luces, en el beat donde de verdad entra el bajo. Los shows timecode guardados se escriben de nuevo una vez.
 - Los **shows timecode** te dejan ver **cada kick de un drop**, también en un primer drop sin strobes y en el hardstyle, donde el kick distorsionado se perdía. Una canción que empieza sin beat, por ejemplo con un coro o cuerdas, ahora **empieza tranquila**: fades lentos y cabezas que se mueven despacio hasta que la música toma fuerza.

@@ -66,7 +66,7 @@ from amadeus.engine.wheels import mixing_fixtures, wheel_fixtures
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
-from amadeus.timecode import choreo, hard, pads, projection, reading, rigwave, scored, struck, tape
+from amadeus.timecode import choreo, hard, lamplight, pads, projection, reading, rigwave, scored, struck, tape
 from amadeus.timecode import score as scorelib
 from amadeus.timecode import steps as steplib
 from amadeus.timecode import wobble as wobbling
@@ -425,8 +425,10 @@ class TimecodeMixin(LightshowMixin):
                     (c["t"], c["lv"], c["hold"], c["rel"], tuple(c["c"]), c["lane"] == "impact")
                 )
         self.cine_events = {}
+        lamps = self._tc_lamps()
         for eid, ev in events.items():
             ev.sort(key=lambda e: e[0])
+            ev = lamplight.played(ev) if eid in lamps else ev
             self.cine_events[eid] = (np.array([e[0] for e in ev]), ev)
         self.cine_played = sorted((c["t"], c["lv"]) for c in saved["cues"])
         moves = saved["moves"]
@@ -469,6 +471,16 @@ class TimecodeMixin(LightshowMixin):
                 if eid in head_j and len(k):
                     self.tc_look_of[eid] = (head_j[eid], k[:, 0], k[:, 1].astype(int))
         self._tc_projection(saved, head_j)
+
+    def _tc_lamps(self) -> set[str]:
+        """The lights whose light is a lamp's: a mechanical dimmer or a filament, too slow for quick notes."""
+        kinds = {}
+        for f in self.rig["fixtures"]:
+            try:
+                kinds[f["id"]] = bool(fxlib.lamp(fxlib.get(f["fixture"])))
+            except (KeyError, ValueError, FileNotFoundError):
+                kinds[f.get("id")] = False
+        return {e["id"] for e in self.rig["elements"] if kinds.get(e["fixture"])}
 
     def _tc_projection(self, saved: dict, head_j: dict[str, int]) -> None:
         """The featured heads' gobos, prisms and textures over the song (timecode/projection.py), each look set where
