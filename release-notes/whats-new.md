@@ -24,6 +24,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Mac:** selecting one light after another in the rig editor no longer changes their **groups**. Before, a light could lose its group, or get the group of the light you selected next. If lights that belong together don't play together, check their *Group* once. A group name you type is now also saved when you press *Save* right after it.
 - The rig editor's *Group* field now names the **automatic group** a light plays in, for example *Automatic (back)*: the same name as in *Brightness per Group*.
 - The rig editor's *Beams towards a camera* setting is gone, and beams follow the show again on rigs that used it. **Show Cam** stays as it is.
+- A **club track with a singer** is no longer lit as Pop because of its artist or title. When the kick runs through and it clearly sounds like house, techno or another club genre, it gets that genre's show.
 
 ### Español
 
@@ -38,6 +39,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - **Mac:** seleccionar una luz tras otra en el editor de rigs ya no cambia sus **grupos**. Antes, una luz podía perder su grupo o recibir el de la luz que seleccionabas después. Si unas luces que van juntas no actúan juntas, revisa su *Grupo* una vez. El nombre de grupo que escribes ahora también se guarda si presionas *Guardar* justo después.
 - El campo *Grupo* del editor de rigs ahora dice en qué **grupo automático** actúa una luz, por ejemplo *Automático (back)*: el mismo nombre que en *Brillo por grupo*.
 - El ajuste *Beams hacia una cámara* del editor de rigs ya no existe, y los beams vuelven a seguir el show en los rigs que lo usaban. **Show Cam** sigue igual.
+- Un **track de club con voz** ya no se ilumina como pop por su artista o su título. Cuando el bombo no para y suena claramente a house, techno u otro género de club, recibe el show de ese género.
 
 ## 1.13.0
 
