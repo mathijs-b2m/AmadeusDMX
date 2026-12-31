@@ -66,7 +66,7 @@ from amadeus.engine.wheels import mixing_fixtures, wheel_fixtures
 from amadeus.library import fixtures as fxlib
 from amadeus.library import gobos, strobe
 from amadeus.rig import geometry
-from amadeus.timecode import choreo, hard, lamplight, pads, projection, reading, rigwave, scored, struck, tape
+from amadeus.timecode import choreo, hard, lamplight, pads, projection, reading, rigwave, risers, scored, struck, tape
 from amadeus.timecode import groove as grooves
 from amadeus.timecode import melody as melodies
 from amadeus.timecode import score as scorelib
@@ -78,7 +78,7 @@ STEPS = 4  # what writing a show says it is doing, step by step (`progress`)
 progress = threading.local()  # .report(step, text): who wants to know (a live show's deck status), per thread
 RIFF_EARLY_BARS = 2
 QUIET_DB, QUIET_NEAR_S = 3.5, 8.0  # the music leaves a gap: this much softer than the seconds around it
-PROGRAM_VERSION = 30  # bump when the written shows change: shows saved by an older version are written again
+PROGRAM_VERSION = 31  # bump when the written shows change: shows saved by an older version are written again
 ROW_M = 0.8  # heads of one model this close in depth and height hang in one row
 # A rattle played by that row against itself: its odd and even heads' fan (degrees at the ends of the row; below 0 they
 # cross), their height, and a slow steady drift over so many beats. They come and go in DUEL_IN_S, and stay for a gap
@@ -86,6 +86,12 @@ ROW_M = 0.8  # heads of one model this close in depth and height hang in one row
 DUEL_FAN, DUEL_EL = (44.0, -32.0), (-9.0, -20.0)
 DUEL_DRIFT, DUEL_BEATS = (8.0, 3.0), 16
 DUEL_IN_S, DUEL_STAY_S = 1.0, 8.0
+# A riser (timecode/risers.py): some of the moving lights climb with it, lit all the way, from as low to as high as they
+# may point. RISER_EL: a hanging light, within the room's limits; RISER_LOW_EL: one on the floor, up past the ceiling's
+# limit (degrees). Their fan at the start and the top, the light at the start, how fast they come and go, and which
+# share of the rig's moving lights at least
+RISER_EL, RISER_LOW_EL, RISER_FAN, RISER_LV = (-45.0, 48.0), (6.0, 72.0), (4.0, 22.0), 0.3
+RISER_IN_S, RISER_OUT_S, RISER_SHARE = 0.8, 0.6, 0.25
 KICK = (0.08, 0.3)  # a kick's bump on the base: held, let go over
 KICK_BUMP = 0.3  # how far above the base it bumps
 SNARE_HOLD = (0.1, 0.25)
@@ -419,6 +425,7 @@ class TimecodeMixin(LightshowMixin):
             saved = self.tc_write_read(key) if self.tc_reading else self.tc_write(key)
             self._tc_wobble(saved)
             self._tc_strike(saved)
+            self._tc_risers(saved)
             saved["waves"] = self._tc_rig_waves(saved) if self.tc_calm or self.tc_dial >= hard.TAME_QUIET else []
             if "until" in (self.tc_reading or ()):
                 print(f"  ✓ timecode show: written as far as GPT-6.3 Astra is ({self.tc_reading['until']:.0f} s)")
@@ -445,6 +452,7 @@ class TimecodeMixin(LightshowMixin):
         self.cine_moves = np.array([m["t"] for m in moves])
         self.tc_pics = [int(m["pic"]) for m in moves]
         self.tc_glide = np.array([float(m.get("glide", 0.0)) for m in moves])
+        self.tc_rises = saved.get("risers", [])
         self.tc_wob = sorted(saved.get("wobble", []) + saved.get("snaps", []), key=lambda s: s["t"])
         held = wobbling.stretches(self.tc_wob)  # (wobbling heads are in a place of their own: no move to hide)
         self.tc_dark = np.array([m["t"] for m in moves if m.get("dark") and not any(a < m["t"] <= b for a, b in held)])
@@ -454,7 +462,8 @@ class TimecodeMixin(LightshowMixin):
         self.tc_lifts: dict[int, dict[int, float]] = {}
         self.tc_moves_key = hashlib.sha1(
             json.dumps([moves, saved.get("motion"), self.tc_wob and [wobbling.VERSION, self.tc_wob],
-                        self.tc_waves and [rigwave.VERSION, self.tc_waves]]).encode()
+                        self.tc_waves and [rigwave.VERSION, self.tc_waves],
+                        (saved.get("read") or {}).get("duels"), self.tc_rises]).encode()
         ).hexdigest()[:10]  # fmt: skip
         grid = self._grid()
         self.tc_base = []  # per wash family: its lights, and its level and colour on the grid
@@ -655,7 +664,10 @@ class TimecodeMixin(LightshowMixin):
                         s.white = STRIKE
         for q in self.tc_solos:
             if q["t"] <= t < q["end"]:
+                climbs = next((r["ids"] for r in self.tc_rises if r["t"] <= t < r["until"]), ())
                 for eid, s in out.items():
+                    if eid in climbs:
+                        continue
                     s.dimmer = STRIKE if eid in q["ids"] else 0.0
                     s.white, s.gate, s.strobe_hz = 0.0, 1.0, 0.0
                     if eid in q["ids"]:
@@ -882,6 +894,78 @@ class TimecodeMixin(LightshowMixin):
         if "strobes" in show:
             show["strobes"] = strobes
 
+    def _tc_climbers(self) -> list[str]:
+        """Some of the lights that can tilt, for the risers: every other one of a row (from the outside in, so the left
+        mirrors the right), the biggest rows first; two or three are all of them, when other lights play on."""
+        ups, rows = set(self.uplight_ids or ()), {}
+        units: dict[str, list[int]] = {}
+        for j, e in enumerate(self.heads):
+            if e["id"] not in ups:
+                units.setdefault(self._motor_owner(j), []).append(j)  # (the cells of a bar move as one)
+        for js in units.values():
+            y, z = (float(np.mean([self.head_pos[j][k] for j in js])) for k in (1, 2))
+            model = self.head_fx[js[0]][0]["fixture"]
+            near = next((k for k in rows if k[0] == model and abs(k[1] - y) < ROW_M and abs(k[2] - z) < ROW_M), None)
+            rows.setdefault(near or (model, y, z), []).append(js)
+        x = lambda js: float(np.mean([self.head_pos[j][0] for j in js]))  # noqa: E731
+        order = [sorted(r, key=x) for r in sorted(rows.values(), key=lambda r: (-len(r), sum(map(len, r))))]
+        out: list[int] = []
+        got = 0
+        for row in order:
+            if got and got >= RISER_SHARE * len(units):
+                break
+            n = len(row)
+            some = [js for k, js in enumerate(row) if min(k, n - 1 - k) % 2 == 0] if n > 3 else row
+            out += [j for js in some for j in js]
+            got += len(some)
+        ids = [self.heads[j]["id"] for j in out]
+        others = {i for f in self.cine_sections for u in f["units"] for i in u} - set(ids)
+        if not others:  # (nothing else would play)
+            ids = [i for js in order[0][::2] for i in (self.heads[j]["id"] for j in js)] if len(units) > 1 else []
+        return ids
+
+    def _tc_risers(self, show: dict) -> None:
+        """Where a riser climbs, some of the moving lights climb with it, lit and growing, in place of what else they
+        would play there (`_tc_pose` moves them). The others play on. (Changes `show`.)"""
+        show["risers"] = []
+        blocks = (show.get("read") or {}).get("blocks")
+        if show.get("calm") or not blocks:
+            return
+        # (the wobbles and the hits that are played one by one have the heads: a riser takes over after them)
+        taken = wobbling.stretches(show.get("wobble", []) + show.get("snaps", []))
+        taken += struck.spans(show["struck"]) if show.get("struck") else []
+        found = risers.place(risers.load(self.a.path), blocks, self.beats, taken, self._tc_quiet)
+        ids = self._tc_climbers() if found else []
+        if not ids:
+            return
+        mine = set(ids)
+        spans = [(r["t"], r["until"]) for r in found]
+        show["cues"] = _clear_of(show["cues"], mine, spans)
+        fades = []
+        for f in show["fades"]:
+            hit = [i for i in f["ids"] if i in mine]
+            if rest := [i for i in f["ids"] if i not in mine]:
+                fades.append({**f, "ids": rest})
+            if hit:
+                keys = f["keys"]
+                for a, b in spans:
+                    keys = _hush(keys, max(a, 0.06), b)
+                fades.append({**f, "ids": hit, "keys": keys})
+        for r in found:
+            a, end, until = r["t"], r["end"], r["until"]
+            c = [round(float(x), 3) for x in reading.CLUB_COLOURS[r["accent"]]]
+            out = until + 0.02 if until > end else end + RISER_OUT_S  # (a drop takes over at once)
+            fades.append({"ids": ids, "keys": [[a, 0.0, *c], [a + 0.3, RISER_LV, *c], [end, 1.0, *c],
+                                               [max(until, end + 0.01), 1.0, *c], [out + 0.01, 0.0, *c]]})  # fmt: skip
+        show["fades"] = fades
+        strobes = []
+        for q in show.get("strobes", []):
+            if any(q["t"] < b and q["end"] > a for a, b in spans):
+                q = {**q, "ids": [i for i in q["ids"] if i not in mine]}
+            strobes += [q] if q["ids"] else []
+        show["strobes"] = strobes
+        show["risers"] = [{**r, "ids": ids} for r in found]
+
     def _tc_spots(self) -> dict[str, tuple[float, float, float]]:
         """The lights a wave runs through, with where they hang: all but the lasers and the blinders."""
         ids = {i for f in self.cine_sections for u in f["units"] for i in u}
@@ -917,6 +1001,7 @@ class TimecodeMixin(LightshowMixin):
         taken += wobbling.stretches(show.get("wobble", []) + show.get("snaps", []))
         taken += struck.spans(show["struck"]) if show.get("struck") else []
         taken += [(c["t"], c["t"] + c["hold"] + c["rel"]) for c in show["cues"] if c["lane"] == "steps"]
+        taken += [(r["t"], r["until"]) for r in show.get("risers", [])]
         sections = [(s["start"], s["end"], ASTRA_KINDS.get(s["name"], s["kind"])) for s in show["sections"]]
         waves = rigwave.plan(sections, edges, taken, float(show.get("feel", 1.0)), rigwave.high(spots))
         opened = float((show.get("read") or {}).get("opening") or 0.0)
@@ -2110,6 +2195,43 @@ class TimecodeMixin(LightshowMixin):
         if any(name == "sweep" for _, name in self.landings):  # (into the picture the drop snaps to)
             there = lambda t: self._tc_safe(self._direction_v(*self._tc_pose(np.array([t + SNAP_S]), j)), j)  # noqa: E731
             out = self._land_dirs(ts, out, j, there)
+        return self._tc_climb(ts, out, j)
+
+    def _tc_climb(self, ts: np.ndarray, out: np.ndarray, j: int) -> np.ndarray:
+        """Head j's directions with the risers it climbs with in them: from its lowest to its highest place, there at
+        the riser's very end, and held until the drop."""
+        mine = [r for r in getattr(self, "tc_rises", ()) if self.heads[j]["id"] in r["ids"]]
+        on = np.zeros(len(ts), bool)
+        for r in mine:
+            on |= (ts > r["t"] - RISER_IN_S) & (ts < r["until"] + RISER_OUT_S)
+        if not on.any():
+            return out
+        low = geometry.over_ground(self.head_pos[j], self.stage) < LOW_HEAD_M
+        limit = self._tc_clear if low else self._tc_safe
+        xs = [float(e.get("x", 0.5)) for e in self.heads]
+        off = xs[j] - (min(xs) + max(xs)) / 2
+        across = off / max((max(xs) - min(xs)) / 2, 1e-3)  # (-1 one side .. 1 the other)
+        # the way up as its limits leave it: without the parts at either end where they hold it still, and without the
+        # leap from the stage floor out over the crowd
+        k = np.linspace(0, 1, 61)
+        lo, hi = RISER_LOW_EL if low else RISER_EL
+        fan = across * (RISER_FAN[0] + (RISER_FAN[1] - RISER_FAN[0]) * k)
+        way = limit(self._direction_v(fan, lo + (hi - lo) * k), j)
+        el = np.degrees(np.arcsin(np.clip(way[:, 2], -1, 1)))
+        a = int(np.flatnonzero(el <= el.min() + 0.5)[-1])
+        b = int(np.flatnonzero(el >= el.max() - 0.5)[0])
+        if b <= a:
+            return out
+        out = np.array(out, float)
+        for r in mine:
+            q = (ts > r["t"] - RISER_IN_S) & (ts < r["until"] + RISER_OUT_S)
+            to = np.interp(ts[q], [r["t"], r["end"]], [el[a], el[b]])  # (as many degrees every second)
+            u = np.interp(to, np.maximum.accumulate(el[a : b + 1]) + 1e-6 * np.arange(b - a + 1), k[a : b + 1])
+            goal = np.stack([np.interp(u, k, way[:, c]) for c in range(3)], axis=-1)
+            w = np.clip(np.minimum((ts[q] - r["t"]) / RISER_IN_S + 1, (r["until"] - ts[q]) / RISER_OUT_S + 1), 0, 1)
+            w = (w * w * (3 - 2 * w))[:, None]
+            v = out[q] * (1 - w) + goal * w
+            out[q] = v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
         return out
 
     def _tc_lift_ways(self, k: int) -> dict[int, float]:
