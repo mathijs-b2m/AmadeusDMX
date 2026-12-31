@@ -9,7 +9,7 @@ import pytest
 
 from amadeus.director import RuleDirector, direct
 from amadeus.director.style import style_for
-from amadeus.engine import Engine
+from amadeus.engine import Engine, landings
 from amadeus.engine.timing import GRID_SNAP, on_beats
 from amadeus.rig.groups import head_groups, laser_list
 from amadeus.rig.loader import load_rig
@@ -60,7 +60,10 @@ def test_disco_and_pop_lights_switch_on_on_the_beat(genre, path):
     off8 = np.abs(ons[:, None] - eighths[None, :]).min(axis=1) > tol
     strobe = np.array([next(d for d in plan if d.start <= t < d.end).head_light == "strobe" for t in ons])
     roll = np.array([e._roll_at(float(t)) is not None for t in ons])  # (a snare roll into a drop: its own hits)
-    bad = np.where(strobe, off8, off) & ~roll  # (the heads' strobe: on the beat grid's eighths)
+    out = landings.BURST_BEATS * np.median(np.diff(beats)) + tol
+    bursts = [drop for drop, name in e.landings if name == "burst"]
+    burst = np.array([any(0 <= t - drop < out for drop in bursts) for t in ons])  # (a drop's hit shooting outwards)
+    bad = np.where(strobe, off8, off) & ~roll & ~burst  # (the heads' strobe: on the beat grid's eighths)
     assert bad.sum() == 0, ons[bad][:10]
 
 
