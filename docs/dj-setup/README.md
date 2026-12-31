@@ -11,6 +11,12 @@ one guide per combination. Pick yours:
 | **djay Pro 5** | [Install guide](mac-djay-pro-5.md) · ✅ tested | [Install guide](windows-djay-pro-5.md) · ⚠️ not tested yet |
 | **djay Pro 6** | [Install guide](mac-djay-pro-6.md) · ✅ tested | [Install guide](windows-djay-pro-6.md) · ⚠️ not tested yet (OSC, needs djay Pro) |
 
+Standalone players, on the lighting computer's network, without DJ software:
+
+| Players | |
+|---|---|
+| **Denon DJ** with Engine DJ OS (SC5000/SC6000, Prime, SC Live) | [Install guide](denon-players.md) · ⚠️ experimental, tested on a Prime 4 |
+
 ## What the labels mean
 
 - ✅ **Tested:** we ran it with that DJ software on that system and measured how well the lights keep time.
