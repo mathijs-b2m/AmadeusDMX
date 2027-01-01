@@ -11,6 +11,14 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - `### Español` under a version: the same lines in Latin American Spanish, for the Windows app in Spanish.
 -->
 
+## Unreleased
+
+- A test version: lights on an **Open DMX** interface (the simple USB adapters without a processor of their own) should no longer stutter or flicker during a show on a busy computer. The next DMX frame now waits until the last one is completely out.
+
+### Español
+
+- Una versión de prueba: las luces conectadas a una interfaz **Open DMX** (los adaptadores USB sencillos, sin procesador propio) ya no deberían dar tirones ni parpadear durante un show en una computadora ocupada. Cada trama DMX espera ahora a que la anterior haya salido completa.
+
 ## 1.13.0
 
 - **Experiment:** *Let GPT-6.3 Astra direct the shows* (Settings, *Director*): it listens to the whole song, cuts it into phrases of its own and designs the show for them. That goes for normal shows, where it takes the place of the set's decision model, and for timecode shows: themes with places of their own, swells, the strings' accents running over the lights and one climax for film music; blackouts, strobes and a second drop that beats the first for music with a beat. Amadeus' own show plays until Astra's takes over: for a song that already plays that is as soon as the first part is written, the rest follows while you listen. The deck says who made the show that plays, and the *Director* tab and the timeline follow Astra's phrases. Off by default; about 15 to 25 cents for a normal show and 25 to 70 for a timecode show, once per song, on your own OpenAI key.

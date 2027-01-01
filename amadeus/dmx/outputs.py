@@ -230,6 +230,7 @@ class EnttecOpenOutput(Output):
     FRAME_PERIOD = 0.04  # 25 frames/s: the 22.6 ms frame is out well before the next break
     BREAK_S = 0.001  # at least 88 µs; up to 1 s is allowed
     MAB_S = 0.0002  # the mark after the break: at least 8 µs
+    WIRE_S = 0.024  # a frame on the wire: 513 slots of 11 bits at 250 kbaud is 22.6 ms, and the chip's own delay
 
     def __init__(self, port: str = "auto", universe: int = 1, **kw):
         kw.setdefault("universes", [universe])
@@ -260,16 +261,16 @@ class EnttecOpenOutput(Output):
                 self.chip.brk(False)
                 time.sleep(self.MAB_S)
                 self.chip.write(frame)
+                written = time.perf_counter()
             except Exception:  # noqa: BLE001 - unplugged or busy: wait, keep the show running
                 self._stop.wait(0.5)
                 next_frame = time.perf_counter()
                 continue
-            next_frame += self.FRAME_PERIOD
-            delay = next_frame - time.perf_counter()
-            if delay > 0:
-                self._stop.wait(delay)
-            else:  # fell behind (a busy computer): carry on from now, no catching up in bursts
-                next_frame = time.perf_counter()
+            # the next break waits until this frame is out: on a busy computer this thread gets its turn late, and a
+            # break on the old schedule then cut the frame short (a fixture reads half a frame: it flickers)
+            next_frame = max(next_frame + self.FRAME_PERIOD, written + self.WIRE_S)
+            self._stop.wait(max(0.0, next_frame - time.perf_counter()))
+            next_frame = max(next_frame, time.perf_counter() - self.FRAME_PERIOD)  # fell behind: no long catching up
 
     def _send(self, universes):
         data = universes.get(self.universe)

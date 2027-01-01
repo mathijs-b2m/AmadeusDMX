@@ -142,6 +142,32 @@ def test_open_dmx_steady_25_frames_a_second(fake_serial):
     assert n >= 3  # a stream, not one frame (a busy CI runner gives the thread the CPU late, so not a full 12)
 
 
+def test_a_late_thread_never_cuts_the_frame_on_the_wire(monkeypatch):
+    """A busy computer: the thread gets its turn late, past the next frame's time. The next break still waits until
+    the last frame is out (22.6 ms), or the fixture reads half a frame and flickers."""
+    breaks, writes = [], []
+
+    class SlowChip:
+        def brk(self, on):
+            if on:
+                breaks.append(time.perf_counter())
+            time.sleep(0.03)  # late every time: a frame takes longer than its 40 ms
+
+        def write(self, frame):
+            writes.append(time.perf_counter())
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(outputs, "_open_d2xx", lambda port: SlowChip())
+    out = outputs.EnttecOpenOutput("COM3", owner=True)
+    try:
+        assert _until(lambda: len(breaks) > 4)
+    finally:
+        out.close()
+    assert all(b - w >= 0.0226 for w, b in zip(writes, breaks[1:], strict=False))
+
+
 def test_open_dmx_through_d2xx_matches_the_ports_serial(monkeypatch, fake_serial):
     opened = _ftd2xx(monkeypatch, [b"FT000001", b"A6008ISP"])
     monkeypatch.setattr(outputs, "_port_serial", lambda port: "A6008ISPA")  # Windows adds the channel letter
