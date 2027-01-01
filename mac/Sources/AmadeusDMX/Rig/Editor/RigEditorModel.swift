@@ -1612,10 +1612,8 @@ final class RigEditorModel: StageEditing {
         }
         for f in doc.fixtures {
             let p = f.position(width: doc.width)
-            let def = definition(f.key)
-            let L = (def?.cells(f.mode) ?? 1) > 1 ? (def?.size.x ?? 1) : 0.0
-            let r = f.rotDeg * .pi / 180, ax = SIMD3(cos(r), sin(r), 0) * (L / 2)
-            consider(.fixture(f.id), p - ax, p + ax, radius: 0.22)
+            let housing = RigElements.span(f, definition(f.key), width: doc.width)
+            consider(.fixture(f.id), housing.from, housing.to, radius: 0.22)
             if f.mount == "stand" && f.truss == nil && p.z > 0.6 {  // its stand is the fixture too
                 consider(.fixture(f.id), [p.x, p.y, 0], [p.x, p.y, p.z - 0.2], radius: 0.15)
             }
@@ -1762,7 +1760,8 @@ final class RigEditorModel: StageEditing {
                 }
             } else {
                 // grabbed up high (off a truss): onto the floor where the pointer meets it, as seen from the camera
-                if g.grab.z > 1, let h = floorHit(o, d) { target = SIMD3(h.x, h.y, 0) } else if !onPlane { return }
+                // (a tube held by its top still stands low: its foot counts)
+                if min(g.grab.z, g.start.z) > 1, let h = floorHit(o, d) { target = SIMD3(h.x, h.y, 0) } else if !onPlane { return }
                 if snapOn { target.x = (target.x / grid).rounded() * grid; target.y = (target.y / grid).rounded() * grid }
                 let delta = SIMD2(target.x - g.start.x, target.y - g.start.y)
                 let under = doc.stage.ground(x: f.x, yM: f.yM)

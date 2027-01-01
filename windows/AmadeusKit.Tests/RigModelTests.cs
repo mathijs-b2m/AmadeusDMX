@@ -297,6 +297,14 @@ public class RigModelTests
         Assert.Equal("tube", els[0].Body);
         Assert.Equal(4, els[2].Pos.Z, 9);
         Assert.NotEqual(els[2].Pos.X, els[3].Pos.X);
+        // what a click takes hold of: the standing tube from its foot up, the hung one along its truss
+        var (foot, top) = RigElements.Span(doc.Fixtures[0], stick, 8);
+        Assert.Equal(0, foot.Z, 9);
+        Assert.Equal(1.55, top.Z, 9);
+        Assert.Equal(foot.X, top.X, 9);
+        var (left, right) = RigElements.Span(doc.Fixtures[1], stick, 8);
+        Assert.Equal(1.55, right.X - left.X, 9);
+        Assert.Equal(4, right.Z, 9);
     }
 
     [Fact]
