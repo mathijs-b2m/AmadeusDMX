@@ -38,6 +38,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - The rig editor's *Beams towards a camera* setting is gone, and beams follow the show again on rigs that used it. **Show Cam** stays as it is.
 - A **club track with a singer** is no longer lit as Pop because of its artist or title. When the kick runs through and it clearly sounds like house, techno or another club genre, it gets that genre's show.
 - **Denon DJ players (experimental):** a live show can follow standalone Denon players with Engine DJ OS over the network, without DJ software. Tested on a Prime 4 so far: try your player before a gig.
+- **Rig editor:** a standing LED tube is selected by clicking on it, no longer by clicking beside it, and held by its top it no longer jumps when you drag it.
 
 ### Español
 
@@ -66,6 +67,7 @@ puts its version's part at the top of the GitHub release (tools/release_notes.py
 - El ajuste *Beams hacia una cámara* del editor de rigs ya no existe, y los beams vuelven a seguir el show en los rigs que lo usaban. **Show Cam** sigue igual.
 - Un **track de club con voz** ya no se ilumina como pop por su artista o su título. Cuando el bombo no para y suena claramente a house, techno u otro género de club, recibe el show de ese género.
 - **Reproductores Denon DJ (experimental):** un show en vivo puede seguir por la red los reproductores autónomos Denon con Engine DJ OS, sin software de DJ. Por ahora se ha probado con un Prime 4: prueba tu reproductor antes de un evento.
+- **Editor de rig:** un tubo LED de pie se selecciona haciendo clic en él, ya no al lado, y si lo tomas por arriba ya no salta al arrastrarlo.
 
 ## 1.13.0
 

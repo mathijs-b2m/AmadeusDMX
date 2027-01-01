@@ -877,6 +877,22 @@ public sealed class RigDocument
 
 public static class RigElements
 {
+    /// Does it stand on its end: a standing tube (fixtures.py upright)?
+    public static bool StandsUpright(PlacedFixture f, FixtureDefinition? def) => f.Mount != "hang" && def?.IsTube == true;
+
+    /// Where a fixture's housing reaches from and to, for a click on it: along a bar, up a standing tube; one point
+    /// for a fixture of one cell.
+    public static (Vec3 From, Vec3 To) Span(PlacedFixture f, FixtureDefinition? def, double width)
+    {
+        var p = f.Position(width);
+        var length = def?.BarLength ?? 1;
+        if (StandsUpright(f, def)) return (p, p + new Vec3(0, 0, length));
+        if ((def?.Cells(f.Mode) ?? 1) <= 1) return (p, p);
+        var r = f.RotDeg * Math.PI / 180;
+        var half = new Vec3(Math.Cos(r), Math.Sin(r), 0) * (length / 2);
+        return (p - half, p + half);
+    }
+
     static readonly Dictionary<FixtureKind, Vec2> StaticAim = new()
     {
         [FixtureKind.Par] = new(0, 80), [FixtureKind.Blinder] = new(0, 7), [FixtureKind.Strobe] = new(0, 8), [FixtureKind.Smoke] = new(0, 10),
@@ -901,7 +917,7 @@ public static class RigElements
             var basePos = f.Position(doc.Width);
             var r = f.RotDeg * Math.PI / 180;
             // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
-            var upright = f.Mount != "hang" && def?.IsTube == true;
+            var upright = StandsUpright(f, def);
             if (def is not null && def.Parts.TryGetValue(f.Mode, out var parts) && parts.Count > 0)
             {
                 foreach (var part in parts)  // a GigBAR: one element per light on it

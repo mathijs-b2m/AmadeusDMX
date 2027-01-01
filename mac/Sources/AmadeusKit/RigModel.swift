@@ -757,6 +757,19 @@ public struct RigDocument: Equatable {
 // MARK: - elements, as the engine expands them (amadeus/fixtures.py expand + geometry.position)
 
 public enum RigElements {
+    /// Does it stand on its end: a standing tube (fixtures.py upright)?
+    public static func standsUpright(_ f: PlacedFixture, _ def: FixtureDefinition?) -> Bool { f.mount != "hang" && def?.isTube == true }
+
+    /// Where a fixture's housing reaches from and to, for a click on it: along a bar, up a standing tube; one point
+    /// for a fixture of one cell.
+    public static func span(_ f: PlacedFixture, _ def: FixtureDefinition?, width: Double) -> (from: SIMD3<Double>, to: SIMD3<Double>) {
+        let p = f.position(width: width), length = def?.barLength ?? 1
+        if standsUpright(f, def) { return (p, p + SIMD3(0, 0, length)) }
+        if (def?.cells(f.mode) ?? 1) <= 1 { return (p, p) }
+        let r = f.rotDeg * .pi / 180, half = SIMD3(cos(r), sin(r), 0) * (length / 2)
+        return (p - half, p + half)
+    }
+
     static let staticAim: [FixtureKind: SIMD2<Double>] = [.par: [0, 80], .blinder: [0, 7], .strobe: [0, 8], .smoke: [0, 10]]
 
     public static func direction(azimuth: Double, elevation: Double) -> SIMD3<Double> {
@@ -775,7 +788,7 @@ public enum RigElements {
             let base = f.position(width: doc.width)
             let r = f.rotDeg * .pi / 180
             // a standing tube stands upright on its base: its cells stacked from the bottom (geometry.position)
-            let upright = f.mount != "hang" && def?.isTube == true
+            let upright = standsUpright(f, def)
             if let parts = def?.parts[f.mode], !parts.isEmpty, let def {   // a GigBAR: one element per light on it
                 for part in parts {
                     let off = part.at * length

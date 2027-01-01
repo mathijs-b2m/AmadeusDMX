@@ -2030,11 +2030,8 @@ public sealed class RigEditorModel : Observable, IStageEditing
         foreach (var f in Doc.Fixtures)
         {
             var p = f.Position(Doc.Width);
-            var def = Definition(f.Key);
-            var L = (def?.Cells(f.Mode) ?? 1) > 1 ? def?.Size.X ?? 1 : 0.0;
-            var r = f.RotDeg * Math.PI / 180;
-            var ax = new Vec3(Math.Cos(r), Math.Sin(r), 0) * (L / 2);
-            Consider(EditorSelection.Fixture(f.Id), p - ax, p + ax, 0.22);
+            var (from, to) = RigElements.Span(f, Definition(f.Key), Doc.Width);
+            Consider(EditorSelection.Fixture(f.Id), from, to, 0.22);
             if (f.Mount == "stand" && f.Truss is null && p.Z > 0.6)  // its stand is the fixture too
                 Consider(EditorSelection.Fixture(f.Id), new Vec3(p.X, p.Y, 0), new Vec3(p.X, p.Y, p.Z - 0.2), 0.15);
         }
@@ -2217,7 +2214,8 @@ public sealed class RigEditorModel : Observable, IStageEditing
                 else
                 {
                     // grabbed up high (off a truss): onto the floor where the pointer meets it, as seen from the camera
-                    if (g.Grab.Z > 1 && FloorHit(Doc.Stage, o, d) is { } h) target = new Vec3(h.X, h.Y, 0);
+                    // (a tube held by its top still stands low: its foot counts)
+                    if (Math.Min(g.Grab.Z, g.Start.Z) > 1 && FloorHit(Doc.Stage, o, d) is { } h) target = new Vec3(h.X, h.Y, 0);
                     else if (!onPlane) return;
                     target = SnapXY(target);
                     var delta = new Vec2(target.X - g.Start.X, target.Y - g.Start.Y);

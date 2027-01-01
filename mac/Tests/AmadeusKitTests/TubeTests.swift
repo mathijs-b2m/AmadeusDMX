@@ -34,5 +34,11 @@ final class TubeTests: XCTestCase {
         XCTAssertEqual(els[0].body, "tube")
         XCTAssertEqual(els[2].pos.z, 4, accuracy: 1e-9)   // hung: along the truss
         XCTAssertNotEqual(els[2].pos.x, els[3].pos.x)
+        // what a click takes hold of: the standing tube from its foot up, the hung one along its truss
+        let held = RigElements.span(doc.fixtures[0], stick, width: 8), hung = RigElements.span(doc.fixtures[1], stick, width: 8)
+        XCTAssertEqual(held.from.z, 0, accuracy: 1e-9)
+        XCTAssertEqual(held.to.z, 1.55, accuracy: 1e-9)
+        XCTAssertEqual(held.to.x, held.from.x, accuracy: 1e-9)
+        XCTAssertEqual(hung.to.x - hung.from.x, 1.55, accuracy: 1e-9)
     }
 }
