@@ -20,6 +20,13 @@ struct Basis {
         x = simd_normalize(x)
         return Basis(x: x, y: simd_cross(z, x), z: z)
     }
+
+    /// The way a bar's face looks: where it is aimed, square to the bar. Aimed along itself it has no such way: then
+    /// up (down, hung). So its housing always lies along its cells.
+    static func facing(_ aim: SIMD3<Float>, across: SIMD3<Float>, hang: Bool) -> SIMD3<Float> {
+        let f = aim - across * simd_dot(aim, across)
+        return simd_length(f) > 0.1 ? simd_normalize(f) : [0, 0, hang ? -1 : 1]
+    }
 }
 
 /// Triangles for the solid pipeline.
@@ -160,6 +167,7 @@ final class FixtureModels {
             }
             if shape == .laser { up = simd_normalize(SIMD3(0, 1, 0.15)) }
             if shape == .tube && idx.count == 1 && !hang { across = [0, 0, 1] }   // a one-cell tube stands upright too
+            if shape == .parBar { up = Basis.facing(up, across: across, hang: hang) }
             var scale = Self.isHead(shape) ? Self.headScale(f) : 1
             var shrink: Float = 1
             if let bar = f.partOf, let w = room[bar] {   // a light on a bar: as wide as its room along it
