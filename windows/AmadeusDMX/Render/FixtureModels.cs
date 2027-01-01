@@ -23,6 +23,14 @@ public readonly record struct Basis(Vector3 X, Vector3 Y, Vector3 Z)
         x = Vector3.Normalize(x);
         return new Basis(x, Vector3.Cross(z, x), z);
     }
+
+    /// The way a bar's face looks: where it is aimed, square to the bar. Aimed along itself it has no such way: then
+    /// up (down, hung). So its housing always lies along its cells.
+    public static Vector3 Facing(Vector3 aim, Vector3 across, bool hang)
+    {
+        var f = aim - across * Vector3.Dot(aim, across);
+        return f.Length() > 0.1f ? Vector3.Normalize(f) : new(0, 0, hang ? -1 : 1);
+    }
 }
 
 /// Triangles for the solid pipeline. Reused frame to frame (Clear()), so the moving parts don't allocate.
@@ -186,6 +194,7 @@ public sealed class FixtureModels
             };
             if (shape == Shape.Laser) up = Vector3.Normalize(new Vector3(0, 1, 0.15f));
             if (shape == Shape.Tube && idx.Length == 1 && !hang) across = new(0, 0, 1);   // a one-cell tube stands upright too
+            if (shape == Shape.ParBar) up = Basis.Facing(up, across, hang);
             var scale = IsHead(shape) ? HeadScale(f) : 1;
             var shrink = 1f;
             if (f.PartOf is { } partOf && room.TryGetValue(partOf, out var w))   // a light on a bar: as wide as its room along it
