@@ -535,7 +535,9 @@ public static class Director
         "openai+hold" => L("AI, unsure: held the look"),
         "rules" => L("Rules"),
         "astra" or "astra-director" => L("GPT-6.3 Astra, by ear"),
-        _ => s.StartsWith("ollama", StringComparison.Ordinal) ? L("Local AI") : s,
+        _ when s.StartsWith("ollama", StringComparison.Ordinal) =>
+            s.Contains("+hold", StringComparison.Ordinal) ? L("AI, unsure: held the look") : L("Local AI"),
+        _ => s,
     };
 
     /// What a line of a phrase Astra wrote is about (timecode/reading.py names them).

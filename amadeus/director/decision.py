@@ -54,7 +54,7 @@ class Decision:
     beam_fx: str
     gobo_style: str
     intensity: int  # 0..3
-    source: str  # "openai", "rules" or "openai+hold"
+    source: str  # "openai", "rules", "ollama-nimble"…, and "+hold" or "+guard" behind it
     confidence: dict[str, float] = field(default_factory=dict)
     probabilities: dict[str, dict[str, float]] = field(default_factory=dict)
     prompt: str = ""

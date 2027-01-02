@@ -113,7 +113,7 @@ def directors(req=None) -> list[dict]:
         with urllib.request.urlopen(f"{host}/api/tags", timeout=2) as r:
             models = json.loads(r.read()).get("models", [])
     except (OSError, ValueError):
-        where = "" if host == "http://localhost:11434" else f" at {host}"
+        where = "" if host == paths.OLLAMA_HERE else f" at {host}"
         note = f"Ollama isn't running{where}: start it, then refresh"
         return out + [{"value": "ollama:nimble", "label": "Local: nimble (Ollama)", "available": False, "note": note}]
     local = []

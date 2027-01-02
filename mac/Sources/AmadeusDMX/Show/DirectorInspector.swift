@@ -169,7 +169,8 @@ struct DirectorInspector: View {
         case "openai+hold": "AI, unsure: held the look"
         case "rules": "Rules"
         case "astra", "astra-director": "GPT-6.3 Astra, by ear"
-        default: s.hasPrefix("ollama") ? "Local AI" : s
+        case _ where s.hasPrefix("ollama"): s.contains("+hold") ? "AI, unsure: held the look" : "Local AI"
+        default: s
         }
     }
 
