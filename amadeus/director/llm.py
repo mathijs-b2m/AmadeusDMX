@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -283,6 +284,7 @@ class OllamaDirector(OpenAIDirector):
     """
 
     section_confidence = SECTION_CONFIDENCE
+    batch = 0  # questions per request (0: all of them), less once they don't fit the model's context
 
     def __init__(
         self,
@@ -326,20 +328,42 @@ class OllamaDirector(OpenAIDirector):
                 }
         return qs
 
+    def _answers(self, prompt: str, questions: dict) -> dict:
+        """The model's answers, `self.batch` questions at a time. All of them don't fit the context Ollama gives a
+        model on a graphics card below 24 GB (8448 tokens; the prompt and 16 questions are about 8700) and the
+        endpoint takes no context size, so a request it refuses for its length is asked again in halves, and the
+        phrases after it start with what fitted."""
+        out, names = {}, list(questions)
+        while names:
+            n = min(self.batch or len(names), len(names))
+            body = {"model": self.model, "state": {"music": prompt}, "questions": {q: questions[q] for q in names[:n]}}
+            req = urllib.request.Request(
+                f"{self.host}/v1/systemone",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    out.update(json.loads(r.read()).get("answers", {}))
+            except urllib.error.HTTPError as e:
+                why = e.read().decode("utf-8", "replace")
+                too_long = e.code == 413 or (e.code == 400 and "context" in why.lower())
+                if n == 1 or not too_long:
+                    raise RuntimeError(f"Ollama answered {e.code}: {why[:200]}") from e
+                self.batch = (n + 1) // 2
+                continue
+            names = names[n:]
+        return out
+
     def _ask(self, prompt: str) -> dict:
         key = hashlib.sha1(json.dumps([self.model, PROMPT_VERSION, prompt, self.questions]).encode()).hexdigest()
         if key in self.cache:
             return self.cache[key]
-        body = {"model": self.model, "state": {"music": prompt}, "questions": self._questions()}
-        req = urllib.request.Request(
-            f"{self.host}/v1/systemone", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
-        )
         t0 = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=300) as r:
-            raw = json.loads(r.read())
+        said = self._answers(prompt, self._questions())
         self.timings.append(time.perf_counter() - t0)
         answers = {}  # same shape as the Decisions API answers, so decide() needs no changes
-        for name, ans in raw.get("answers", {}).items():
+        for name, ans in said.items():
             probs = [{"value": v, "probability": p} for v, p in ans.get("probabilities", {}).items()]
             if ans.get("type") == "choice":
                 answers[name] = {
