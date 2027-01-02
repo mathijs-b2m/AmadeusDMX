@@ -11,6 +11,7 @@ folder and keeps your data in %LOCALAPPDATA%\\Amadeus DMX. Paths are pathlib's: 
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(os.environ.get("AMADEUS_ROOT") or os.environ.get("DECISIVE_ROOT") or Path(__file__).resolve().parent.parent)
@@ -24,14 +25,19 @@ WEB = ROOT / "web"
 ENV_FILE = DATA / ".env"
 
 
+OLLAMA_HERE = "http://127.0.0.1:11434"
+
+
 def ollama_host() -> str:
-    """Where Ollama runs: OLLAMA_HOST (Ollama's own setting: "host", "host:port" or a URL), else this computer."""
+    """Where Ollama runs: OLLAMA_HOST (Ollama's own setting: "host", "host:port" or a URL), else this computer. This
+    computer is 127.0.0.1: for localhost Windows tries ::1 first, where Ollama doesn't listen, and waits 2 s, on every
+    request (4 of the 6 s nimble took per phrase). 0.0.0.0 is where Ollama listens, not an address to ask."""
     h = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/")
     if not h:
-        return "http://localhost:11434"
-    if "://" in h:
-        return h  # a URL: as given (a proxy may serve it on its own port)
-    return "http://" + h + ("" if ":" in h else ":11434")
+        return OLLAMA_HERE
+    if "://" not in h:
+        h = "http://" + h + ("" if ":" in h else ":11434")
+    return re.sub(r"^http://(localhost|0\.0\.0\.0)(?=[:/]|$)", "http://127.0.0.1", h)  # (a URL: its port as given)
 
 
 def load_dotenv(path: Path = ENV_FILE) -> None:

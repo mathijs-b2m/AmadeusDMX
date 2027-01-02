@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from amadeus import aikey
+from amadeus import aikey, paths
 from amadeus.director import OllamaDirector, RuleDirector, direct
 from amadeus.director.decision import LAYER_NAMES
 from tests.synthetic import synthetic_analysis
@@ -111,3 +111,22 @@ def test_a_prompt_that_never_fits_is_the_rules(analysis, ollama, tmp_path, monke
     monkeypatch.setattr(Ollama, "room", 0)
     plan = direct(analysis, OllamaDirector(tmp_path / "answers.json", host=ollama), verbose=False)
     assert aikey.stood_in(plan, "ollama:nimble")
+
+
+@pytest.mark.parametrize(
+    "said, asked",
+    [
+        ("", "http://127.0.0.1:11434"),
+        ("localhost", "http://127.0.0.1:11434"),
+        ("localhost:1234", "http://127.0.0.1:1234"),
+        ("http://localhost:11434/", "http://127.0.0.1:11434"),
+        ("0.0.0.0", "http://127.0.0.1:11434"),
+        ("studio-pc", "http://studio-pc:11434"),
+        ("localhost.studio:1234", "http://localhost.studio:1234"),
+        ("https://ollama.example.com", "https://ollama.example.com"),
+    ],
+)
+def test_ollama_on_this_computer_is_asked_without_a_detour(monkeypatch, said, asked):
+    """Windows waits 2 s on ::1 before it asks 127.0.0.1, for every request."""
+    monkeypatch.setenv("OLLAMA_HOST", said)
+    assert paths.ollama_host() == asked
