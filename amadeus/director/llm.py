@@ -31,6 +31,7 @@ CLUB_SECTION = {"verse": "groove", "chorus": "groove", "bridge": "breakdown"}  #
 MODEL = "gpt-6-luna"
 
 
+SECTION_CONFIDENCE = 0.35  # a local model less sure of the section than this: what the analysis says it is
 HOLD_CONFIDENCE = 0.35  # mean look confidence below this, in an unchanged section → keep the previous look
 
 
@@ -76,6 +77,7 @@ class OpenAIDirector:
         self.timings = []
 
     timings: list[float]
+    section_confidence = 0.0  # (the Decisions API names the section itself, however unsure)
 
     def _ask(self, prompt: str) -> dict:
         key = hashlib.sha1(json.dumps([self.model, PROMPT_VERSION, prompt, self.questions]).encode()).hexdigest()
@@ -99,6 +101,7 @@ class OpenAIDirector:
         self.questions = shuffled_for_track(self.base_questions, a.path)  # the movements in this track's own order
         d = self.fallback.decide(a, i, history)  # supplies any refused or failed answer
         d.prompt = prompt
+        heard = d.section
         try:
             answers = self._ask(prompt)
         except KeyRefused:
@@ -121,10 +124,13 @@ class OpenAIDirector:
             d.intensity = max(0, min(3, round(ans["score"])))
             d.confidence["intensity"] = round(ans.get("confidence", 0.0), 3)
 
+        guarded = False
+        if d.confidence.get("section", 1.0) < self.section_confidence and d.section != heard:
+            d.section, guarded = heard, True  # (nimble's guess on an intro: groove 0.29, intro 0.21, breakdown 0.18)
+
         # Musical facts first: a drop the analysis is sure about stays a drop (the AI keeps its other choices).
         score = a.phrases[i].drop_score
         nxt = a.phrases[i + 1].drop_score if i + 1 < len(a.phrases) else 0.0
-        guarded = False
         if score >= DROP_THRESHOLD and d.section != "drop":
             d.section, guarded = "drop", True
         if d.section == "drop" and score >= DROP_THRESHOLD and d.dynamics != "impact":
@@ -254,7 +260,7 @@ class OpenAIDirector:
         if last and d.section == last.section and look_conf and sum(look_conf) / len(look_conf) < HOLD_CONFIDENCE:
             for n in [*LAYER_NAMES, "palette"]:
                 setattr(d, n, getattr(last, n))
-            d.source = "openai+hold"
+            d.source = f"{self.name}+hold"  # (its own name: another one reads as the rules standing in)
         if self.style and self.style.enforce(d, sum(1 for h in history if h.section == d.section)):
             guarded = True  # a named show's own layers, whatever the model chose
         arc = song_arc(a)[i]
@@ -275,6 +281,8 @@ class OllamaDirector(OpenAIDirector):
     Same prompt, questions and safety nets as the Decisions API director; the endpoint also returns
     probabilities per option, so the variety rules work exactly as with OpenAI.
     """
+
+    section_confidence = SECTION_CONFIDENCE
 
     def __init__(
         self,
