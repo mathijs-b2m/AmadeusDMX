@@ -62,6 +62,7 @@ class Ollama(BaseHTTPRequestHandler):
     """Ollama's /v1/systemone with room for `room` questions beside the prompt."""
 
     room, asked = 8, []
+    refusal = (400, "request (8483 tokens) exceeds the available context size (8448 tokens), try increasing it")
 
     def log_message(self, *args):
         pass
@@ -71,9 +72,9 @@ class Ollama(BaseHTTPRequestHandler):
         Ollama.asked.append(len(questions))
         fits = len(questions) <= self.room
         said = {"answers": {n: self.answer(q) for n, q in questions.items()}}
-        no = {"error": "request (8483 tokens) exceeds the available context size (8448 tokens), try increasing it"}
-        body = json.dumps(said if fits else no).encode()
-        self.send_response(200 if fits else 400)
+        code, why = self.refusal
+        body = json.dumps(said if fits else {"error": why}).encode()
+        self.send_response(200 if fits else code)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -96,8 +97,11 @@ def ollama(monkeypatch):
     server.server_close()
 
 
-def test_questions_that_do_not_fit_are_asked_in_parts(analysis, ollama, tmp_path):
-    """A 16 GB card: 27 of 29 phrases were refused, and the rules lit the track."""
+@pytest.mark.parametrize("refusal", [Ollama.refusal, (500, "Context size has been exceeded.")], ids=["400", "500"])
+def test_questions_that_do_not_fit_are_asked_in_parts(analysis, ollama, tmp_path, monkeypatch, refusal):
+    """A 16 GB card: 27 of 29 phrases were refused, and the rules lit the track. One that only just doesn't fit is
+    refused in other words."""
+    monkeypatch.setattr(Ollama, "refusal", refusal)
     d = OllamaDirector(tmp_path / "answers.json", host=ollama)
     n = len(d.questions)
     plan = direct(analysis, d, verbose=False)
@@ -130,3 +134,10 @@ def test_ollama_on_this_computer_is_asked_without_a_detour(monkeypatch, said, as
     """Windows waits 2 s on ::1 before it asks 127.0.0.1, for every request."""
     monkeypatch.setenv("OLLAMA_HOST", said)
     assert paths.ollama_host() == asked
+
+
+def test_another_error_is_not_asked_again(analysis, ollama, tmp_path, monkeypatch):
+    monkeypatch.setattr(Ollama, "room", 0)
+    monkeypatch.setattr(Ollama, "refusal", (500, "model loading failed"))
+    plan = direct(analysis, OllamaDirector(tmp_path / "answers.json", host=ollama), verbose=False)
+    assert len(Ollama.asked) == len(plan) and aikey.stood_in(plan, "ollama:nimble")

@@ -347,7 +347,9 @@ class OllamaDirector(OpenAIDirector):
                     out.update(json.loads(r.read()).get("answers", {}))
             except urllib.error.HTTPError as e:
                 why = e.read().decode("utf-8", "replace")
-                too_long = e.code == 413 or (e.code == 400 and "context" in why.lower())
+                # (400 "exceeds the available context size", or 500 "Context size has been exceeded." when it only
+                # just doesn't fit)
+                too_long = e.code == 413 or (e.code in (400, 500) and "context size" in why.lower())
                 if n == 1 or not too_long:
                     raise RuntimeError(f"Ollama answered {e.code}: {why[:200]}") from e
                 self.batch = (n + 1) // 2
